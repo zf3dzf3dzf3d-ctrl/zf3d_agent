@@ -1,4 +1,4 @@
-# 朱峰社区智能体无限 — Linux/macOS 运行依赖
+# 朱峰智能体无限 — Linux/macOS 运行依赖
 # 供根目录 start.sh 首次运行 pip install -r server/requirements.txt 使用。
 # Windows 版自带绿色 python/，已预装全部依赖，不读本清单。
 # 选取原则：仅收录跨平台有 wheel、能稳定 pip 安装的包；

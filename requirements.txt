@@ -1,4 +1,4 @@
-# 朱峰社区智能体无限 6.0.0 - server 端第三方依赖（实测 import 扫描生成，2026-11-06）
+# 朱峰智能体无限 6.0.0 - server 端第三方依赖（实测 import 扫描生成，2026-11-06）
 # S0 依赖 pin（2026-11-08）：版本号取自真实运行环境（Windows Python 3.11.9）实测。
 # 安装参考：pip install -r requirements.txt（需 Python 3.11+）
 # 完整锁定（带官方 SHA-256，安装用 --require-hashes 逐个核对）：

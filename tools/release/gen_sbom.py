@@ -60,7 +60,7 @@ def main() -> int:
         'metadata': {
             'timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             'tools': [{'name': 'tools/release/gen_sbom.py', 'version': '1.0'}],
-            'component': {'type': 'application', 'name': '朱峰社区智能体无限'},
+            'component': {'type': 'application', 'name': '朱峰智能体无限'},
         },
         'components': sorted(comps, key=lambda c: (c['name'], c['version'])),
     }

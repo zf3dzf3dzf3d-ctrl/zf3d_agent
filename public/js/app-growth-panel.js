@@ -264,7 +264,7 @@
         c.font = '22px sans-serif'; c.fillStyle = '#f5c542';
         c.fillText(gotIcons || '🐣', 320, 340);
         c.font = '13px sans-serif'; c.fillStyle = '#889';
-        c.fillText('朱峰社区智能体无限 · 我的智能体养成足迹', 320, 378);
+        c.fillText('朱峰智能体无限 · 我的智能体养成足迹', 320, 378);
         var url = cv.toDataURL('image/png');
         // 预览弹窗：先让用户看到卡片，再决定是否保存
         var prevOv = document.querySelector('.growth-share-preview');
