@@ -1,0 +1,11 @@
+# bandit 最小规则集配置（2026-11-22 审计三件套引入）
+# 触发点：收口流程·人工季度触发（裁决见 private/记忆/裁决-审计三件套引入-20261122）
+# 用法： python\python.exe -m bandit -c bandit-minimal.yaml -r server
+# 定位：只报高置信安全面（高危+中危），不做风格检查；风格问题归 ruff（暂缓，未引入）
+exclude_dirs: ["__pycache__", ".git", "node_modules", "python", "logs", "uploads"]
+
+skips: []   # 不跳过任何检查，靠 confidence+level 过滤
+
+# 命令行过滤：bandit -c 本文件 -r server -f json -q 只收 level>=high? 
+# bandit 不支持直接 level 过滤于 yaml，用命令行 -lll（仅高危）或 -ll（中危以上）
+# 约定：季度审计跑 -ll（中危以上），专项排查跑 -lll（仅高危）

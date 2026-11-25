@@ -1,0 +1,86 @@
+# ===== 朱峰智能体无限 6.1.0 gitignore（2026-11-24 基线） =====
+# 原则：收源码与文档；排内嵌运行时、用户隐私数据、媒体库、运行时状态
+
+# --- 内嵌 Python 运行时（322MB，解释器自带，不入库） ---
+/python/
+
+# --- 用户隐私与运行时数据（private/记忆 内含独立 .git 仓库，整目录排除防嵌套） ---
+/private/
+
+# --- 媒体库 / 大文件 ---
+/public/canvas/漫画柜/
+/tools/LuckyLillia/
+
+# --- 运行时用户数据 / 输出 ---
+/data/
+/exports/
+/public/uploads/
+/server/cache/
+/server/data/
+/server/.zf-trash/
+/server/browser_plugin/data/
+
+# --- 日志与崩溃转储 ---
+*.log
+*.crash
+server/录屏诊断.jsonl
+/server/logs/
+/server/private/logs/
+/server/engines/common/logs/
+
+# --- Python 缓存 ---
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# --- 自动备份残留（.bak 及带时间戳备份） ---
+*.bak
+*.bak.*
+
+# --- 运行时状态文件（server 根的易变状态） ---
+server/agent.db
+server/memory.db
+server/*.jsonl
+server/chat_now.json
+server/.combo_state.json
+server/.restart_result.json
+server/_zf_gate_status.json
+server/_sentinel_fails.txt
+server/_sentinel_last.txt
+server/zf_models_cache.json
+server/zf_channel_rates.json.migrated
+
+# --- 系统杂项 ---
+Thumbs.db
+Desktop.ini
+
+# --- 缓冲垃圾箱（30天过期自动清理，不入库） ---
+/system/trash/
+
+# === 20261125 永不停机改造: 运行时产物不入库 ===
+*.db-shm
+*.db-wal
+server/private/evolution_heartbeat.txt
+server/private/evolution_watchdog.pid
+system/sentinel_baseline.json
+tmp/
+
+# === 20261125 git保存机制评估第一刀(bravo): 运行时产物退出跟踪, 自动快照不再被迫携带噪音 ===
+server/private/chat_pool_resume.json
+public/canvas/进化树/maps/
+
+# === 20261125 安全自检(bravo): 隐私与内部文件永不入库 ===
+/plugins/private/
+/plugins/data/
+/server/private/
+/server/*.db
+/zf-rc-out.txt
+/tmp_audit/
+
+ 
+/exports/
+system/ 
+
+# === 20261207 git重建(alpha): 轮转日志退出跟踪（.log.1 等） ===
+*.log.*
