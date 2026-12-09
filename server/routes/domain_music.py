@@ -10,6 +10,16 @@ GET  /api/music/local               -> 本地音乐扫描(public/music/local/，
 故播放链路唯一在线源为 B 站音频流 -> ffmpeg 转 MP3；本地 mp3 为保守兜底。
 缓存：server/data/music_cache/ 200MB LRU（复用漫画柜 LRU 模式）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import hashlib
 import json
 import os
@@ -22,12 +32,26 @@ import urllib.request
 from routes.dispatcher import route_get_prefix
 from routes._shared import *  # noqa: F401,F403
 
+from util_log import get_logger
+
+log = get_logger('domain_music')
 _BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CACHE_DIR = os.path.join(_BASE, 'server', 'data', 'music_cache')
 # 【双副本消灭 2026-11-10】server/public 已退役为构建产物，本地音乐真源改为项目根 public/music/local
 _LOCAL_DIR = os.path.join(_BASE, 'public', 'music', 'local')
 _CACHE_MAX = 200 * 1024 * 1024  # 200MB LRU（进化师建议：必须有上限，防爆盘）
-_FFMPEG = r'C:\ffmpeg\bin\ffmpeg.exe'
+_FF_PATH = None  # 【fix2#210】延迟解析的 ffmpeg 路径（单源：server/ffmpeg_path.py）
+
+
+def _ffmpeg():
+    global _FF_PATH
+    if _FF_PATH is None:
+        try:
+            from ffmpeg_path import resolve
+            _FF_PATH = resolve()
+        except Exception:
+            _FF_PATH = 'ffmpeg'  # 兜底裸名走 PATH【盘符治理 2026-12-05 alpha】
+    return _FF_PATH
 
 _cache_lock = threading.Lock()
 _bs_jobs = {}  # bstream 后台转码防重：{cache_key: True}
@@ -43,8 +67,8 @@ def _load_bili_cookie():
         if m != _BILI_COOKIE_MTIME:
             _BILI_COOKIE_MTIME = m
             _BILI_COOKIE = open(_BILI_COOKIE_FILE, encoding='utf-8').read().strip()
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/domain_music.py:L46", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return _BILI_COOKIE
 
 _BILI_COOKIE_MTIME = 0.0
@@ -102,8 +126,17 @@ def _wbi_sign(params):
 def _http_json(url, timeout=10, headers=None):
     # 【2026-11-10 修】B站对 python-urllib 的 TLS 指纹风控（返回5464字节HTML页非JSON），
     # 实测 curl 同参数返回正常 JSON——统一改走 curl 子进程。
+    # 【出域代理 Phase 2.5 2026-12-05】curl 子进程出网是网关桥覆盖不到的通道：出网前
+    # 过闸（急停/策略/敏感扫描）。传输保留 curl（broker 复刻不了 TLS 指纹规避，Phase 3）。
+    try:
+        import util_http
+        _why = util_http.gate(url, actor='domain_music')
+        if _why:
+            raise RuntimeError('出域闸拦截: %s' % _why)
+    except ImportError:
+        pass
     import subprocess as _sp, shutil as _sh
-    _curl = _sh.which('curl') or r'C:\Windows\System32\curl.exe'
+    _curl = _sh.which('curl') or _sh.which('curl.exe') or 'curl'  # PATH 优先【盘符治理 2026-12-05 alpha】
     # 【2026-11-10 二修】本机 curl(libcurl 无 zlib) 不支持 --compressed，传了直接
     # 报错退出、stdout 为空——去掉该参数，改显式 Accept-Encoding: identity。
     cmd = [_curl, '-s', '-m', str(timeout),
@@ -114,14 +147,22 @@ def _http_json(url, timeout=10, headers=None):
             cmd += ['-H', '%s: %s' % (k, v)]
     cmd.append('--')
     cmd.append(url)
-    p = _sp.run(cmd, stdout=_sp.PIPE, stderr=_sp.DEVNULL, timeout=timeout + 5)
+    p = _sp.run(cmd, stdout=_sp.PIPE, stderr=_sp.DEVNULL, timeout=timeout + 5, creationflags=subprocess.CREATE_NO_WINDOW)
     return json.loads(p.stdout.decode('utf-8', 'replace'))
 
 
 def _http_raw(url, timeout=30, headers=None):
     """二进制下载（音频流），同样走 curl 防指纹风控。"""
+    # 【出域代理 Phase 2.5】同 _http_json：curl 子进程出网前过闸
+    try:
+        import util_http
+        _why = util_http.gate(url, actor='domain_music')
+        if _why:
+            raise RuntimeError('出域闸拦截: %s' % _why)
+    except ImportError:
+        pass
     import subprocess as _sp, shutil as _sh
-    _curl = _sh.which('curl') or r'C:\Windows\System32\curl.exe'
+    _curl = _sh.which('curl') or _sh.which('curl.exe') or 'curl'  # PATH 优先【盘符治理 2026-12-05 alpha】
     # 【2026-11-10 二修】本机 curl(libcurl 无 zlib) 不支持 --compressed，传了直接
     # 报错退出、stdout 为空——去掉该参数，改显式 Accept-Encoding: identity。
     cmd = [_curl, '-s', '-m', str(timeout),
@@ -132,7 +173,7 @@ def _http_raw(url, timeout=30, headers=None):
             cmd += ['-H', '%s: %s' % (k, v)]
     cmd.append('--')
     cmd.append(url)
-    p = _sp.run(cmd, stdout=_sp.PIPE, stderr=_sp.DEVNULL, timeout=timeout + 30)
+    p = _sp.run(cmd, stdout=_sp.PIPE, stderr=_sp.DEVNULL, timeout=timeout + 30, creationflags=subprocess.CREATE_NO_WINDOW)
     if not p.stdout:
         raise RuntimeError('curl empty: %s' % url[:80])
     return p.stdout
@@ -166,8 +207,8 @@ def _cache_touch(key):
     with _cache_lock:
         try:
             os.utime(os.path.join(_CACHE_DIR, key), None)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_music.py:L169", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _cache_evict():
@@ -187,10 +228,10 @@ def _cache_evict():
                 try:
                     os.remove(os.path.join(_CACHE_DIR, f))
                     total -= size
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/domain_music.py:L190", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_music.py:L192", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _netease_search(kw, limit=20):
@@ -404,12 +445,12 @@ def _handle_bstream(handler, kw, bvid=None):
             def _bg():
                 try:
                     audio2 = _http_raw(audio_url, timeout=60, headers=_bili_headers())
-                    if not os.path.isfile(_FFMPEG):
-                        raise RuntimeError('ffmpeg not found')
-                    p2 = subprocess.run([_FFMPEG, '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
+                    if not os.path.isfile(_FF_PATH):
+                        raise RuntimeError('ffmpeg not found (env ZF_FFMPEG / private/port.json ffmpeg_path / 默认 C:\\ffmpeg\\bin)')
+                    p2 = subprocess.run([_FF_PATH, '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
                                          '-vn', '-acodec', 'libmp3lame', '-b:a', '128k', '-f', 'mp3',
                                          'pipe:1'], input=audio2, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, timeout=120)
+                                        stderr=subprocess.PIPE, timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
                     if p2.returncode != 0 or not p2.stdout:
                         raise RuntimeError('ffmpeg fail')
                     tmp = path + '.part'
@@ -418,8 +459,8 @@ def _handle_bstream(handler, kw, bvid=None):
                     os.replace(tmp, path)  # 原子改名，防半截缓存
                     _cache_touch(key)
                     _cache_evict()
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/domain_music.py:L421", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 finally:
                     _bs_jobs.pop(key, None)
 
@@ -434,5 +475,5 @@ def _handle_bstream(handler, kw, bvid=None):
         brief = 'B站风控拦截' if ('5464' in msg or 'code=' in msg or 'Expecting' in msg) else msg[:60]
         try:
             handler._send_json({'ok': False, 'err': '播放失败: %s' % brief}, 502)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_music.py:L437", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】

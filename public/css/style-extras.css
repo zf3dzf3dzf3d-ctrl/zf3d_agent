@@ -210,7 +210,7 @@ body.qc-open .minimap {
 
         .minimap-tooltip .mmt-label {
 
-            font-size: 9px;
+            font-size: 10px;
 
             color: var(--text2, #888);
 
@@ -294,7 +294,7 @@ body.qc-open .minimap {
 
             gap: 2px;
 
-            font-size: 8px;
+            font-size: 10px;
 
             color: var(--text2);
 
@@ -537,7 +537,10 @@ body.qc-open .minimap {
 
         }
 
+        /* 【排队按钮线性白 2026-12-02】四按钮统一线性 SVG 白色描边（⊕插入/⚡接力/铅笔/垃圾桶），hover 白色微底 */
         .chatbox-queue .queue-relay,
+
+        .chatbox-queue .queue-inject,
 
         .chatbox-queue .queue-edit,
 
@@ -545,37 +548,61 @@ body.qc-open .minimap {
 
             flex-shrink: 0;
 
+            display: inline-flex;
+
+            align-items: center;
+
+            justify-content: center;
+
             background: none;
 
             border: none;
 
-            color: var(--text2);
+            color: #fff;
+
+            opacity: .85;
 
             font-size: 12px;
 
             cursor: pointer;
 
-            padding: 2px 4px;
+            padding: 3px;
 
-            border-radius: 3px;
+            border-radius: 4px;
 
             transition: all 0.15s;
 
         }
 
-        .chatbox-queue .queue-edit:hover {
+        .chatbox-queue .queue-relay svg,
 
-            background: var(--bg-hover);
+        .chatbox-queue .queue-inject svg,
 
-            color: var(--blue);
+        .chatbox-queue .queue-edit svg,
+
+        .chatbox-queue .queue-delete svg {
+
+            width: 14px;
+
+            height: 14px;
+
+            display: block;
 
         }
 
+        .chatbox-queue .queue-relay:hover,
+
+        .chatbox-queue .queue-inject:hover,
+
+        .chatbox-queue .queue-edit:hover,
+
         .chatbox-queue .queue-delete:hover {
 
-            background: var(--bg-hover);
+            opacity: 1;
 
-            color: #e74c3c;
+            background: rgba(255, 255, 255, 0.12);
+
+            color: #fff;
 
         }
 
@@ -628,6 +655,29 @@ body.qc-open .minimap {
         .chatbox-queue .queue-cancel { color: #e74c3c; }
 
         .chatbox-queue .queue-cancel:hover { background: rgba(231, 76, 60, 0.15); }
+
+        /* 【统一拖拽 2026-12-02·bravo 用户令】序号不再是指手（专属 pointer 拖拽已删），
+           与整条 .queue-item 一样走原生 HTML5 拖拽（cursor 跟随身体，不再单设 grab） */
+        /* 被拖项悬浮层：抬升+阴影+微倾斜，跟随指针 */
+        .chatbox-queue .queue-item.queue-dragging {
+            position: fixed;
+            z-index: 100001;
+            pointer-events: none;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+            transform: scale(1.03) rotate(0.6deg);
+            opacity: 0.95;
+            border-color: #ffa502;
+            background: var(--panel, #1e1e2e);
+        }
+        /* 占位符：拖拽时目标位置的空槽 */
+        .chatbox-queue .queue-ph {
+            box-sizing: border-box;
+            border: 1px dashed rgba(255, 165, 2, 0.55);
+            border-radius: 4px;
+            background: rgba(255, 165, 2, 0.07);
+            margin-bottom: 3px;
+        }
+        .chatbox-queue .queue-item { transition: transform 0.18s ease; }
 
     
 
@@ -2136,7 +2186,7 @@ body.qc-open .minimap {
 
     text-align: center;
 
-    font-size: 9px;
+    font-size: 10px;
 
     font-weight: 600;
 
@@ -2344,7 +2394,7 @@ body.qc-open .minimap {
 
 .backup-card-badge {
 
-    font-size: 9px;
+    font-size: 10px;
 
     padding: 2px 6px;
 
@@ -3337,7 +3387,7 @@ body.qc-open .minimap {
 
         .minimap-tooltip .mmt-label {
 
-            font-size: 9px;
+            font-size: 10px;
 
             color: var(--text2, #888);
 
@@ -3585,7 +3635,10 @@ body.qc-open .minimap {
 
         }
 
+        /* 【排队按钮线性白 2026-12-02】四按钮统一线性 SVG 白色描边（⊕插入/⚡接力/铅笔/垃圾桶），hover 白色微底 */
         .chatbox-queue .queue-relay,
+
+        .chatbox-queue .queue-inject,
 
         .chatbox-queue .queue-edit,
 
@@ -3593,37 +3646,61 @@ body.qc-open .minimap {
 
             flex-shrink: 0;
 
+            display: inline-flex;
+
+            align-items: center;
+
+            justify-content: center;
+
             background: none;
 
             border: none;
 
-            color: var(--text2);
+            color: #fff;
+
+            opacity: .85;
 
             font-size: 12px;
 
             cursor: pointer;
 
-            padding: 2px 4px;
+            padding: 3px;
 
-            border-radius: 3px;
+            border-radius: 4px;
 
             transition: all 0.15s;
 
         }
 
-        .chatbox-queue .queue-edit:hover {
+        .chatbox-queue .queue-relay svg,
 
-            background: var(--bg-hover);
+        .chatbox-queue .queue-inject svg,
 
-            color: var(--blue);
+        .chatbox-queue .queue-edit svg,
+
+        .chatbox-queue .queue-delete svg {
+
+            width: 14px;
+
+            height: 14px;
+
+            display: block;
 
         }
 
+        .chatbox-queue .queue-relay:hover,
+
+        .chatbox-queue .queue-inject:hover,
+
+        .chatbox-queue .queue-edit:hover,
+
         .chatbox-queue .queue-delete:hover {
 
-            background: var(--bg-hover);
+            opacity: 1;
 
-            color: #e74c3c;
+            background: rgba(255, 255, 255, 0.12);
+
+            color: #fff;
 
         }
 
@@ -3676,6 +3753,29 @@ body.qc-open .minimap {
         .chatbox-queue .queue-cancel { color: #e74c3c; }
 
         .chatbox-queue .queue-cancel:hover { background: rgba(231, 76, 60, 0.15); }
+
+        /* 【统一拖拽 2026-12-02·bravo 用户令】序号不再是指手（专属 pointer 拖拽已删），
+           与整条 .queue-item 一样走原生 HTML5 拖拽（cursor 跟随身体，不再单设 grab） */
+        /* 被拖项悬浮层：抬升+阴影+微倾斜，跟随指针 */
+        .chatbox-queue .queue-item.queue-dragging {
+            position: fixed;
+            z-index: 100001;
+            pointer-events: none;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+            transform: scale(1.03) rotate(0.6deg);
+            opacity: 0.95;
+            border-color: #ffa502;
+            background: var(--panel, #1e1e2e);
+        }
+        /* 占位符：拖拽时目标位置的空槽 */
+        .chatbox-queue .queue-ph {
+            box-sizing: border-box;
+            border: 1px dashed rgba(255, 165, 2, 0.55);
+            border-radius: 4px;
+            background: rgba(255, 165, 2, 0.07);
+            margin-bottom: 3px;
+        }
+        .chatbox-queue .queue-item { transition: transform 0.18s ease; }
 
     
 
@@ -5184,7 +5284,7 @@ body.qc-open .minimap {
 
     text-align: center;
 
-    font-size: 9px;
+    font-size: 10px;
 
     font-weight: 600;
 
@@ -5392,7 +5492,7 @@ body.qc-open .minimap {
 
 .backup-card-badge {
 
-    font-size: 9px;
+    font-size: 10px;
 
     padding: 2px 6px;
 

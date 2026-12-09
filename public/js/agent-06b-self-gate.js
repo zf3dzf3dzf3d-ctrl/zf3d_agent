@@ -84,7 +84,15 @@
         var t = splitAnswerReport(String(text || '')).base;
         var found = [];
         for (var i = 0; i < SECTIONS.length; i++) {
-            var m = t.search(SECTIONS[i].re);
+            // 【P2-3 锚定修复 20261203】裸 search 会被报告段内部行文中的保留词抢锚：
+            // 如清单项写「共识结论文档落盘」命中 verdict 的「最终结论」正则，把清单段
+            // 截到十几字 → 清洗后 <15 字误判「缺少逐条核验清单」连环拒（app_logs
+            // 316948/316132 实锤，cb11 连拒 4、5 两轮）。改为三级标题形态识别：
+            //   T1：【标题】/【① 标题】标签行（模板标准形态，最高优先）
+            //   T2：标题占独立行（前后换行）——markdown ## /加粗标题行形态
+            //   T3：报告段开头 80 字内的裸词兜底（无任何标记的纯文本报告）
+            // 行文中的裸词（非行首、非标记包裹）不再抢锚。
+            var m = _findSectionTitle(t, SECTIONS[i]);
             if (m >= 0) found.push({ key: SECTIONS[i].key, title: SECTIONS[i].title, idx: m });
         }
         found.sort(function (a, b) { return a.idx - b.idx; });
@@ -99,6 +107,43 @@
         if (sm) { var v = parseInt(sm[1], 10); if (v >= 0 && v <= 100) score = v; }
         return { sections: sections, score: score, sectionCount: found.length };
         }
+
+    // 【P2-3 20261203】章节标题定位：三级形态识别，防报告段内部行文保留词抢锚。
+    // 返回 title 首字 idx（与旧 search(se.re) 同语义，保证 validate L181 段体清洗兼容）；
+    // 找不到返回 -1。
+    function _findSectionTitle(t, sec) {
+        var hits = [];
+        var p = t.indexOf(sec.title);
+        // 收集该 title 的所有出现位置（护栏：最多 30 处，防超长文空转）
+        while (p >= 0 && hits.length <= 30) {
+            hits.push(p);
+            p = t.indexOf(sec.title, p + sec.title.length);
+        }
+        // 形态1：【…title…】 标签行（模板标准「【① 逐条核验清单】」及省略序号变体）
+        for (var h1 = 0; h1 < hits.length; h1++) {
+            var q1 = hits[h1];
+            var bOpen = t.lastIndexOf('【', q1);
+            var bClose = t.indexOf('】', q1);
+            if (bOpen >= 0 && bClose > q1 && bClose - bOpen <= sec.title.length + 6) {
+                var tagLineStart = t.lastIndexOf('\n', bOpen) + 1;
+                if (!/[^\s#>*-]/.test(t.slice(tagLineStart, bOpen))) return q1; // 标签前行首无正文
+            }
+        }
+        // 形态2：title 独立成行（行首仅 markdown/编号前缀，行尾紧跟换行/冒号/标签开括号）
+        for (var h2 = 0; h2 < hits.length; h2++) {
+            var q2 = hits[h2];
+            var ls2 = t.lastIndexOf('\n', q2) + 1;
+            var after2 = t.slice(q2 + sec.title.length, q2 + sec.title.length + 2);
+            if (!/[^\s#>*\-0-9.、①②③④⑤]/.test(t.slice(ls2, q2)) && /^[\s：:【\n\r*]/.test(after2)) {
+                return q2;
+            }
+        }
+        // 形态3兜底：报告段开头 80 字内任一出现（无标记纯文本报告）
+        for (var k = 0; k < hits.length; k++) {
+            if (hits[k] <= 80) return hits[k];
+        }
+        return -1;
+    }
 
     // ===== S2 引用剥离：剥离「被引号包裹的黑名单短语」后再查黑名单（防"引用禁语原文"误伤）=====
     // 防绕过：引号包裹的黑名单命中 ≥5 处视为塞禁语绕过，保留原文判定（密度阈值）

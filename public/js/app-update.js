@@ -100,13 +100,13 @@
   window.doUpdate = function (btn) {
     var statusEl = document.getElementById('updateStatus');
     if (btn) { btn.disabled = true; btn.textContent = '下载中...'; }
-    fetch('/api/do-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    fetch('/api/do-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"install":false}' })
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (btn) { btn.disabled = false; btn.textContent = '执行更新'; }
         if (statusEl) {
           statusEl.textContent = data.success
-            ? '正在后台下载新版安装包，完成后自动弹出安装窗口'
+            ? '后台下载校验中，完成后请通过顶部升级按钮确认安装（升级前请先保存对话与记忆）'
             : '更新失败: ' + (data.error || '未知错误');
         }
       })
@@ -116,9 +116,11 @@
       });
   };
 
-  // 启动轮询：5 秒后开始，每 60 秒一次
-  setTimeout(function () {
-    pollAutoUpdate();
-    setInterval(pollAutoUpdate, 60 * 1000);
-  }, 5000);
+  // 【2026-12-06 bravo 双入口治理】自动轮询提示条已禁用：顶部升级按钮由 dom-updater.js v4
+  // 接管（两步走契约：检测→下载→用户确认安装），本文件保留设置面板手动兜底入口。
+  // 原 60 秒轮询弹「立即更新」条与 v4 按钮双入口并存且绕过用户选择权，已下线。
+  // setTimeout(function () {
+  //   pollAutoUpdate();
+  //   setInterval(pollAutoUpdate, 60 * 1000);
+  // }, 5000);
 })();

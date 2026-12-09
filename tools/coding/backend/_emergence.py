@@ -16,7 +16,6 @@ MVP 启发式侦测：从 task_complete 的 message/scope 提炼候选能力名�
 import re
 import time
 import sys
-import importlib
 
 from util_log import get_logger
 
@@ -61,7 +60,12 @@ def record_task(ctx, body, threshold=3):
         return _record_task_impl(ctx, body, threshold)
     except Exception as e:
         # 涌现侦测是旁路增强，失败不影响主流程，但必须留痕可排查
-        print('[_emergence] record_task 异常(已忽略): %r' % e, file=sys.stderr)
+        # 【fix2#108 2026-12-04 delta车道】print(file=sys.stderr) → 项目统一 log
+        #（L23 的 log 定义此前从未被使用，审计#108）
+        try:
+            log.warning('record_task 异常(已忽略): %r', e)
+        except Exception:
+            print('[_emergence] record_task 异常(已忽略): %r' % e, file=sys.stderr)
         return None
 
 
@@ -70,12 +74,10 @@ def _record_task_impl(ctx, body, threshold=3):
     ct = None
     try:
         ct = _ct()
-        # 方案A：reload 确保拿到 capability_tree 最新的 _render_emerge 落盘函数
-        # （server 进程可能缓存旧版模块，不 reload 则新建的辅助函数不可见）
-        try:
-            importlib.reload(ct)
-        except Exception:
-            pass
+        # 【fix3#108 2026-12-04 echo车道】importlib.reload 热替换移除（审计#108）：
+        # 每次任务收口都热替换整个渲染模块——全局状态/函数指针全量瞬换，并发读者可能
+        # 持有旧版函数引用；reload 失败还 except 静默 pass，热替换面形同虚设且不可观测。
+        # 改 import 即用：渲染函数更新走服务正常重启/加载机制，旁路内不再偷换模块。
         ct._init(ctx)
         c = ct._conn(ctx)
         try:

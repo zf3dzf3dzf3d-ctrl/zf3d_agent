@@ -16,11 +16,24 @@
   - ext.deleted=1 软删 + 检索接口可查回收站（节点永不丢）；
   - 状态写入用 get_db()（ATTACH 全库，SQL 直接表名），复用既有 WAL/线程本地连接。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase  # 修复:MixinEngineering 继承 MixinBase 但未导入导致 NameError
 import json as _json
 import uuid as _uuid
 
+from util_log import get_logger
+
+log = get_logger('engineering')
 # 合法状态机（策划案：用户可设节点状态）
 ENG_NODE_STATUS = ('todo', 'doing', 'pass', 'fail')
 ENG_EDGE_KIND = ('normal', 'pass', 'verify')
@@ -75,8 +88,8 @@ def _eng_ensure_src_col(cur):
         cur.execute('SELECT COUNT(*) FROM pragma_table_info("canvas_node_ext") WHERE name="src"')
         if cur.fetchone()[0] < 1:
             cur.execute("ALTER TABLE canvas_node_ext ADD COLUMN src TEXT DEFAULT ''")
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_engineering.py:L78", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _eng_ensure_org_cols(cur):
@@ -95,8 +108,8 @@ def _eng_ensure_org_cols(cur):
         cur.execute('SELECT COUNT(*) FROM pragma_table_info("canvas_node_ext") WHERE name="done"')
         if cur.fetchone()[0] < 1:
             cur.execute('ALTER TABLE canvas_node_ext ADD COLUMN done INTEGER DEFAULT 0')
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_engineering.py:L98", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _eng_ext_upsert(cur, nid, fields, now):
@@ -283,16 +296,16 @@ class MixinEngineering(MixinBase):
             try:
                 nx = float(nx); ny = float(ny)
                 cur.execute('UPDATE canvas_nodes SET x=?, y=? WHERE id=?', (nx, ny, nid))
-            except (TypeError, ValueError):
-                pass
+            except (TypeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_engineering.py:L286", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         # v1.9：节点宽高落库（宿主表已有 w/h 列）——i工程节点可拖拽调宽高并记忆
         if 'w' in b or 'h' in b:
             try:
                 nw = int(float(b.get('w') or 0)); nh = int(float(b.get('h') or 0))
                 if nw > 0 and nh > 0:
                     cur.execute('UPDATE canvas_nodes SET w=?, h=? WHERE id=?', (nw, nh, nid))
-            except (TypeError, ValueError):
-                pass
+            except (TypeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_engineering.py:L294", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         # v1.9：标题重命名落库（主对话进入 i工程 后仍可改名）
         if 'title' in b:
             nt = str(b.get('title') or '').strip()

@@ -3,6 +3,15 @@
 """monitor - 监控队列管理"""
 import json, time
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'monitor handler',
+}
+
 TOOL_NAME = 'monitor'
 
 CATEGORY = 'monitor_queue'

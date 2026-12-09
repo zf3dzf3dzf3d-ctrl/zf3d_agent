@@ -4,14 +4,18 @@ chcp 936 >nul
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONLEGACYWINDOWSSTDIO=0"
+REM ===== Egress broker (REQUIRED mode since 2026-12-05 soak): gate+network in separate process =====
+REM server process no longer fetches directly; broker missing = feature fetches fail-closed (self-respawn per call)
+REM engine model calls are NOT broker-transported (gate-only pre-check), so LLM traffic survives broker death
+set "ZF_EGRESS_BROKER=required"
 title ZF3D AGENT - Server Console
 cd /d "%~dp0"
 cls
 
 REM ===== Read port from private/port.json (must match server/config.py) =====
-set "PORT=8620"
+set "PORT=8630"
 if exist "private\port.json" (
-    for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "try { (Get-Content 'private\port.json' -Raw | ConvertFrom-Json).api_port } catch { '8620' }"`) do set "PORT=%%P"
+    for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "try { (Get-Content 'private\port.json' -Raw | ConvertFrom-Json).api_port } catch { '8630' }"`) do set "PORT=%%P"
 )
 
 REM Do NOT kill the old server by pid file here: a stale pid may point to an

@@ -896,6 +896,10 @@
       return;
     }
     if (hostBoxId !== null && hostBoxId !== String(id)) unhost();
+    /* 【v8 2026-12-04·charlie 方案F】专注模式协作对话流=舞台全屏视图（全场唯一稳定版 UI）。
+       原此处「上台自动收起右上协作小窗」互斥已删——全屏视图由 focus-collab.js 内
+       watchStage MutationObserver 统一互斥（会话上台协作流让位，点左栏条目随时再开），
+       开合职责单一化，不再两处并存。 */
     /* 【2026-11-2x 修复「点击被隐藏的对话，右侧不显示」】zf-chat-hidden（i缩小整理隐藏对话）
        的 display:none !important 会跟着 DOM 一起进舞台，导致舞台空白。用户主动点击=主动查看，
        上台时解除隐藏：摘类 + 从 localStorage 白名单移除（否则 5s 轮询 applyHiddenToDom 打回）。 */
@@ -1077,6 +1081,11 @@
           try { p.parent.insertBefore(el, p.next || null); }
           catch (eIns) { try { p.parent.appendChild(el); } catch (eAp) {} }
         } else {
+          /* 【#5 2026-12-04·alpha】退出专注后窗口跑偏：若画布被布局重排（chat.x/y 与
+             快照时坐标系已对不上），仅按快照 style 还原会让窗按旧坐标系解释 → 视觉上
+             「跑到很远的地方」。还原前先把摄像机归位（canvasSetView null,null,null =
+             复位画布默认视野），窗口就位基准与坐标解释基准一致。API 不存在时静默保持旧行为。 */
+          try { window.App && App().canvasSetView && App().canvasSetView(null, null, null); } catch (eV) {}
           // 快照父节点已脱离文档（专注期间 Codex 布局重排画布 DOM）：
           // 兜底挂回画布容器，否则窗口既不在舞台也不在画布 → 黑屏
           const cv = document.getElementById('canvasContent') ||
@@ -1301,6 +1310,13 @@
     document.addEventListener('mousedown', function (e) {
       if (e.button !== 0 && e.button !== 2) return;
       if (!isBoxTarget(e.target) || isEditable(e.target)) { clear(); return; }
+      /* 【拖拽防误触 2026-12-02 用户令「拖拽消息时不要进入i专注模式」】消息里的 img/video（HTML
+         默认 draggable）、链接、排队消息抓手等可拖元素按下即启动原生 DnD，浏览器抑制后续 mousemove
+         → 「移动超8px取消」守卫失效 → 600ms 定时器到点误判长按 → 误弹专注模式/i整理。
+         按下目标在可拖元素内直接不启动长按计时（左键拖拽与右键拖拽同一根因，统一排除）。 */
+      try {
+        if (e.target.closest && e.target.closest('[draggable="true"], img, video, a[href]')) { clear(); return; }
+      } catch (eDg) {}
       var boxId = null;
       try { var cb = e.target.closest('.chatbox'); boxId = cb ? (cb.id || null) : null; } catch (err) {}
       clear();

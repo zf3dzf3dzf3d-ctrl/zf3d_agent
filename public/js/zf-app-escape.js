@@ -212,6 +212,11 @@
   }
 
   ZFEscape.onOpen = function (el) {
+    /* 【泄漏修复 2026-12-04】防重入守卫：调用方（ui.dockapps-extra）每次开窗都会对同一个
+       持久容器 #zfEscapeBody 调 onOpen，此前每次叠加一个 click 监听——开 N 次窗后点一次
+       「开始新的一局」会发 N 个请求。对齐 i漫画的 dataset.zfmMounted 防重守卫，同一容器只挂一次。 */
+    if (el.dataset.zfeMounted) return;
+    el.dataset.zfeMounted = '1';
     el.style.position = 'relative';
     el.addEventListener('click', function (e) {
       var t = e.target;

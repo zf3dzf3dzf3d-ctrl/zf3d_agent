@@ -76,8 +76,12 @@ from routes.mixin_image import MixinImage
 from routes.mixin_webmarks import _WebmarksMixin
 from routes.mixin_iapp import MixinIapp
 from routes.mixin_idol import MixinIdol
+from routes.mixin_skill import MixinSkill
+from routes.mixin_idwatch import MixinIdwatch
 from routes.mixin_escape import MixinEscape
 from routes.mixin_iauth import MixinIauth
+from routes.mixin_restart_ledger import MixinRestartLedger
+from routes.mixin_web import MixinWeb
 
 
 class HandlerRoutes(
@@ -135,8 +139,12 @@ class HandlerRoutes(
     MixinIapp,
     MixinIappEvent,
     MixinIdol,
+    MixinIdwatch,
     MixinEscape,
     MixinIauth,
+    MixinRestartLedger,
+    MixinWeb,
+    MixinSkill,
     MixinBase,
 ):
     """路由处理（由各 Mixin 组成）"""

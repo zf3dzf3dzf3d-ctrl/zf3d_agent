@@ -29,11 +29,13 @@ const hideMatch = css.match(hideRe);
 check('隐藏规则 .msg:not(.zf-minimal-show) 存在', !!hideMatch);
 check('隐藏规则 display: none !important', !!hideMatch && /display:\s*none\s*!important/.test(hideMatch[0]));
 
-// 3) index.html 缓存号已 bump（防旧 CSS 常驻）
+// 3) index.html 引用存在且缓存戳已纳管（防旧 CSS 常驻）。
+// 【fix4 2026-12-05】版本戳体系已迁移内容哈希（sha1 前 8 位，hash_assets 维护），
+// 原数字戳 v>=2 断言过时；哈希体系下"陈旧副本"由 hash_assets 门禁兜底。
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-const vm = html.match(/css\/chatbox-display-modes\.css\?v=(\d+)/);
+const vm = html.match(/css\/chatbox-display-modes\.css\?v=([0-9a-f]{8}|\d+)/);
 check('index.html 引用存在', !!vm);
-check('缓存号 >= 2（v1 为缺陷版）', !!vm && parseInt(vm[1], 10) >= 2);
+check('缓存戳已纳管（哈希或 >=2 数字戳，v1 缺陷版已淘汰）', !!vm && (/^[0-9a-f]{8}$/.test(vm[1]) || parseInt(vm[1], 10) >= 2));
 
 if (fails > 0) { console.error('FAIL: ' + fails + ' 项未过'); process.exit(1); }
 console.log('OK: 极简档 .msg 放行规则回归全部通过');

@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 备份（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 from util_log import get_logger
@@ -112,10 +122,10 @@ class MixinBackup(MixinBase):
                         conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
                     finally:
                         conn.close()
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_backup.py:L115", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_backup.py:L117", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
     # ===== 全部配置导出/导入（迁移到别的机器/目录用） =====
@@ -210,8 +220,8 @@ class MixinBackup(MixinBase):
                             old = f.read()
                         with open(os.path.join(pre_dir, bak_name), 'w', encoding='utf-8') as f:
                             f.write(old)
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_backup.py:L213", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 with open(fpath, 'w', encoding='utf-8') as f:
                     _json.dump(content, f, ensure_ascii=False, indent=2)
                 restored.append(rel)
@@ -252,8 +262,8 @@ class MixinBackup(MixinBase):
                     try:
                         zf.write(fpath, arcname)
                         file_count += 1
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_backup.py:L255", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             stat = os.stat(filepath)
             self._send_json({
                 'ok': True,
@@ -267,8 +277,8 @@ class MixinBackup(MixinBase):
             if os.path.exists(filepath):
                 try:
                     os.remove(filepath)
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_backup.py:L270", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self._send_json({'ok': False, 'error': str(e)})
 
 
@@ -326,8 +336,8 @@ class MixinBackup(MixinBase):
                 for fpath, arcname in self._backup_collect_files():
                     try:
                         zf.write(fpath, arcname)
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_backup.py:L329", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
             # Step 2: 解压快照到项目目录
             with zipfile.ZipFile(src_path, 'r') as zf:
@@ -536,6 +546,18 @@ class MixinBackup(MixinBase):
         """DELETE /api/backup/delete/{filename} - 删除备份文件"""
         if '..' in filename or '/' in filename or '\\' in filename:
             self._send_json({'ok': False, 'error': '无效的文件名'})
+            return
+        # 【审计#89·delta 2026-12-04】NTFS ADS + 保留设备名拒绝：
+        # 冒号=file.txt:stream 隐藏数据流形态，按名黑名单可被暗度陈仓；
+        # 保留名（CON/PRN/AUX/NUL/COM1-9/LPT1-9，含 .txt 兼容名形态）语义异常，一律拒绝。
+        if ':' in filename:
+            self._send_json({'ok': False, 'error': '无效的文件名（ADS 冒号流拒绝）'})
+            return
+        if filename.split('.')[0].upper() in (
+                'CON', 'PRN', 'AUX', 'NUL',
+                'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+                'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'):
+            self._send_json({'ok': False, 'error': '无效的文件名（保留设备名拒绝）'})
             return
 
         backup_dir = self._get_backup_dir()

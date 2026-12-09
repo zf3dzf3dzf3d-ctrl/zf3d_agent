@@ -5,6 +5,15 @@
 import socket
 import re
 
+
+TOOL_META = {
+    'capability': ['network', 'shell'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'cdn_check handler',
+}
+
 TOOL_NAME = 'cdn_check'
 
 # 常见 CDN CNAME 特征

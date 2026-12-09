@@ -5,24 +5,23 @@
  *   TTSStream.stop();             // 清空队列+打断当前
  *   TTSStream.setEnabled(false);  // 关闭（断开ws）
  * 配置: 端口由 /api/tts/config 下发（真源 private/port.json 的 tts_stream.port）；
- *       window.TTS_STREAM_PORT 可手动覆盖；兜底默认 8622（6.2.0 端口段）。
+ *       window.TTS_STREAM_PORT 可手动覆盖；兜底默认 8632（6.3.0 端口段）。
  */
 (function (global) {
   'use strict';
 
-  var PORT = (global.TTS_STREAM_PORT || 8622);
+  var PORT = (global.TTS_STREAM_PORT || 8632);
   var queue = [];        // [{sid, chunks:[ArrayBuffer]}] 待播
   var playing = false;
   var curSid = null;
-  var ws = null;
-  var enabled = true;
+  var retryDelay = 3000; // 【fix2#165】重连退避延迟（指数翻倍，封顶 60s，连接成功归零）  var enabled = true;
   var ctx = null;        // AudioContext（用户手势后解锁）
   var gain = null;
   var pendingSends = [];   // CONNECTING 期间排队的 say 消息，onopen 后依序冲账
   var currentSources = []; // 正在播放的 BufferSource 登记（stop 打断用）
 
   // 端口解析：连接前向 /api/tts/config 拉一次真源（与 /api/plaza/config 同模式）。
-  // 【20261123 修复】旧版硬编码 8524，6.2.0 端口段迁移后服务端实绑 8622，前端静默失联。
+  // 【20261123 修复】旧版硬编码 8524，6.3.0 端口段迁移后服务端实绑 8632，前端静默失联。
   var _portResolved = !!(global.TTS_STREAM_PORT);
   var _portWaiters = [];
   function resolvePort(then) {
@@ -76,14 +75,18 @@
         }
       };
       ws.onopen = function () {
+        retryDelay = 3000; // 【fix2#165】连接成功重置退避
         // 冲账：把 CONNECTING 期间排队的 say 依序发出
         var ps = pendingSends; pendingSends = [];
         ps.forEach(function (msg) { try { if (ws && ws.readyState === 1) ws.send(msg); } catch (e) {} });
       };
       var sock = ws;   // 闭包快照：防旧 socket 的迟到 onclose 误杀新连接
+      // 【fix2#165】重连改指数退避（3s→6s→12s→24s→…封顶 60s），连接成功即归零；
+      // 原固定 3s 在服务端长时间不可用时会以 ~0.33 次/秒无限轰击
+      retryDelay = Math.min(retryDelay * 2, 60000);
       ws.onclose = function () {
         if (ws !== sock) return;
-        ws = null; if (enabled) setTimeout(connect, 3000);
+        ws = null; if (enabled) setTimeout(connect, retryDelay);
       };
     });
   }

@@ -2,12 +2,36 @@
   "id": "schedule.employee",
   "name": "员工调度线程（定时任务派发）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "schedule",
-  "entry": { "py": "main.py" },
-  "capabilities": ["schedule.every", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "employee_scheduler",
   "depends": [],
   "description": "T5（策划案v4）：employee_scheduler 定时派发线程插件化。start() 自带幂等锁（_started 全局），与 db.init_db 的启动调用天然互斥无需守卫；启用即接管计时，禁用后 db 侧行为不受影响",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "schedules-tasks",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册定时任务（后台行为）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:f4168b4fbc5196ddafc48322de91160463ec36d7244d4b0fdf0b2bbf5733b016",
+    "sig": "ppFIA/R2IyD4kxEY1Uew7Sc40XcRwdICdAVrKEoP1KubsAHcd8wUU29MjoizPsdd24bNWdyt0EvPWhobxq0iDw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "schedule.every",
+    "log.write"
+  ]
 }

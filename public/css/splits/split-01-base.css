@@ -188,6 +188,15 @@
             flex: 1;
             position: relative;
             overflow: hidden;
+            /* 【黑框根治 2026-12-06】画布区是无限画布的裁剪层，平移/缩放全靠 canvasContent 的 transform，
+               自身永远不该滚动。但 overflow:hidden 只是「隐藏滚动条」，内容溢出（对话框拖到视口下缘之外、
+               scrollHeight>clientHeight）时它仍是一个可滚容器：快速创建单窗后聚焦底部输入框时，
+               浏览器原生 focus-reveal 会把 scrollTop 直接拉大（实测 0→628）——
+               壁纸层 #bgAssetLayer 与 i导航 #minimap（都是本容器的 absolute 子元素）跟着整体上移，
+               其下露出 canvas-area 深色底（--bg），即用户看到的「背景下面非常高的黑框、背景图和i导航被抬高」。
+               overflow:clip 才是真·不可滚容器（scrollTop 恒 0，focus-reveal 无法滚动它），彻底根断；
+               老内核不识别 clip 时按层叠回退到上一行 hidden（维持原行为）。 */
+            overflow: clip;
             background: var(--bg);
             cursor: grab;
             touch-action: none; /* ??????? pinch ???? */

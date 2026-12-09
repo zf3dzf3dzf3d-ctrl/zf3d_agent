@@ -179,7 +179,7 @@
                                         input.value = welcome;
                                         input.dispatchEvent(new Event('input', { bubbles: true }));
                                         setTimeout(function () { try { btn.click(); } catch (e2) {} }, 200);
-                                        console.log('[race] 派单消息注入成功（第 ' + (tries2 + 1) + ' 次探测）');
+                                        console.debug('[race] 派单消息注入成功（第 ' + (tries2 + 1) + ' 次探测）');
                                     } else if (tries2 < 20) {
                                         setTimeout(function () { _inject(tries2 + 1); }, 300);
                                     } else {
@@ -255,10 +255,16 @@
         /* crew:// 分流：协作队无 _site_ worktree，改调 /api/crew/close 关黑板 */
         if (wt.indexOf('crew://') === 0) {
             var _cid = wt.slice(7);
-            if (!opts.force && !window.confirm('确定收队协作队 ' + _cid + ' 吗？将关闭其黑板（分支现场保留，合并须走审核员）。')) {
-                return Promise.reject(new Error('用户取消收队'));
+            var gateC = Promise.resolve(true);
+            if (!opts.force) {
+                var askC = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.confirm)
+                    ? ConfirmDialog.confirm({ title: '收队协作队', message: '确定收队协作队 ' + _cid + ' 吗？将关闭其黑板（分支现场保留，合并须走审核员）。', okText: '收队' })
+                    : (typeof _dlgConfirm === 'function' ? _dlgConfirm('确定收队协作队 ' + _cid + ' 吗？将关闭其黑板（分支现场保留，合并须走审核员）。') : null);
+                gateC = askC ? askC.then(function (ok) { if (!ok) throw new Error('用户取消收队'); }) : Promise.reject(new Error('弹窗组件未加载，无法确认收队'));
             }
-            return apiPost('/api/crew/close', { crew_id: _cid }).then(function (res2) {
+            return gateC.then(function () {
+                return apiPost('/api/crew/close', { crew_id: _cid });
+            }).then(function (res2) {
                 if (res2 && res2.ok) {
                     toast('✅ 协作队 ' + _cid + ' 黑板已关闭（分支现场保留）', true);
                     try {
@@ -287,10 +293,16 @@
                 throw e2;
             });
         }
-        if (!opts.force && !window.confirm('确定收队 ' + team + ' 吗？施工现场 ' + wt + ' 与其分支将被删除。')) {
-            return Promise.reject(new Error('用户取消收队'));
+        var gateF = Promise.resolve(true);
+        if (!opts.force) {
+            var askF = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.confirm)
+                ? ConfirmDialog.confirm({ title: '收队施工队', message: '确定收队 ' + team + ' 吗？施工现场 ' + wt + ' 与其分支将被删除。', okText: '收队', danger: true })
+                : (typeof _dlgConfirm === 'function' ? _dlgConfirm('确定收队 ' + team + ' 吗？施工现场 ' + wt + ' 与其分支将被删除。') : null);
+            gateF = askF ? askF.then(function (ok) { if (!ok) throw new Error('用户取消收队'); }) : Promise.reject(new Error('弹窗组件未加载，无法确认收队'));
         }
-        return apiPost('/api/git/race/worktree-remove', { path: currentRepoPath({}), worktree: wt, force: !!opts.force }).then(function (res) {
+        return gateF.then(function () {
+            return apiPost('/api/git/race/worktree-remove', { path: currentRepoPath({}), worktree: wt, force: !!opts.force });
+        }).then(function (res) {
             if (res && res.ok) {
                 toast('✅ 施工队 ' + team + ' 已收队，施工现场已清理', true);
                 /* 移除箭头连线 + 关闭施工队窗 */
@@ -314,12 +326,16 @@
             }
             if (res && res.code === 'RACE_NEED_CONFIRM') {
                 /* 安全档：拦得住也要接得住——展示明细，确认后 force 重试（后端会先自动提交保护工作） */
-                if (window.confirm('⚠️ ' + team + ' 有未收尾改动：\n' + (res.error || '') +
-                    '\n\n点「确定」将自动提交保护后强制收队；点「取消」保留现场。')) {
-                    return _retireTeam({ chatEl: box, worktree: wt, team: team, force: true });
-                }
-                toast('已保留 ' + team + ' 的施工现场', true);
-                return res;
+                var msgN = '⚠️ ' + team + ' 有未收尾改动：\n' + (res.error || '') + '\n\n点「确定」将自动提交保护后强制收队；点「取消」保留现场。';
+                var askN = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.confirm)
+                    ? ConfirmDialog.confirm({ title: '未收尾改动', message: msgN, okText: '强制收队', danger: true })
+                    : (typeof _dlgConfirm === 'function' ? _dlgConfirm(msgN) : null);
+                if (!askN) { toast('弹窗组件未加载，已保留现场', true); return res; }
+                return askN.then(function (ok) {
+                    if (ok) return _retireTeam({ chatEl: box, worktree: wt, team: team, force: true });
+                    toast('已保留 ' + team + ' 的施工现场', true);
+                    return res;
+                });
             }
             if (res && res.code === 'RACE_SITE_LIMIT') {
                 toast('⛔ ' + (res.error || '施工现场已达并发上限'), false);
@@ -443,7 +459,7 @@ var RaceArrow = (function () {
                     });
                 } else {
                     toast('源对话输入框不可用，摘要已打印控制台', false);
-                    try { console.log('[crew] 回注内容:\n' + text); } catch (e) {}
+                    try { console.debug('[crew] 回注内容:\n' + text); } catch (e) {}
                     setPairState(p, 'done');
                 }
             });
@@ -477,7 +493,7 @@ var RaceArrow = (function () {
                 }, 150);
             } else {
                 toast('源对话输入框不可用，结果已复制要点：' + (res.summary || ''), false);
-                try { console.log('[race] 回注内容:\n' + text); } catch (e) {}
+                try { console.debug('[race] 回注内容:\n' + text); } catch (e) {}
                 setPairState(p, 'done');
             }
         });

@@ -66,6 +66,14 @@ foreach ($p in $procs) {
     #           NOT the server, so it must be whitelisted here.
     if ($cmd -match 'ai_proxy\.py') { $skipped++; continue }
 
+    # rule 3.6: never kill the tray itself (tray_server.py). Force-killing the
+    #           tray skips Shell_NotifyIcon(NIM_DELETE), leaving an orphaned
+    #           "ghost icon" in the notification area that Windows only purges
+    #           when the mouse next hovers over it. The tray manages its own
+    #           lifecycle (single-instance lock + heartbeat self-rescue), and
+    #           restart_server.relaunch_tray already refuses to kill trays.
+    if ($cmd -match '(tray_server|quick_ask_tray)\.py') { $skipped++; continue }
+
     # rule 4: active instance is kept (unless -KillAll)
     if (-not $KillAll -and ($activePids -contains $pid2)) {
         Write-Host ("[KEEP] PID {0} is the active server: {1}" -f $pid2, $cmd)

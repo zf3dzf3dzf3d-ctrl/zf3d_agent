@@ -1713,8 +1713,8 @@ var body = document.getElementById('chatPanelBody');
                     try {
                         var cta = chatEl.querySelector('textarea');
                         if (cta) {
-                            var m = cta.value.match(/@图[\d ]+/);
-                            if (m) { _moveTokenToQs(m[0].trim()); cta.value = ''; cta.dispatchEvent(new Event('input', { bubbles: true })); }
+                            var m = cta.value.match(/@图\d+/g);   // 【修复】收集全部 @图N（旧版 /@图[\d ]+/ 只匹配到第一个，多图丢标注）
+                            if (m && m.length) { _moveTokenToQs(m.join(' ')); cta.value = ''; cta.dispatchEvent(new Event('input', { bubbles: true })); }
                         }
                     } catch (e2) {}
                     renderCards();
@@ -1751,8 +1751,8 @@ var body = document.getElementById('chatPanelBody');
                 try {
                     var cta = chatEl.querySelector('textarea');
                     if (cta) {
-                        var m = cta.value.match(/@图[\d ]+/);
-                        if (m) { _moveTokenToQs(m[0].trim()); cta.value = ''; cta.dispatchEvent(new Event('input', { bubbles: true })); }
+                        var m = cta.value.match(/@图\d+/g);   // 【修复】收集全部 @图N（同上方粘贴路径，多图不再丢标注）
+                        if (m && m.length) { _moveTokenToQs(m.join(' ')); cta.value = ''; cta.dispatchEvent(new Event('input', { bubbles: true })); }
                     }
                 } catch (e2) {}
                 renderCards();
@@ -1793,15 +1793,50 @@ var body = document.getElementById('chatPanelBody');
         });
 
         // 发送函数（等待暂存图片就绪再发，与主对话框一致）
+        // 【2026-11-29 附件修复】发送前取出暂存图片/粘贴卡，随消息传给 _quickSendToChat。
+        // 旧版只发 text，暂存附件永远留在暂存区：模型收不到图、@粘贴N 卡片发不出去
+        //（用户实测"粘贴后正文没有 粘贴文本001 字样"的根因）；顺带修复纯粘贴卡无法发送。
         function qsSend() {
             var text = ta.value.trim();
             var hasImgs = chatEl && ((App._pendingImages || {})[chatEl.id] || []).length;
             var hasPastes = chatEl && ((App._pendingPastes || {})[chatEl.id] || []).length;
-            if (!text && !hasImgs) return;
+            var hasLoading = chatEl && App._pendingImagesLoading && App._pendingImagesLoading[chatEl.id];
+            if (!text && !hasImgs && !hasPastes) return;
             ta.value = '';
             autoResize();
-            var doSend = function() { self._quickSendToChat(chatId, text); };
-            if (chatEl && hasImgs) {
+            var doSend = function() {
+                var qsImgs = [], qsPastes = [];
+                if (chatEl) {
+                    if (typeof App.takePendingImages === 'function') qsImgs = App.takePendingImages(chatEl);
+                    if (typeof App.takePendingPastes === 'function') qsPastes = App.takePendingPastes(chatEl);
+                }
+                var _ok = self._quickSendToChat(chatId, text, { images: qsImgs, pastes: qsPastes });
+                // 【丢稿修复 2026-12-04·delta·任务#4】发送失败(对话框已关闭/不存在)时恢复现场：
+                // 文本回填输入框、附件退回暂存区、气泡提示，长稿不再无声消失
+                if (_ok === false) {
+                    ta.value = text;
+                    autoResize();
+                    try {
+                        if (chatEl) {
+                            if (qsImgs && qsImgs.length) {
+                                var _map = App._pendingImages = App._pendingImages || {};
+                                _map[chatEl.id] = (_map[chatEl.id] || []).concat(qsImgs);
+                                if (typeof App.renderPendingImages === 'function') App.renderPendingImages(chatEl);
+                            }
+                            if (qsPastes && qsPastes.length) {
+                                var _pmap = App._pendingPastes = App._pendingPastes || {};
+                                _pmap[chatEl.id] = (_pmap[chatEl.id] || []).concat(qsPastes);
+                                if (typeof App.renderPendingPastes === 'function') App.renderPendingPastes(chatEl);
+                            }
+                            if (typeof App.persistChatAttachments === 'function') App.persistChatAttachments(chatEl);
+                        }
+                    } catch (_eRestore) {}
+                    try {
+                        if (window.App && App._toast) App._toast('发送失败：目标对话框已关闭，内容已恢复到输入框');
+                    } catch (_eToast) {}
+                }
+            };
+            if (chatEl && (hasImgs || hasLoading)) {
                 App.waitForPendingImages(chatEl, doSend);
             } else {
                 doSend();
@@ -1827,8 +1862,33 @@ var body = document.getElementById('chatPanelBody');
     // ===== 快速发送消息到指定对话 =====
     // opts.isGuardInject: true 表示小狗守卫注入的提示（不视为用户真实提问，
     // 验证轮、任务面板统计等应跳过它去找真正的用户问题）
+    // opts.images / opts.pastes: 快速发送框 qsSend 已 take 的暂存附件（图片/粘贴文本卡）。
+    // 【2026-11-29 附件修复】与主对话框 _doSend 同构：粘贴卡 →【@粘贴N 内容开始/结束】标注块，
+    // 图片 →（以下是随消息附带的图片…【@图N】= 文件名）标注块 + history 多模态 parts，
+    // 根治快速发送"粘贴无 @粘贴N 标注、图片发不到模型"的问题。
     _quickSendToChat: function(chatId, text, opts) {
         opts = opts || {};
+        var pendingImgs = (opts.images && opts.images.length) ? opts.images.slice() : [];
+        var pastes = (opts.pastes && opts.pastes.length) ? opts.pastes.slice() : [];
+        if (pastes.length) {
+            var pblock = '';
+            for (var _pi = 0; _pi < pastes.length; _pi++) {
+                var _pit = pastes[_pi] || {};
+                var _ptxt = (typeof _pit === 'string') ? _pit : (_pit.text || '');
+                var _pn = (typeof _pit === 'string') ? (_pi + 1) : _pit.n;
+                pblock += '【@粘贴' + _pn + ' 内容开始】\n' + _ptxt + '\n【@粘贴' + _pn + ' 内容结束】\n';
+            }
+            text = (text ? text + '\n\n' : '') + '（以下是粘贴的原文，用户正文中出现的 @粘贴N 即指对应编号的内容）\n' + pblock;
+        }
+        if (pendingImgs.length) {
+            var _imgNote = '';
+            for (var _ini = 0; _ini < pendingImgs.length; _ini++) {
+                var _in = (pendingImgs[_ini] && pendingImgs[_ini].n) || (_ini + 1);
+                var _iname = (pendingImgs[_ini] && pendingImgs[_ini].name) ? '（文件名: ' + pendingImgs[_ini].name + '）' : '';
+                _imgNote += '【@图' + _in + '】= ' + _iname + '\n';
+            }
+            text = (text ? text + '\n\n' : '') + '（以下是随消息附带的图片，用户正文中出现的 @图N 即指对应编号的图片）\n' + _imgNote;
+        }
         // 找到对应的 chat 对象
         var chat = null;
         if (this.chatBoxes) {
@@ -1841,7 +1901,9 @@ var body = document.getElementById('chatPanelBody');
         }
         if (!chat || !chat.el) {
             console.warn('[QuickSend] 对话框 ' + chatId + ' 不存在');
-            return;
+            // 【丢稿修复 2026-12-04·delta·任务#4】向调用方(qsSend)显式回报失败，
+            // 由其恢复输入框文本与附件——不再静默吞稿
+            return false;
         }
 
         var box = chat.el;
@@ -1860,6 +1922,7 @@ var body = document.getElementById('chatPanelBody');
         }
         if (chat.isSending) {
             var qItem = { id: 'q' + Date.now() + Math.floor(Math.random() * 1000), text: text, _guardInject: !!opts.isGuardInject };
+            if (pendingImgs.length) qItem.images = pendingImgs;   // 排队也带附件（出队端与主发送同款消费）
             chat.queue.push(qItem);
             this.renderQueue(box, chat);
             Store.addLog('info', chat.id, 'queue', '快速发送→排队 (' + chat.queue.length + '): ' + text.substring(0, 80));
@@ -1867,6 +1930,40 @@ var body = document.getElementById('chatPanelBody');
         }
 
         // 直接发送
+        if (pendingImgs.length) {
+            // 图片消息：与主对话框同款——气泡渲染缩略图 + history 走多模态 parts
+            this.addMsg(box, text, 'user', chat.modelId);
+            try {
+                var _users = box.querySelectorAll('.msg.user:not(.msg-editing)');
+                var _lastUser = _users[_users.length - 1];
+                if (_lastUser) {
+                    var _imgWrap = document.createElement('div');
+                    _imgWrap.className = 'msg-user-imgs';
+                    _imgWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
+                    for (var _ii = 0; _ii < pendingImgs.length; _ii++) {
+                        (function(_url) {
+                            var _im = document.createElement('img');
+                            _im.src = _url;
+                            _im.style.cssText = 'max-width:160px;max-height:160px;border-radius:8px;cursor:zoom-in;';
+                            _im.addEventListener('click', function() {
+                                if (typeof App._openImageLightbox === 'function') App._openImageLightbox(_url);
+                            });
+                            _imgWrap.appendChild(_im);
+                        })(pendingImgs[_ii].dataUrl);
+                    }
+                    _lastUser.appendChild(_imgWrap);
+                }
+            } catch (_eImg) {}
+            var parts = [];
+            for (var _pi2 = 0; _pi2 < pendingImgs.length; _pi2++) {
+                parts.push({ type: 'image_url', image_url: { url: pendingImgs[_pi2].dataUrl } });
+            }
+            if (text) parts.push({ type: 'text', text: text });
+            chat.history.push({ role: 'user', content: parts, _guardInject: !!opts.isGuardInject });
+            Store.addLog('info', chat.id, 'send', '快速发送消息(含图片x' + pendingImgs.length + '): ' + text.substring(0, 80));
+            this.sendToModel(box, chat);
+            return;
+        }
         this.addMsg(box, text, 'user', chat.modelId);
         this.showQueryPin(box, text);
         this.updateChatTitle(box, text);

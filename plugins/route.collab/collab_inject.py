@@ -48,30 +48,72 @@ def collab_hear_inject(body, payload, is_stream, box_id='', log=None):
         cc.synth_l1(team, codename, '%s 进入新一轮请求（stream=%s）' % (codename, bool(is_stream)))
     except Exception:
         pass
-    if int(h.get('ear', 0)) == 0 or not h.get('items'):
+    # 【v8.5 全自动耳·用户令 2026-11-28】ear=0 不再拦注入（关耳已废除，ear 仅展示位）：
+    # 只看有无 items——有组内动静（say/note/inject/L1）就自动注入下一条。
+    if not h.get('items'):
         return None
+    # 【C-05 修复 2026-12-03 bravo】水位先推进（若后面拼装/截断异常，同批条目不会
+    # 下轮重注入成复读机）；未回应定向插话(kind=inject)不占条数上限——它们带回执
+    # 义务且每轮 hear 都会重新出现，这里截掉不丢义务。
+    with _wm_lock:
+        _wm[key] = float(h.get('ts') or wm)
     lines = ['[协作旁听·组 %s]' % team]
-    for it in h['items']:
+    # 【v46 任务锚·2026-12-04 用户令「他们互相插话走题了，首先完成我提交的任务」】
+    # 旁听注入顶部钉主线任务锚行：走题实锤=程序性通报（复岗确认/复证通报）刷屏把主线冲淡，
+    # 锚行让成员每轮往来先看主线。旧通道模块无 task_anchor（热重载错代）时不加行，零影响。
+    _anchor_fn = getattr(cc, 'task_anchor', None)
+    _anchor = _anchor_fn(team) if callable(_anchor_fn) else ''
+    if _anchor:
+        lines.append('- ' + _anchor)
+    _all_items = h['items']
+    _inj_items = [it for it in _all_items if it.get('kind') == 'inject']
+    _rest_items = [it for it in _all_items if it.get('kind') != 'inject']
+    # 【C-05 修复】条数/单条长度上限：防止闲聊组把正式请求上下文越顶越大
+    _MAX_ITEMS, _MAX_ITEM_CHARS = 30, 2000
+    if len(_rest_items) > _MAX_ITEMS:
+        lines.append('- （旁听条目共 %d 条，超上限只注入最新 %d 条，其余随水位推进不再重放）'
+                     % (len(_rest_items), _MAX_ITEMS))
+        _rest_items = _rest_items[-_MAX_ITEMS:]
+    for it in _inj_items + _rest_items:
+        _brief = str(it.get('brief') or '')
+        if it.get('kind') != 'inject' and len(_brief) > _MAX_ITEM_CHARS:
+            _brief = _brief[:_MAX_ITEM_CHARS] + '…[旁听条目超长截断]'
         lines.append('- %s %s（%s）：%s' % (it['ts_str'], it['from'],
                                             'L1提要' if it['kind'] == 'l1' else 'say',
-                                            it['brief']))
+                                            _brief))
     content = '\n'.join(lines)
     msgs = payload.get('messages') if isinstance(payload, dict) else None
     if not isinstance(msgs, list):
         return None
-    msgs.insert(0, {'role': 'system', 'content': content})
+    # 【v51 注入尾部化·2026-12-04】原 insert(0, system) 每轮改写消息前缀 → 上游前缀缓存
+    # 命中率恒零（30 席高频下整段历史按全价反复计费）。改为 user 角色、紧贴最后一条
+    # user 消息之前插入：历史前缀稳定可缓存。角色选 user 的原因——Anthropic 适配器
+    # （anthropic_adapter.to_anthropic_request L124-171）会把 system 消息合并进顶层
+    # system 字段（含 cache_control 断点），尾部 system 仍会每轮污染 system 缓存；
+    # user 角色两种协议都缓存友好，且与 pool_worker 尾部 user 强制响应为同一既有模式。
+    # 内容/义务引用/水位语义零变化，仅位置与角色变化（功能不损失）。
+    _at = len(msgs) - 1 if (msgs and str(msgs[-1].get('role') or '') == 'user') else len(msgs)
+    msgs.insert(_at, {'role': 'user', 'content': content})
     # 【6.3 插话透传】登记本轮注入文本：pool_worker 尾注据此判断「本轮确有协作内容」，
     # 再钉一条尾部 user 强制响应要求（防机械循环惯性无视顶部旁听）。
-    try:
-        if isinstance(payload, dict):
-            _prev = payload.get('_collab_injected_texts')
-            _prev = _prev if isinstance(_prev, list) else []
-            _prev.append(content)
-            payload['_collab_injected_texts'] = _prev
-    except Exception:
-        pass
-    with _wm_lock:
-        _wm[key] = float(h.get('ts') or wm)
+    # 【v47 纯心跳免打扰·2026-12-04 用户令 #1#2】纯 L1 心跳轮（items 全为 l1 动向，无
+    # say/inject/note 实质内容）不登记 injected_texts——pool_worker 尾注判无新内容即不钉
+    # 「最高优先级强制响应」。此前无条件登记+尾注强制响应=纯心跳也逼表态，表态又生新心跳，
+    # N 人组滚成心跳风暴（本组实测 4.5min14 条、l1:say=87:11）——即 #1 过载互拉停止与
+    # #2 打岔的机制根源。心跳只作被动旁听上下文，不造回应义务；真插话轮照旧钉尾注。
+    _pure_l1 = bool(_all_items) and all(it.get('kind') == 'l1' for it in _all_items)
+    if _pure_l1:
+        lines.append('- （本轮旁听仅组员心跳动向：无需回应任何条目，继续手头任务即可）')
+    if not _pure_l1:
+        try:
+            if isinstance(payload, dict):
+                _prev = payload.get('_collab_injected_texts')
+                _prev = _prev if isinstance(_prev, list) else []
+                _prev.append(content)
+                payload['_collab_injected_texts'] = _prev
+        except Exception:
+            pass
+    # 【C-05 修复】水位已在注入前推进（上方），此处不再重复赋值。
     # 记录失败（flag 竞态关闭/组刚被清）交给调用方兜底：pool_worker 顶层 catch + 留痕
     cc.record_injection(team, codename, stream=bool(is_stream),
                         content_len=len(content), box_id=box_id)

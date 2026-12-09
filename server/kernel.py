@@ -10,6 +10,7 @@
 import json  # noqa: F401  原单文件版顶层符号，测试/外部可能引用
 import threading
 import time  # noqa: F401  boot_plugins 计时
+import traceback  # noqa: F401  boot_plugins 的 kernel.booted emit 兜底打印（T3-D2 2026-12-05）
 
 from kernel_core import (  # noqa: F401
     KERNEL_VERSION, _PLUGIN_ROOT, _MODES_ROOT, _STATE_PATH, _VALID_TYPES,
@@ -41,5 +42,12 @@ def boot_plugins():
     t0 = time.time()
     k.load_all()
     n = sum(1 for p in k.list_plugins() if p["status"] == "enabled")
+    # 【T3-D2 kernel.booted 2026-12-05 bravo】对标 VS Code activationEvents
+    # onStartupFinished：插件 setup 里可 k.bus.on('kernel.booted', fn) 把重活
+    # （预热/恢复心跳/扫盘）延迟到 boot 完成后，缩短启动关键路径。emit 永不抛。
+    try:
+        k.bus.emit("kernel.booted", {"enabled": n, "elapsed": round(time.time() - t0, 3)})
+    except AttributeError:  # 吞异常治理 2026-12-06 charlie：bus 未挂载（emit 内部已做订阅者崩溃隔离）
+        traceback.print_exc()
     print("[kernel] %s: %d plugins enabled (%.2fs)" % (KERNEL_VERSION, n, time.time() - t0))
     return k

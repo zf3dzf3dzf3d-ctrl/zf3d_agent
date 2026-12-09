@@ -26,7 +26,7 @@
 
         }
 
-        /* 【宽度自适应】默认两侧留 2% 边距；视口宽≥500px 时两侧放大到 20%（v536） */
+        /* 【宽度自适应】两侧留 2% 边距（v536 引入；v7 已废弃「≥500px 放大到 20%」分支，inset 恒为 2%） */
         .chatbox {
 
             position: absolute;
@@ -85,14 +85,10 @@
 
         .chatbox.active { border-color: var(--blue); z-index: 60; }
 
-        /* 【v7 废弃 20% inset】原 v536 在视口≥500px 时把 --chatbox-inset 放大到 20%，
-           但 max-width 都按 calc(100vw - 2*inset) 计算，20% inset 会把对话框压到 60vw，
-           且 JS 内联 left/width 也会覆盖 inset 定位——两层打架，宽度表现混乱。
-           现统一：inset 恒为 2%（约两侧 2% 边距），对话框最大可铺到全屏减边距；
-           内部左右 padding 由 chatbox-responsive-clamp.js 写 --cb-side-pad 控制。 */
-        @media (min-width: 500px) {
-            .chatbox { --chatbox-inset: 2%; }
-        }
+        /* 【v7 废弃 20% inset】v536 曾在视口≥500px 时把 inset 放大到 20%，v7 已废弃：
+           inset 恒为 2%（见上方默认值，原 ≥500px 的 media 分支纯冗余已删）；
+           内部左右 padding 由 chatbox-responsive-clamp.js 写 --cb-side-pad 控制
+           （v16 起所有宽度一律 10%，无 500px 门槛）。 */
 
         /* 【节点打□€锁定□点击□□€□□拦发□?上传/□□□按钮的点击，
            输入框保持完全可□□□□□□□□€□□打字），不再灰化□□□ */
@@ -3829,8 +3825,6 @@
 
         }
 
-        }
-
         .model-picker-menu.mp-horizontal .mp-row select:focus {
 
             border-color: var(--blue);
@@ -5014,7 +5008,8 @@ body > .model-picker-menu.mp-floating {
 
 /* ===== 【v5 内部两侧留白随宽度自适应】2026-11 用户需求：对话框越宽，内部文字/输入两侧留白越大。
    --cb-side-pad 由 chatbox-responsive-clamp.js 按对话框实际宽度（offsetWidth）实时写入：
-   (w-640)*0.10，16~180px 钳制。普通宽度(约900)约26px，超宽(1400+)约76px+。 ===== */
+   v16（2026-12-02 用户裁定）起去掉 >500px 门槛，一律按窗宽 10% 计（下限 15px）：
+   小窗(约400)约40px，普通宽度(约900)约90px，超宽(1400+)约140px+。 ===== */
 .chatbox .chatbox-body {
     padding-left: var(--cb-side-pad, 10px);
     padding-right: var(--cb-side-pad, 10px);

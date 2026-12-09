@@ -14,9 +14,15 @@ from config import BASE_DIR, _db_lock
 class ToolContext:
     """工具上下文：封装 HTTP handler 的公共方法，供各工具调用。"""
 
-    def __init__(self, handler, body=None):
+    def __init__(self, handler, body=None, chat_id=''):
         self._handler = handler
         self.base_dir = BASE_DIR
+        # 【v52 #96 回炉 2026-12-04】会话 id 由服务端注入（HTTP 顶层 body 的
+        # _box_id/_chat_id 由前端 db.js 附带，模型工具参数不可伪造）——改必读
+        # 销账的会话绑定从此有真实锚（此前注册侧信 body._chat_id、核销侧恒空串，
+        # 绑定判定双向短路=装饰性防线）。
+        self.chat_id = str(chat_id or (body or {}).get('_box_id')
+                           or (body or {}).get('_chat_id') or '')
         # 项目路径感知：优先取请求 body._project_path（对话关联项目的真实路径，
         # 由前端 db.js 附带），让目录型工具默认落在用户指定的项目工作区（如 D 盘）；
         # 非法/不存在路径回退软件自身根目录 BASE_DIR

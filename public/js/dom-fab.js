@@ -4,7 +4,7 @@
 (function () {
   var html = "    <!-- KEEP_FLOATING_TOOLS -->\n    <!-- 【2026-11-16 曾撤下】【2026-12 恢复】用户反馈 i无限面板找不到 i对话入口：\n         收编管线 mv('chatStatusBtn') 依赖此按钮 DOM 存在，撤下后 i对话入口消失。\n         恢复生成按钮（容器仍 display:none，按钮由 zf-app-dock 收编进 i无限面板，\n         挪回 body 挂载后照常显示，桌面不会再出现浮动栏） -->\n    <div class=\"tp-fab-group\" style=\"display:none\">\n<button id=\"chatStatusBtn\" class=\"zf-dock-btn tp-tab zf-dock-tab zf-dock-icon\" data-tab=\"chat\" title=\"i对话\">💬<span class=\"cs-btn-count\">0</span></button>\n    </div>";
   try { document.currentScript.insertAdjacentHTML('afterend', html); }
-  catch (e) { document.write(html); }
+  catch (e) { (document.body || document.documentElement).insertAdjacentHTML('beforeend', html); } /* 【fix2#181】document.write 兜底移除：页面加载后再调用会清空整个文档（审计 #181），改尾部安全插入 */
 })();
 
 /* 2026-11-11：旧「更多」下拉的事件绑定已随按钮一并删除（栏目项迁移至 Dock ∞ 溢出面板） */

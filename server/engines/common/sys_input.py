@@ -63,13 +63,20 @@ def _check(name):
 def _click(args, ctx):
     import ctypes
     x, y = int(args.get('x', 0)), int(args.get('y', 0))
-    if x < 0 or y < 0:
-        return False, '坐标无效: (%d,%d)' % (x, y)
+    # 【fix2#206 2026-12-04 charlie】改虚拟屏边界动态校验：原 x<0 or y<0 一刀切拒绝
+    # 把左侧/上方副屏（负坐标区）判死——看得到点不到。SM76/77=虚拟屏左上角（可为负），
+    # SM78/79=虚拟屏宽高；落在虚拟屏外才拒绝。
+    user32 = ctypes.windll.user32
+    _vx = user32.GetSystemMetrics(76)
+    _vy = user32.GetSystemMetrics(77)
+    _vw = user32.GetSystemMetrics(78)
+    _vh = user32.GetSystemMetrics(79)
+    if not (_vx <= x < _vx + _vw and _vy <= y < _vy + _vh):
+        return False, '坐标超出虚拟屏范围 (%d,%d), 虚拟屏=[%d,%d,%d,%d]' % (x, y, _vx, _vy, _vw, _vh)
     button = str(args.get('button') or 'left').lower()
     if button not in ('left', 'right', 'middle'):
         return False, 'button 仅支持 left/right/middle'
     clicks = {'left': (2, 4), 'right': (8, 16), 'middle': (32, 64)}[button]
-    user32 = ctypes.windll.user32
     user32.SetCursorPos(int(x), int(y))
     time.sleep(0.02)
     dbl = 2 if str(args.get('double') or '') in ('1', 'true', 'True') else 0
@@ -86,7 +93,12 @@ def _scroll(args, ctx):
         return False, 'amount 不能为 0（正=上滚/负=下滚）'
     x, y = int(args.get('x', 0)), int(args.get('y', 0))
     user32 = ctypes.windll.user32
-    if x > 0 and y > 0:
+    # 【fix2#206 配套 2026-12-04 charlie】滚动定位坐标同样按虚拟屏判定（原 x>0 and y>0
+    # 同样点不到副屏负坐标区；原坐标无效时直接滚当前位也属隐性错误——改为坐标落在
+    # 虚拟屏内才移动光标，否则仅在当前位滚动）
+    _vx, _vy = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
+    _vw, _vh = user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)
+    if _vx <= x < _vx + _vw and _vy <= y < _vy + _vh:
         user32.SetCursorPos(x, y)
         time.sleep(0.02)
     WHEEL_DELTA = 120

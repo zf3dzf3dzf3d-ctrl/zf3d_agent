@@ -112,8 +112,10 @@ Object.assign(App, {
             counts[name]++;
             var bodyEl = card.querySelector('.tool-wrap__body');
             var raw = bodyEl ? String(bodyEl.textContent || '') : '';
-            var chars = raw.replace(/\s+/g, ' ').trim().length;
-            var tokens = Math.ceil(chars / 4);
+            /* 【15组 L6】中英混合加权估算（对齐 agent-03 _estimateTokens C-01 口径：CJK 1 token/字、其余 0.25），
+               弃 chars/4 纯英文假设粗估（对中文工具产物低估约 4 倍） */
+            var tokens = (function (_src) { try { var _cjk = (String(_src).match(/[\u2E80-\u9FFF\u3000-\u303F\uF900-\uFAFF\uFF00-\uFFEF]/g) || []).length;
+                return Math.ceil(_cjk + (String(_src).length - _cjk) * 0.25); } catch (_e) { return Math.ceil(String(_src).length / 4); } })(raw);
             context[name] += tokens;
             contextTotal += tokens;
             total++;
@@ -140,7 +142,7 @@ Object.assign(App, {
         lines.push('');
 
         // ---- 上下文占用排行 ----
-        lines.push('【上下文占用排行】(按工具参数+结果文本估算，约4字符=1 token)');
+        lines.push('【上下文占用排行】(按工具参数+结果文本估算，中英文加权口径)');
         var ctxSorted = order.map(function(n) { return { name: n, tokens: context[n], count: counts[n] }; });
         ctxSorted.sort(function(a, b) { return b.tokens - a.tokens; });
         ctxSorted.forEach(function(it, idx) {
@@ -162,7 +164,7 @@ Object.assign(App, {
         lines.push('【错误明细】(' + fails.length + ' 处)');
         if (fails.length) {
             fails.forEach(function(f, idx) {
-                lines.push((idx + 1) + '. [' + f.name + '] ' + (f.msg || '(无错误文本)'));
+                lines.push((idx + 1) + '. [' + f.name + '] ' + (f.msg || '(无错误文本——疑似服务重启/HTTP瞬断，建议同参数重试验证而非按代码缺陷排查)'));
             });
         } else {
             lines.push('（无失败的工具调用）');

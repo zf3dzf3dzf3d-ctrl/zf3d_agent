@@ -1,8 +1,10 @@
-import struct, json
+import struct, json, os
 from util_log import get_logger
 
 log = get_logger('list_asar')
-d = open(r'C:\Program Files\ZCode\resources\app.asar', 'rb').read()
+ZCODE_ASAR = os.path.join(os.environ.get('ProgramFiles', 'C:' + os.sep + 'Program Files'),
+                          'ZCode', 'resources', 'app.asar')
+d = open(ZCODE_ASAR, 'rb').read()
 hl, hsize = struct.unpack('<II', d[4:12])
 raw = d[16:16+hl]
 s = raw.decode('utf-8', 'ignore')

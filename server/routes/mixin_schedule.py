@@ -41,6 +41,43 @@ class MixinSchedule:
                                  'max_active_tasks': sched.MAX_ACTIVE_TASKS})
                 return
 
+            # ===== 【alpha 2026-12-05 定时调度攻坚 P1-5】轨道 B 员工定时器只读视图 =====
+            # GET /api/schedule?action=employee → 员工定时器摘要列表（与 A 轨 list 同源只读红线）
+            if action == 'employee':
+                try:
+                    from employee_scheduler import load_timers, _next_due
+                except ImportError as e:
+                    self._send_json({'ok': False, 'error': 'employee_scheduler 模块不可用: %s' % e})
+                    return
+                import time as _t
+                _now = _t.time()
+                timers = []
+                for t in load_timers():
+                    sch = t.get('schedule') or {}
+                    try:
+                        _nd = _next_due(t, _now)
+                        next_due = _t.strftime('%Y-%m-%d %H:%M:%S', _t.localtime(_nd)) if _nd else None
+                    except (ValueError, KeyError, TypeError, OverflowError):
+                        next_due = None
+                    timers.append({
+                        'id': t.get('id'),
+                        'name': t.get('name'),
+                        'enabled': bool(t.get('enabled')),
+                        'schedule_type': sch.get('type'),
+                        'schedule': sch,
+                        'last_run': t.get('last_run'),
+                        'last_status': (t.get('last_status') or '')[:200],
+                        'fail_count': int(t.get('fail_count') or 0),
+                        'next_retry_at': t.get('next_retry_at') or None,
+                        'next_due': next_due,
+                        'has_target_team': bool(isinstance(t.get('target'), dict)
+                                                and str((t.get('target') or {}).get('type')) == 'team'),
+                    })
+                timers.sort(key=lambda x: (not x['enabled'], str(x['name'])))
+                self._send_json({'ok': True, 'track': 'B', 'timers': timers,
+                                 'count': len(timers)})
+                return
+
             if action == 'status':
                 name = (qs.get('name') or [''])[0].strip()
                 if not name:

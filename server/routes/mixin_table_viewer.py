@@ -5,10 +5,23 @@
 GET  ?action=list              列出所有表（含行数）
 GET  ?action=rows&table=X      取某表全部行（limit 可选，默认 500）
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import json
 import sqlite3
 
+from util_log import get_logger
+
+log = get_logger('table_viewer')
 _DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'memory.db')
 
 
@@ -18,8 +31,8 @@ def _db_rows(sql, params=()):
     try:
         if (conn.execute('PRAGMA journal_mode').fetchone() or ('',))[0] != 'wal':
             conn.execute('PRAGMA journal_mode=WAL')
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_table_viewer.py:L21", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     conn.row_factory = sqlite3.Row
     try:
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
@@ -50,8 +63,8 @@ class MixinTableViewer:
                 # parse_qs 会把字节按 latin-1 解码导致中文乱码，这里尝试还原
                 try:
                     table = table.encode('latin-1').decode('utf-8')
-                except (UnicodeEncodeError, UnicodeDecodeError):
-                    pass  # 已经是正常 UTF-8 解码，无需处理
+                except (UnicodeEncodeError, UnicodeDecodeError) as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_table_viewer.py:L53", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 if not table:
                     self._send_json({'ok': False, 'error': '需要提供 table 参数'})
                     return

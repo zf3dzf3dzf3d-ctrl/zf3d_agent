@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh">
 <head>
+    <link rel="icon" href="/assets/favicon.png?v=2">
 <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>i小镇 · 村民直播广场 v4</title>
+
 <style>
   body{margin:0;background:#1a1c2c;font-family:"Courier New",monospace;color:#f4f4f4;overflow:hidden}
   #sky{position:fixed;inset:0;background:linear-gradient(#1a1c2c 0%,#5d275d 60%,#b13e53 100%)}
@@ -81,6 +84,12 @@
   .vpool-item .ds{color:#a7f070;flex:1;word-break:break-all;font-size:11px}
   .vpool-item .intown{color:#a7f070;font-size:10px}
 </style>
+
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <!-- 【关闭钮动画补漏 2026-12-06】#vpool .x span 形态关闭钮纳入窗口语义动画层（alpha线补漏） -->
+    <link rel="stylesheet" href="/css/win-controls-fancy.css?v=2">
+    <script src="/js/confirm-dialog.js?v=zfdlg1"></script>
+    <script src="/js/zf-dialog-shim.js?v=zfdlg1"></script>
 </head>
 <body>
 <div id="sky"></div>
@@ -101,7 +110,7 @@
 <div id="memview" onclick="this.style.display='none'"><pre id="mtxt"></pre></div>
 <button id="vpool-btn" title="打开村民列表：从角色系统拉角色进村当村民">村民列表</button>
 <div id="vpool">
-  <span class="x" onclick="document.getElementById('vpool').style.display='none'">✕</span>
+  <span class="x" role="button" onclick="document.getElementById('vpool').style.display='none'">✕</span>
   <h3>👥 村民列表 · 角色库（点「拉进村」让角色落户当村民）</h3>
   <div id="vpool-list">加载中…</div>
 </div>
@@ -119,7 +128,6 @@ function avatarOf(id){
 }
 function cnName(id){return CN_NAME[id]||id}
 function dispName(id){return CN_NAME[id]||id}
-console.log('town.html v=20261122b 全中文名+按钮线性化版');
 function esc(s){return String(s||'').replace(/[<>&]/g,'')}
 function fmtTs(t){if(!t)return '';try{return new Date(t*1000).toTimeString().slice(0,8)}catch(e){return ''}}
 function renderChat(msgs){
@@ -149,7 +157,7 @@ function renderChat(msgs){
       +'<div class="body"><div class="meta"><span class="who'+(isMe?' me':'')+'">'+esc(dispName(m.from))+'</span>'
       +'<span class="kind k-'+k+'">'+(KIND_CN[k]||k)+'</span> '
       +(m.ts?'<span>'+fmtTs(m.ts)+'</span> ':'')
-      +'<a href="javascript:void(0)" data-copy="'+i+'" title="复制这一条消息（发言人：内容）" style="color:#5bd2e6;font-size:10px;cursor:pointer;text-decoration:none">复制</a></div>'
+      +'<a href="javascript:void(0)" data-copy="'+i+'" title="复制这一条消息（发言人：内容）" style="color:var(--dim);font-size:10px;cursor:pointer;text-decoration:none">复制</a></div>'
       +'<div class="bubble">'+esc(m.text)+'</div>'+tool+'</div></div>'}).join('')
     ||'<div class="msg">（还没有聊天·村民上岗后会在这里说话）</div>';
   document.querySelectorAll('#msgs [data-copy]').forEach(a=>{
@@ -185,7 +193,7 @@ function parseCard(s){
 function renderRanks(states){
   const vills=(states||[]).map(parseCard).filter(function(c){return c.name});
   document.getElementById('vills').innerHTML=vills.map(function(c){
-    return '<div class="vill" data-r="'+esc(c.name)+'" title="点击查看 '+esc(cnName(c.name))+' 的真实记忆（他真实做过的事）"><b>🧑‍🌾 '+esc(cnName(c.name))+'</b><span class="xp">XP '+esc(c.xp)+'</span>'+(c.realm?'<span style="color:#ffcd75;font-size:9px;margin-left:4px">'+esc(c.realm)+'</span>':'')+'<div class="st">'+esc(c.brief)+'</div></div>';
+    return '<div class="vill" data-r="'+esc(c.name)+'" title="点击查看 '+esc(cnName(c.name))+' 的真实记忆（他真实做过的事）"><b>🧑‍🌾 '+esc(cnName(c.name))+'</b><span class="xp">XP '+esc(c.xp)+'</span>'+(c.realm?'<span style="color:var(--fg);font-size:10px;margin-left:4px">'+esc(c.realm)+'</span>':'')+'<div class="st">'+esc(c.brief)+'</div></div>';
   }).join('')||'<div class="vill">（暂无村民·后台启动后自动落户）</div>';
   document.querySelectorAll('#vills .vill').forEach(el=>{
     el.onclick=()=>viewMem(el.getAttribute('data-r'));
@@ -287,7 +295,7 @@ function refresh(){
   fetch('/api/town/chat').then(r=>r.json()).then(j=>{if(j.ok)renderChat(j.messages||[])}).catch(()=>{});
   fetch('/api/town/outputs').then(r=>r.json()).then(j=>{if(j.ok)renderGallery(j.outputs)}).catch(()=>{});
 }
-refresh();setInterval(refresh,5000);console.log('town.html v7 村民列表+角色进村版');
+refresh();setInterval(refresh,5000);
 /* ========== v7 村民列表：角色库拉人进村 ========== */
 function openVpool(){
   const p=document.getElementById('vpool');
@@ -308,7 +316,7 @@ function addVillager(btn){
   fetch('/api/town/villager-add',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({id:btn.getAttribute('data-id')})})
   .then(r=>r.json()).then(j=>{
-    if(!j.ok){btn.disabled=false;btn.textContent='拉进村';alert('落户失败：'+(j.err||'?'));return;}
+    if(!j.ok){btn.disabled=false;btn.textContent='拉进村';_dlgAlert('落户失败：'+(j.err||'?'));return;}
     btn.outerHTML='<span class="intown">✅ 已在村</span>';
     refresh();
   }).catch(()=>{btn.disabled=false;btn.textContent='拉进村'});

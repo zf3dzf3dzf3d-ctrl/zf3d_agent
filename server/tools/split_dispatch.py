@@ -39,6 +39,12 @@ TARGETS = {
         method='do_GET', reg='route_get', reg_prefix='route_get_prefix',
         dispatch='dispatch_get',
     ),
+    'delete': dict(
+        src='routes/api_dispatch_delete.py',
+        out='routes/domain_legacy_delete.py',
+        method='do_DELETE', reg='route_delete', reg_prefix='route_delete_prefix',
+        dispatch='dispatch_delete',
+    ),
 }
 
 
@@ -201,7 +207,20 @@ def main(kind):
         out_lines.append(dedent_body(stmt.body, 4))
         out_lines.append('')
         out_lines.append('')
-        out_path = os.path.join(SERVER, cfg['out'])
+    # 【2026-12-07 防覆盖事故闸】domain_legacy_*.py 承载手工合并层（charlie 362 条积累），
+    # 拆分器「w 模式整体覆盖」会把它冲成零头（2026-12-07 09:41 实际发生过：362->7 条）。
+    # 纪律：目标文件已有注册时禁止覆盖生成，一律拒绝退出让人工走合并流程。
+    out_path = os.path.join(SERVER, cfg['out'])
+    if os.path.exists(out_path):
+        _existing = io.open(out_path, encoding='utf-8', errors='replace').read()
+        import re as _re
+        _existing_regs = len(_re.findall(
+            r'@route_(?:post|get|delete)\(', _existing))
+        if _existing_regs > 0:
+            raise SystemExit(
+                'REFUSE: %s 已有 %d 条 @route 注册（含手工合并层）。'
+                '本工具为整体覆盖式生成，重新运行会清空积累（2026-12-07 事故复现防呆）。'
+                '如确需追加，请人工合并或先清空该文件再运行。' % (cfg['out'], _existing_regs))
     io.open(out_path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out_lines))
 
     # 重写原文件：do_XXX 只留残留语句

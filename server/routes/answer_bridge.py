@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""answer_bridge.py（6.2.0 routes 转发器，版本对齐·单一实现原则，bravo 2026-11-27）。
+"""answer_bridge.py（6.3.0 routes 转发器，版本对齐·单一实现原则，bravo 2026-11-27）。
 
 唯一真身：matrix/answer_bridge.py（第17步 alpha 主刀，影子查纸）。本文件只做
 路径注入+转发，勿在此加逻辑。存在意义：对齐 6.1.0 生产钩子（api_dispatch_post.py

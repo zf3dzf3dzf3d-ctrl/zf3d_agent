@@ -1,7 +1,17 @@
 ﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """chat_manage - 对话框管理"""
+import os  # 【验证#新1 2026-12-04】L84 os.environ 此前未导入——send 合法放行路径必 NameError
 import time
+
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'chat_manage handler',
+}
 
 TOOL_NAME = 'chat_manage'
 
@@ -64,6 +74,28 @@ def handle(body, ctx):
     if action == 'send':
         chat_id = body.get('chat_id', '')
         message = body.get('message', '')
+        # 【P1#42 修复 2026-12-04】原实现直接以 user 身份写 chat_history，无任何
+        # 校验——任何 mixin/工具调用都能伪造用户输入并触发整条 AI 回复管线，
+        # 等于「代用户说话」原语。现加两道闸：①chat_id 必须存在；②默认拒绝
+        # 冒充 user 角色，env ZF_CHAT_MANAGE_ALLOW_USER=1 才放行（显式授权）。
+        if not chat_id:
+            ctx.send_json({'ok': False, 'error': '缺少 chat_id', 'tool': 'chat_manage'})
+            return
+        try:
+            with ctx.db_lock:
+                conn = ctx.get_db()
+                row = conn.execute('SELECT id FROM sessions WHERE id=?', (chat_id,)).fetchone()
+                conn.close()
+        except Exception:
+            row = None
+        if not row:
+            ctx.send_json({'ok': False, 'error': 'chat_id 不存在: %s' % chat_id, 'tool': 'chat_manage'})
+            return
+        if not os.environ.get('ZF_CHAT_MANAGE_ALLOW_USER'):
+            ctx.send_json({'ok': False, 'error': 'send 动作默认禁用（防伪造用户输入触发 AI 管线）；'
+                                                '确需使用请设置环境变量 ZF_CHAT_MANAGE_ALLOW_USER=1',
+                           'tool': 'chat_manage'})
+            return
         now = int(time.time() * 1000)
         with ctx.db_lock:
             conn = ctx.get_db()

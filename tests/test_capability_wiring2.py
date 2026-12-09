@@ -49,6 +49,13 @@ try:
     sc.register('zfsbx_probe_tool', 'probe', dangerous=True, description='M1.3 回归探针')
     sc._APPROVED.clear()
 
+    # 【alpha 三轮 2026-12-06】P0#10 审批码对账升级后，sc.approve(tool) 无码自批已被封死，
+    # 旧写法 A2/A3 必假红。按 test_fail_closed_gates.py 同款修法：打桩 consume_pending
+    # 模拟「存在未决审批单且码匹配」的真实对账通道（只影响本测试进程，finally 恢复）。
+    from bot_gateway import approve_hook as _ah
+    _cp_pending = _ah.consume_pending
+    _ah.consume_pending = lambda tool, code: tool if str(code).strip().upper() == 'ZFTEST' else None
+
     def write_rules(rules_obj):
         with open(RULES, 'wb') as f:
             f.write(json.dumps(rules_obj, ensure_ascii=False).encode('utf-8'))
@@ -64,7 +71,12 @@ try:
     write_rules(base)
     ok, reason = sc.check_permission('zfsbx_probe_tool')
     check('A1 无策略干预：dangerous 仍拦（原有行为）', not ok and 'DANGEROUS' in reason, reason)
-    sc.approve('zfsbx_probe_tool')
+    _r_no = sc.approve('zfsbx_probe_tool', by='test')          # 无码必拒（P0#10）
+    _r_bad = sc.approve('zfsbx_probe_tool', code='WRONG', by='test')  # 错码必拒
+    check('A1b 无码/错码批准均拒绝（审批码对账）',
+          _r_no.get('ok') is False and _r_bad.get('ok') is False, repr((_r_no, _r_bad)))
+    _r_ok = sc.approve('zfsbx_probe_tool', code='ZFTEST', by='test')  # 持码对账放行
+    check('A1c 持码批准接受', _r_ok.get('ok') is True, repr(_r_ok))
     ok, reason = sc.check_permission('zfsbx_probe_tool')
     check('A2 approve 后放行（原有行为）', ok, reason)
 
@@ -76,7 +88,7 @@ try:
     rules['rules'] = [{'capability': 'sys.tool', 'target': 'zfsbx_probe_*', 'action': 'deny'}] + rules.get('rules', [])
     write_rules(rules)
     sc._APPROVED.clear()
-    sc.approve('zfsbx_probe_tool')
+    sc.approve('zfsbx_probe_tool', code='ZFTEST', by='test')   # 持码对账（P0#10 修法）
     ok, reason = sc.check_permission('zfsbx_probe_tool')
     check('A3 策略 deny 先于 dangerous/approve（POLICY_DENY）', not ok and 'POLICY_DENY' in reason, reason)
     check('A4 策略 deny 不影响未命中工具', sc.check_permission('unrelated_tool_other')[0] in (True, False))
@@ -103,6 +115,7 @@ try:
             sys.modules['util_policy'] = saved
         importlib.invalidate_caches()
     write_rules(base)   # 恢复过渡期默认
+    _ah.consume_pending = _cp_pending   # 【alpha 三轮】恢复审批码对账桩
 
     # ===== B http.tool 总伞：源码接线存在 + 判定语义已由 check_tool_call 套件覆盖 =====
     hb = open(os.path.join(SERVER, 'handler_base.py'), encoding='utf-8').read()
@@ -114,11 +127,27 @@ try:
     check('B3 无规则匹配 → 默认 allow（过渡期姿势）', ok and reason == 'policy_allow', reason)
 
     # ===== C browser 两处守卫源码接线 =====
-    eng_src = open(os.path.join(SERVER, 'browser_plugin', 'engine.py'), encoding='utf-8').read()
-    check('C1 导航守卫已接 browser 策略', eng_src.count("decide('browser', url)") == 1)
-    check('C2 敏感动作守卫已接 browser 策略', "decide('browser', (_cur or '') + '#' + _guard_act)" in eng_src)
+    # 【echo 补位 2026-12-07】B2 拆包后导航守卫 decide('browser', url) 迁至 actions_nav.py
+    # L85，主干只剩敏感动作守卫一处。断言改为：主干+全部 actions_*.py 合计恰一处导航接线。
+    import glob as _glob
+    _nav_hits = 0
+    for _p in ([os.path.join(SERVER, 'browser_plugin', 'engine.py')]
+               + _glob.glob(os.path.join(SERVER, 'browser_plugin', 'actions_*.py'))):
+        with open(_p, encoding='utf-8') as _fh:
+            _nav_hits += _fh.read().count("decide('browser', url)")
+    check('C1 导航守卫已接 browser 策略（B2拆包后主干+actions 合计恰一处）', _nav_hits == 1)
+    # 【echo 补位 2026-12-07】C2 同步适配拆包：敏感动作守卫 decide('browser', url#act)
+    # 与导航守卫同域迁移，按同一文件集合合计计数（主干+actions_*.py 恰一处）。
+    _act_hits = 0
+    for _p in ([os.path.join(SERVER, 'browser_plugin', 'engine.py')]
+               + _glob.glob(os.path.join(SERVER, 'browser_plugin', 'actions_*.py'))):
+        with open(_p, encoding='utf-8') as _fh:
+            _act_hits += _fh.read().count("decide('browser', (_cur or '') + '#' + _guard_act)")
+    check('C2 敏感动作守卫已接 browser 策略（B2拆包后合计恰一处）', _act_hits == 1)
     ok, reason, _ = up_mod.check_tool_call(
-        PolicyEngine(RULES), 'browser', 'https://example.com#login', {}, {})
+        PolicyEngine(RULES), 'browser', 'https://zfsbx-wiring2-probe.example.org#login', {}, {})
+    # 【alpha 三轮 2026-12-06】target 避开 untrusted 域缓存（example.com 常因 E 组抓取进缓存→ask 假红），
+    # 用测试专有域名探「默认 allow（过渡期姿势）」
     check('C3 默认 allow（过渡期姿势）', ok and reason == 'policy_allow', reason)
 
     # ===== D 规则起步默认 =====

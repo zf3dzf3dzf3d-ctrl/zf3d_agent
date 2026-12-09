@@ -21,7 +21,7 @@ DEFAULT = {
         "app_id": "", "app_secret": "", "token": "", "listen_port": 8072,
         "allowed_users": []
     },
-    "engine": "openclaw_style",   # 使用的引擎名（server/engines/ 下目录名）
+    "engine": "zf_core",   # 使用的引擎名（server/engines/ 下目录名；20261129 引擎精简后仅保留朱峰内核）
     "rate_limit": {"per_chat_per_min": 10},
     "billing": False,             # true=成功回复后经 zf_billing 记账
     "whitelist": {                # 三级白名单：users=用户级，chats=会话/群级

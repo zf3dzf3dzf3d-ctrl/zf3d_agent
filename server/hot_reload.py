@@ -295,7 +295,7 @@ class HotReloader:
         if os.path.isdir(ext_dir):
             discovered['../extensions/__init__.py'] = 'extensions'
             for f in sorted(os.listdir(ext_dir)):
-                if f.endswith('.py') and f[:-3] in ('ui_registry', 'market', 'settings', 'mcp', 'skills', 'config_store', 'declarative_ui'):
+                if f.endswith('.py') and f[:-3] in ('ui_registry', 'market', 'settings', 'mcp', 'skills', 'config_store', 'declarative_ui', 'bus', 'skill_import'):
                     discovered['../extensions/' + f] = 'extensions.' + f[:-3]
         added = []
         for fn, mod in discovered.items():
@@ -474,7 +474,33 @@ class HotReloader:
     def _reload_python(self, changed_files):
         """重载变更的 Python 模块并重建 DBHandler 类（编排器：6 阶段方法）"""
         _dbg(f'[HotReload] 开始重载模块: {", ".join(changed_files)}')
-        _reload_ret = self._reload_exec_modules(self._collect_reload_set(changed_files))
+        _effect_snap = None  # 生效审计快照（异常路径安全初始化，接线③④ 2026-12-06 bravo）
+        # =====【重启台账·接线①】主单外变更→auto_mark（2026-12-05 bravo）=====
+        # 变更文件未被 _collect_reload_set 纳入重载集（执法模块不参与热重载、
+        # 或主单外未知文件）→ 磁盘改动对当前进程永不生效，必须登记待重启，
+        # 否则"改了却静默不生效"（任务原文钉死的洞）。
+        try:
+            from restart_ledger import auto_mark as _rl_auto_mark
+            _to_reload_set = self._collect_reload_set(changed_files)
+            _collected = {fn for fn, _mod in _to_reload_set}
+            for _fn in changed_files:
+                if _fn not in _collected:
+                    _rl_auto_mark(_fn,
+                                  reason='变更未被热重载覆盖（执法模块或主单外），须重启才生效',
+                                  source='hot_reload_skip')
+            # =====【生效审计·接线③】重载前绑定快照（2026-12-06 bravo）=====
+            # from-import 旧引用检测唯一可靠法=重载前记身份、重载后对身份；
+            # 快照失败降级跳过，绝不阻断热重载主链路。
+            _effect_mods = [mod for _fn2, mod in _to_reload_set]
+            try:
+                from hot_reload_effect import snapshot_bindings
+                _effect_snap = snapshot_bindings(_effect_mods)
+            except Exception as _snap_e:
+                log.warning('[HotReload] ⚠️ 生效审计快照异常(降级跳过): %s' % _snap_e)
+            _reload_ret = self._reload_exec_modules(_to_reload_set)
+        except Exception as _rl_e:  # 台账自身故障不得阻断热重载主链路
+            log.warning('[HotReload] ⚠️ restart-ledger 接线①异常(降级跳过): %s' % _rl_e)
+            _reload_ret = self._reload_exec_modules(self._collect_reload_set(changed_files))
         if not isinstance(_reload_ret, tuple) or len(_reload_ret) != 2:
             # 【2026-11-13 防御】上游缺 return 时兜底，防 NoneType 解包崩溃（同洞二次复发防线）
             log.error('[HotReload] ⚠️ _reload_exec_modules 返回异常，兜底为空结果继续')
@@ -486,6 +512,50 @@ class HotReloader:
         if _critical_ok:
             all_ok = self._rebuild_handler([r['module'] for r in results if r.get('ok')]) and all_ok
         self._restart_zf3d_consumer(results)
+        # =====【重启台账·接线②】重载了但未生效→auto_mark（2026-12-05 bravo）=====
+        # all_ok=False 或 _last_stale 非空 → effective=False → needs_restart=True：
+        # 重载"成功"日志不作数，磁盘与内存已分叉，登记待重启。
+        try:
+            from restart_ledger import auto_mark as _rl_auto_mark
+            _stale_now = list(getattr(self, '_last_stale', []) or [])
+            _eff = bool(all_ok and not _stale_now)
+            if not _eff and results:
+                for _r in results:
+                    if not _r.get('ok'):
+                        _rl_auto_mark(_r.get('file') or 'unknown',
+                                      reason='热重载失败: %s' % (_r.get('error') or '')[:200],
+                                      source='hot_reload_failed')
+                if _stale_now:
+                    _rl_auto_mark(results[0].get('file') or 'unknown',
+                                  reason='重载后存在 stale 引用: %s' % _stale_now[:5],
+                                  source='hot_reload_stale')
+        except Exception as _rl_e2:  # 台账故障不得阻断主链路
+            log.warning('[HotReload] ⚠️ restart-ledger 接线②异常(降级跳过): %s' % _rl_e2)
+        # =====【生效审计·接线④】行为生效台账（2026-12-06 bravo）=====
+        # verdict 判定：failed(任一模块重载异常) / fake_effect(stale旧引用或探针失败) /
+        # applied(全绿)。审计任何异常一律降级跳过，绝不阻断热重载主链路。
+        try:
+            from hot_reload_effect import record_effect, find_stale_bindings, probe_module
+            _eff_mods = [r.get('module') for r in (results or []) if r.get('ok')]
+            _bind_stale = find_stale_bindings(_effect_snap, _eff_mods) if _effect_snap else []
+            _probe_fails = []
+            for _m in _eff_mods:
+                _pok, _pfails = probe_module(_m)
+                if _pok is False:
+                    _probe_fails.extend(_pfails)
+            if not _eff_mods and not (results or []):
+                _verdict = 'skipped'  # 无任何模块实际重载（如全部被执法豁免）
+            elif not all_ok:
+                _verdict = 'failed'
+            elif _bind_stale or _probe_fails:
+                _verdict = 'fake_effect'
+            else:
+                _verdict = 'applied'
+            record_effect(changed_files, _eff_mods, _verdict,
+                          stale=_bind_stale, probe_fails=_probe_fails,
+                          detail='reload_ok=%s rebuild=%s' % (all_ok, bool(results)))
+        except Exception as _eff_e:
+            log.warning('[HotReload] ⚠️ 生效审计接线④异常(降级跳过): %s' % _eff_e)
         self._record_and_broadcast(results, all_ok)
         return all_ok
 
@@ -506,6 +576,10 @@ class HotReloader:
                     # 循环内核化（D3）：loop_s 与其路由必须参与重载，否则改动永不生效
                     'loop_s', 'routes.mixin_loop_s',
                     'dispatch_swarm',
+                    # 对话闸门（2026-11-30 补登记）：此前不在主单，mixin_gate 变更只级联
+                    # handler_routes（旧 mixin 类未换），chat_gate 变更被静默忽略——
+                    # 表现为「重载成功但 set_parallel 等新 action 未知」，须重启才生效
+                    'chat_gate', 'routes.mixin_gate',
                     'routes.api_dispatch_get', 'routes.api_dispatch_post',
                     'routes.api_dispatch_post_extra', 'routes.api_dispatch_delete']
     # 级联表：上游变更时下游必须重载
@@ -568,7 +642,7 @@ class HotReloader:
         # routes/ 包内的文件变更：并强制级联重载 handler_routes（组合类必须基于最新的 mixin 重建）
         routes_changed = any(fn.startswith(self.ROUTES_PREFIX) for fn in changed_files)
         if routes_changed and 'handler_routes' not in _in_set:
-            for f, m in self.PY_MODULES.items():
+            for f, m in list(self.PY_MODULES.items()):  # [B-10 修复] 快照迭代，防 watch 线程并发插键 RuntimeError
                 if m == 'handler_routes':
                     extras.append((f, m))
                     _dbg('[HotReload]   🔗 级联重载 handler_routes (routes/ 已变更)')
@@ -582,7 +656,7 @@ class HotReloader:
             if mod_name in reloaded_names:
                 continue
             fn = None
-            for f, m in self.PY_MODULES.items():
+            for f, m in list(self.PY_MODULES.items()):  # [B-10 修复] 快照迭代，防 watch 线程并发插键 RuntimeError
                 if m == mod_name:
                     fn = f
                     break
@@ -637,7 +711,16 @@ class HotReloader:
         if all_ok:
             self._restore_module_state(saved_state)
         elif _critical_ok:
-            _dbg('[HotReload]   ⚠️ 存在非关键模块重载失败，跳过全局状态恢复，仍重建 handler')
+            # 【fix4 F-19 2026-12-05】原逻辑仅 all_ok 才恢复状态——只要有一个非关键模块失败，
+            # scheduler 注册表/熔断状态等全局状态的恢复一并被跳过（部分失败 = 状态真丢）。
+            # 收紧为：关键链路成功即恢复状态（失败模块的结果已在 results 里可见），
+            # 仅当关键链路也失败时才放弃恢复（此时 handler 都不会重建，状态留在旧模块更安全）。
+            self._restore_module_state(saved_state)
+            _dbg('[HotReload]   ⚠️ 存在非关键模块重载失败，已按关键链路成功恢复全局状态，仍重建 handler')
+        # [B-02 修复 2026-12-03] 原函数计算了 _critical_ok 却没有 return（恒返回 None），
+        # 导致编排器 `if _critical_ok:` 恒假、_rebuild_handler 永不执行——热重载从未真正生效
+        # （审计报告 B-02，同洞第三犯）。补上 return 让编排器拿到真实判定。
+        return _critical_ok
 
     def _rebuild_handler(self, reloaded_modules=None):
         """阶段4：重建 DBHandler 组合类，失败返回 False（保留旧类）。调用前提：_critical_ok 为真（编排器保证）
@@ -650,6 +733,18 @@ class HotReloader:
             hb_mod = sys.modules.get('handler_base')
             hr_mod = sys.modules.get('handler_routes')
             if hb_mod and hr_mod:
+                # 【假生效根治·二段重建 bravo 2026-12-05】mixin 模块重载后，
+                # handler_routes 内的 from-import 仍绑定旧 mixin 类对象（import 语句
+                # 不随模块 reload 自动刷新）——直接重建必然 stale（mixin_static 重载 3 次
+                # 全 ok 而响应头未变的事故根因）。先重载 handler_routes 刷新类绑定再拼装，
+                # tmp/bravo_poc_second_pass.py 实验证明：二段后 stale=0 且四核心方法完整。
+                if any(str(m).lower().startswith('routes.') for m in (reloaded_modules or [])):
+                    try:
+                        hr_mod = importlib.reload(hr_mod)
+                        _dbg('[HotReload]   🔄 二段重建：已重载 handler_routes 刷新 mixin 类绑定')
+                    except Exception as _e:
+                        log.error('[HotReload] ⛔ 二段重建：handler_routes 重载失败（%s），保留旧类' % _e)
+                        return False
                 # 创建新的组合类
                 new_class = type('DBHandler', (hr_mod.HandlerRoutes, hb_mod.HandlerBase), {})
                 # 🔒 安全校验：新类必须具备核心方法，防止半写文件导致残缺类上线
@@ -657,18 +752,21 @@ class HotReloader:
                 _missing = [m for m in _required if not callable(getattr(new_class, m, None))]
                 if _missing:
                     raise RuntimeError('新类缺少核心方法: %s，疑似文件半写，放弃替换' % _missing)
+                # 【生效门禁 bravo 2026-12-05】先自检后切换：stale 非空 = 方法解析仍走旧类对象，
+                # 本次重载是“假生效”——拒绝切换新类（旧 handler 继续服务），如实报须重启。
+                # 原逻辑先切换后自检、stale 仅 warning，等于把假生效类换上线。
+                self._last_stale = find_stale_mixins(new_class, reloaded_modules or [])
+                if self._last_stale:
+                    log.error('[HotReload] ⛔ 以下模块已重载，但新处理器类仍引用旧类对象，'
+                              '拒绝切换（旧 handler 继续服务），须重启: %s'
+                              % ', '.join('%s.%s' % s for s in self._last_stale))
+                    return True
                 # 更新服务器的处理器类
                 if self.server is not None:
                     self.server.RequestHandlerClass = new_class
                 self.handler_class = new_class
-                # 生效性自检：刚重载的模块若仍以“旧类对象”留在方法解析链里，这次重载就没有真正生效
-                self._last_stale = find_stale_mixins(new_class, reloaded_modules or [])
-                if self._last_stale:
-                    log.warning('[HotReload] ⚠️ 以下模块已重载，但处理器类仍引用它们的旧类对象——'
-                                '本次改动未生效，须重启服务: %s'
-                                % ', '.join('%s.%s' % s for s in self._last_stale))
-                else:
-                    _dbg('[HotReload]   ✅ DBHandler 类已更新，新请求将使用最新代码')
+                # （生效性自检已上移为切换前的门禁——bravo 2026-12-05）
+                _dbg('[HotReload]   ✅ DBHandler 类已更新，新请求将使用最新代码')
         except Exception as e:
             log.error(f'[HotReload]   ❌ 重建 DBHandler 失败（保留旧类，服务不受影响）: {e}')
             traceback.print_exc()
@@ -732,6 +830,22 @@ class HotReloader:
             'files': results,
             'timestamp': entry['time']
         })
+
+        # ===== 【重启台账接线 bravo 2026-12-05】热重载日志报成功 ≠ 真生效 =====
+        # effective=False（模块重载成功但处理器类 MRO 仍引用旧类对象，或重载本身失败）时，
+        # 自动把涉事文件登记进 restart_ledger——「needs_restart 不许装成功」的自动化执行点。
+        # 台账会等真实重启（BOOT_ID 差分）+ evidence 才放行 verified。
+        if not effective:
+            try:
+                from restart_ledger import auto_mark
+                for r in results:
+                    _f = r.get('file') or r.get('module') or ''
+                    if _f:
+                        auto_mark(_f,
+                                  reason='hot_reload 未真生效(stale=%s)' % (stale[:3] if stale else 'reload-failed'),
+                                  source='hot_reload')
+            except Exception as _le:
+                log.debug('[HotReload] restart_ledger.auto_mark 失败(降级忽略): %s' % _le)
 
         if effective:
             self._broadcast({
@@ -822,7 +936,7 @@ class HotReloader:
         self._send_sse(wfile, {
             'type': 'connected',
             'message': '热更新已连接',
-            'watching': list(self.PY_MODULES.keys())
+            'watching_count': len(self.PY_MODULES),  # 【fix2#126】不再回传完整监视清单（信息暴露面收敛）
         })
         count = len(self._sse_clients)
         _dbg(f'[HotReload] 📡 SSE 客户端已连接 (当前 {count} 个)')
@@ -892,6 +1006,7 @@ class HotReloader:
 
         return {
             'running': self._running,
+            'version': getattr(_config, 'VERSION', ''),
             'base_dir': os.path.abspath(os.path.dirname(self.server_dir)),
             'server_dir': os.path.abspath(self.server_dir),
             'public_dir': os.path.abspath(self.public_dir),
@@ -912,7 +1027,7 @@ class HotReloader:
                         'error': f'{module_name} 是执法模块，不参与热重载，修改后须重启服务'}
             # 重载指定模块
             fn = None
-            for f, m in self.PY_MODULES.items():
+            for f, m in list(self.PY_MODULES.items()):  # [B-10 修复] 快照迭代，防 watch 线程并发插键 RuntimeError
                 if m == module_name:
                     fn = f
                     break
@@ -924,7 +1039,7 @@ class HotReloader:
                     'needs_restart': bool(self._last_stale), 'stale': list(self._last_stale)}
         else:
             # 重载所有模块
-            watchable = [f for f, m in self.PY_MODULES.items() if m not in self._excluded]
+            watchable = [f for f, m in list(self.PY_MODULES.items()) if m not in self._excluded]  # [B-10 修复] 快照迭代
             success = self._reload_python(watchable)
             return {'ok': success, 'modules': [self.PY_MODULES[f] for f in watchable],
                     'excluded': sorted(self._excluded)}

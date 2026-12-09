@@ -5,12 +5,25 @@ POST /api/home/devices  -> {name,room,type,brand,model,note, id?, deleted?} 保�
 存储：server/data/home_devices.json（简单 JSON 落盘，.bak 轮换备份）
 安全：门锁类设备（type 含"锁"）仅允许登记查询，永久禁止任何控制指令（策划案禁区）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import threading
 import time
 import uuid
 
+from util_log import get_logger
+
+log = get_logger('ihome')
 _ihome_lock = threading.Lock()
 
 
@@ -38,8 +51,8 @@ class MixinIhome:
                     old = f.read()
                 with open(path + '.bak', 'w', encoding='utf-8') as f:
                     f.write(old)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_ihome.py:L41", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(devices, f, ensure_ascii=False, indent=1)
 

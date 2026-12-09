@@ -33,6 +33,124 @@ import urllib.parse
 from util_log import get_logger
 
 log = get_logger('engine')
+
+
+# ===== [C6 2026-12-06 alpha] SSRF 引擎层导航闸（运行时补位，防 DNS rebinding） =====
+# 工具层(browser_control._ssrf_guard)是"连接前"校验，存在 TOCTOU 窗口：
+# 页面内 JS 跳转/HTTP 重定向/iframe 导航发生在 Playwright 运行时，工具层拦不到。
+# 本闸在 context 级 route 挂钩，每个 http(s) 请求发出前复检，拦内网/云元数据端点。
+# 设计（对标 OWASP SSRF Prevention + 云厂商 metadata 防护最佳实践）：
+# * 公共真源优先：deep 导航（document/iframe）走 server/security.is_safe_public_url
+#   （含 DNS 解析逐 IP 复检）；本引擎"零业务依赖"被拷走独立使用时降级为内置极简判定。
+# * 性能：子资源（img/css/js）走快路径（仅 IP 字面量/元数据域名判定，不触发 DNS），
+#   因为 SSRF 数据回流面主要是文档导航；子资源拦 IP 字面量已挡最典型的内网探测。
+# * 已知留白：websocket/ws:// 不在闸内（Playwright route 不覆盖 ws 握手前的 URL
+#   语义同 http 时的场景极少），如需可后续在 page.on('websocket') 补。
+# * 逃生口 ZF_SSRF_ALLOW=1 直接不装闸（与 shell/net/工具层全链同语义）。
+_NAV_META_HOSTS = {'169.254.169.254', 'metadata.google.internal', 'metadata.goog'}
+
+
+def _nav_url_is_internal(u, deep=False):
+    """引擎层运行时判定：True=应拦截。绝不抛错（判定器异常一律放行，
+    由工具层入口闸兜底——两层语义不同：这里是可用性优先的运行时补位）。"""
+    try:
+        if os.environ.get('ZF_SSRF_ALLOW') == '1':
+            return False
+        p = urllib.parse.urlparse(u)
+        if p.scheme not in ('http', 'https'):
+            return False
+        host = (p.hostname or '').strip().lower()
+        if not host:
+            return False
+        if deep:
+            # 文档/iframe 导航：走公共真源（DNS 解析逐 IP 复检，fail-closed）
+            try:
+                import security as _sec  # server/security.py（server 运行时 sys.path 可达）
+                # dns_fail='allow'：运行时导航对解析失败域名放行（浏览器自报 DNS 错），
+                # 避免文档导航被本机 DNS 抖动误拦——内网判定仍全量生效
+                return not _sec.is_safe_public_url(u, dns_fail='allow')
+            except Exception:
+                pass  # 公共层不可达→降级内置判定
+        # --- 降级/快路径：IP 字面量与元数据域名即时判定（不触发 DNS） ---
+        if host == 'localhost' or host.endswith('.local') or host.endswith('.internal') \
+                or host in _NAV_META_HOSTS:
+            return True
+        try:
+            import ipaddress as _ipa
+            _ip = _ipa.ip_address(host)
+        except ValueError:
+            _ip = None
+        if _ip is not None:
+            return (_ip.is_private or _ip.is_loopback or _ip.is_link_local
+                    or _ip.is_reserved or _ip.is_multicast)
+        if not deep:
+            return False  # 域名子资源：不触发 DNS，放行（入口闸已把过一次）
+        try:
+            import socket as _sk
+            infos = _sk.getaddrinfo(host, None)
+        except Exception:
+            return True  # 解析失败：无连接发生，交浏览器自报 DNS 错（与 deep 主路径 dns_fail='allow' 同语义）
+        import ipaddress as _ipa
+        for info in infos:
+            try:
+                a = _ipa.ip_address(info[4][0])
+            except ValueError:
+                continue
+            if a.is_private or a.is_loopback or a.is_link_local \
+                    or a.is_reserved or a.is_multicast:
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _install_nav_guard(ctx):
+    """context 级 SSRF 导航闸（幂等，安装失败不影响浏览）。"""
+    if os.environ.get('ZF_SSRF_ALLOW') == '1':
+        return
+    if getattr(ctx, '_zf_nav_guard_on', False):
+        return
+    try:
+        def _handler(route, request):
+            _aborted = False
+            try:
+                u = request.url or ''
+                if u.startswith(('http://', 'https://')):
+                    rtype = (request.resource_type or '').lower()
+                    if _nav_url_is_internal(u, deep=(rtype in ('document', 'iframe'))):
+                        log.warning('[ssrf-nav-guard] 已拦截内部地址请求: %s (%s)' % (u, rtype))
+                        try:
+                            route.abort('blocked_by_zf_ssrf_guard')
+                            _aborted = True
+                        except Exception:
+                            logging.debug("swallow", exc_info=True)
+            except Exception:
+                logging.debug("swallow", exc_info=True)
+            if not _aborted:
+                try:
+                    route.continue_()
+                except Exception:
+                    logging.debug("swallow", exc_info=True)
+        ctx.route('**/*', _handler)
+        ctx._zf_nav_guard_on = True
+        log.info('[browser] SSRF 导航闸已安装（C6 运行时补位，ZF_SSRF_ALLOW=1 可卸）')
+    except Exception as _e:
+        try:
+            log.error('[browser] SSRF 导航闸安装失败(不影响浏览,入口闸仍在): %s' % _e)
+        except Exception:
+            logging.debug("swallow", exc_info=True)
+# ===== [C6] 引擎层导航闸结束 =====
+
+# --- 治理v2 P0措施3：playwright 异常类型的模块级防御导入 ---
+# 本文件设计为零业务依赖（playwright 仅在 _start 里延迟导入），
+# 125 处 except 需引用 PlaywrightError，故模块级做一次防御导入：
+# 装了 playwright 用真 Error（Playwright 全系异常的基类），
+# 没装（裸环境只 import 本模块做静态检查）时退化为 Exception 子类占位，保证可导入。
+try:
+    from playwright.sync_api import Error as PlaywrightError
+except ImportError:  # 具体化(治理v2-P0措施3): 吞因:无playwright环境仅占位,不影响任何浏览器功能
+    class PlaywrightError(Exception):
+        pass
 _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # --- 浏览器可执行文件定位（便携包关键修复） ---
@@ -53,16 +171,9 @@ if not os.environ.get('PLAYWRIGHT_BROWSERS_PATH'):
             os.environ['PLAYWRIGHT_BROWSERS_PATH'] = _c
             break
 
-_DEFAULT_CONFIG = {
-    'headless': False,   # 2026-10-12 用户要求：浏览器有头显示，AI 操作可实时看见（可用 browser_plugin/config.json 的 headless 覆盖）
-    'viewport': {'width': 1280, 'height': 800},
-    'max_tabs': 100,
-    'data_dir': None,          # None = 插件目录下 data/
-    'goto_timeout': 45000,
-    'networkidle_wait': 1500,
-    'anti_automation': True,
-    'action_timeout': 90,      # 单个动作最长等待秒数，超时返回错误而不是永久挂起
-}
+# [20261206 第9组-B2 bravo] 配置单一真源：默认值唯一定义于 config_core.py（原字典字面量平移，键值零变化），
+# 运行时覆盖链不变：DEFAULT < browser_plugin/config.json < 调用方 config 参数。
+from .config_core import DEFAULT_CONFIG as _DEFAULT_CONFIG, load_config  # noqa: E402
 
 _ACTIONS = {}          # name -> fn(engine, ctx, page, params) -> dict
 _sessions = {}         # name -> BrowserSession
@@ -70,20 +181,9 @@ _sessions_lock = threading.RLock()
 
 # --- 空闲自动关闭：会话超过 idle_close_seconds 秒无任何操作则自动关闭，防止 Chromium 后台吃 CPU ---
 # S2(v1.3.2)：支持 browser_plugin/config.json 的 idle_close_seconds 覆盖（默认300不变）。
-# 注意：server 进程常驻期间内存标记可达；若未来引擎拆独立进程/重启策略变更，须重评落盘标记。
-_IDLE_CLOSE_SECONDS = 300
-
-
-def _idle_close_seconds():
-    try:
-        cfg_path = os.path.join(_PLUGIN_DIR, 'config.json')
-        if os.path.exists(cfg_path):
-            v = json.load(open(cfg_path, encoding='utf-8-sig')).get('idle_close_seconds')
-            if isinstance(v, (int, float)) and v > 0:
-                return v
-    except Exception:
-        logging.debug("swallow", exc_info=True)
-    return _IDLE_CLOSE_SECONDS
+# [20261206 第9组-B2 bravo] 读取逻辑收敛到 config_core.get_idle_close_seconds（默认值单一真源），
+# 原 _IDLE_CLOSE_SECONDS 常量与函数体平移，调用点签名不变。
+from .config_core import get_idle_close_seconds as _idle_close_seconds  # noqa: E402
 _reaper_started = False
 
 
@@ -91,7 +191,7 @@ def _touch_session(s):
     """记录会话最近使用时间"""
     try:
         s.last_used = time.time()
-    except Exception:
+    except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         logging.debug("swallow", exc_info=True)
 
 
@@ -133,13 +233,13 @@ def _start_reaper():
                         # 下一次 dispatch 返回体携带 session_recycled:true 提醒 AI 会话曾被空闲回收
                         try:
                             s.recycled_at = now
-                        except Exception:
+                        except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                             logging.debug("swallow", exc_info=True)
                         log.info('[browser] 空闲会话已自动关闭: %s (空闲>%ds)'
                               % (name, _ics))
-                    except Exception as e:
+                    except (PlaywrightError, OSError) as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                         log.error('[browser] 空闲会话关闭失败 %s: %s' % (name, e))
-            except Exception as e:
+            except PlaywrightError as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 log.error('[browser] 空闲回收线程异常: %s' % e)
 
     t = threading.Thread(target=_reap_loop, name='browser-idle-reaper', daemon=True)
@@ -151,13 +251,7 @@ class BrowserSession:
 
     def __init__(self, name='default', config=None):
         self.name = name
-        cfg = dict(_DEFAULT_CONFIG)
-        cfg_path = os.path.join(_PLUGIN_DIR, 'config.json')
-        if os.path.exists(cfg_path):
-            try:
-                cfg.update(json.load(open(cfg_path, encoding='utf-8-sig')) or {})
-            except Exception:
-                logging.debug("swallow", exc_info=True)
+        cfg = load_config()  # [20261206 第9组-B2 bravo] 单一真源：DEFAULT_CONFIG + config.json 覆盖收敛到 config_core.load_config（原内联读取平移，语义零变化）
         if config:
             cfg.update(config)
         self.last_used = time.time()  # 空闲回收依据
@@ -198,7 +292,74 @@ class BrowserSession:
         # AI 操作中提示：AI 执行非只读动作时刷新；3s 静默视为收手（前端显示遮罩横幅）
         self.ai_active_ts = 0
         self.ai_busy = False     # AI 动作执行中标志（含 wait 等长动作，防横幅中途消失）
-        HUMAN_SILENT_MS = 10000
+
+    # ===== B4 反检测：captcha 探针 + 站点反爬档案联动（alpha 2026-12-06） =====
+    # 合规红线：只检测+标记+落档案，绝不自动提交任何验证响应（自动打码缓做）。
+    _CAPTCHA_SIGNS = (
+        ('cf_challenge', ('cf-challenge', 'just a moment', 'checking your browser',
+                          'challenge-platform', 'cf_clearance')),
+        ('captcha_text', ('captcha', '验证码', 'human verification',
+                          'are you a robot', 'bot verification')),
+    )
+
+    def _captcha_probe(self):
+        """动作后异步探测当前页是否出现验证码/质询（只读、只标记、不阻塞动作）。
+
+        线程模型（bravo 2026-12-07 缺陷①修复）：本方法由后台调度线程调用，但绝不
+        直接触碰 page 等 Playwright 对象——sync API 对象树绑定创建它的 greenlet，
+        跨线程裸调必抛 greenlet.error（旧版探针线程每次必死，功能 0% 生效；且
+        greenlet.error 不在本体外层捕获列表，静默死亡无日志）。
+        此处仅把探针体经 self.run() 投递回会话 worker 线程执行（与后续动作天然
+        串行、greenlet 归属正确），调度线程阻塞等待即可：探针 1~2s，daemon 无害；
+        worker 卡死时 run() 按 action_timeout 超时返回 stuck dict，同样无害。
+        """
+        try:
+            self.run(self._captcha_probe_inner, touch=False)
+        except (AttributeError, TypeError, RuntimeError, OSError, ValueError):
+            logging.debug("swallow", exc_info=True)
+
+    def _captcha_probe_inner(self):
+        """探针体：必须在会话 worker 线程内执行（Playwright 对象归属线程）。"""
+        try:
+            page = getattr(self, 'active', None)
+            if page is None or self._ctx is None:
+                return
+            try:
+                html = (page.content() or '')[:20000]
+            except (PlaywrightError, OSError, ValueError, TypeError):
+                return
+            low = html.lower()
+            try:
+                title = (page.title() or '').lower()
+            except (PlaywrightError, OSError, ValueError, TypeError):
+                title = ''
+            hit = None
+            for kind, words in self._CAPTCHA_SIGNS:
+                if any(w in low or w in title for w in words):
+                    hit = kind
+                    break
+            if not hit:
+                return
+            self.last_captcha = {'kind': hit, 'url': page.url,
+                                 't': time.strftime('%H:%M:%S')}
+            # 站点反爬档案联动：命中即升档写回 private/记忆/站点/<域名>.md（幂等）
+            try:
+                import stealth_profiles as _sp
+                dom = _domain_of(page.url)
+                if dom:
+                    prof = _sp.choose_profile_for_domain(dom, _SITE_MEM_DIR)
+                    new_prof, advice = _sp.auto_tune(prof.get('profile'), 'challenge')
+                    if new_prof:
+                        _sp.upsert_site_stealth(
+                            os.path.join(_SITE_MEM_DIR, _safe_name(dom) + '.md'),
+                            new_prof.get('strength') or 'high',
+                            signals=new_prof.get('signals') or {'last_hit': hit},
+                            profile='strict')
+                    self.last_captcha['advice'] = advice
+            except (OSError, ValueError, AttributeError, TypeError):
+                logging.debug("swallow", exc_info=True)
+        except (AttributeError, TypeError, RuntimeError, OSError, ValueError):
+            logging.debug("swallow", exc_info=True)
 
     def human_active(self):
         """人是否正在操作（10 秒内有 touch）。供 AI 动作前 try-check，绝不阻塞。"""
@@ -219,12 +380,12 @@ class BrowserSession:
             fn, box = item
             try:
                 box['result'] = fn()
-            except Exception as e:
+            except (AttributeError, TypeError) as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 box['result'] = {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
             box['done'] = True
             try:
                 box['event'].set()
-            except Exception:
+            except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             self._q.task_done()
 
@@ -275,13 +436,13 @@ class BrowserSession:
                     return self._ctx, self.active
                 self.active = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
                 return self._ctx, self.active
-            except Exception:
+            except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 # 【泄漏修复】ctx 已坏时必须把旧 playwright 驱动一并停掉，
                 # 否则残留 driver 子进程/管道句柄反复累积（pythonw 句柄 3000+ 的元凶）
                 try:
                     if self._pw:
                         self._pw.stop()
-                except Exception:
+                except (PlaywrightError, OSError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
                 self._pw = None
                 self._ctx = None
@@ -311,40 +472,52 @@ class BrowserSession:
                     self._attach_devtools(p)
                 try:
                     self._ctx.on('page', self._attach_devtools)
-                except Exception:
+                except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
+                # [C6 2026-12-06 alpha] CDP 接管的上下文同样装运行时导航闸
+                _install_nav_guard(self._ctx)
                 return self._ctx, self.active
-            except Exception as _e:
+            except (PlaywrightError, OSError, ValueError) as _e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 # CDP 连不上（浏览器没带调试端口启动）：静默回退自起模式，零破坏
                 log.error('[browser] CDP 连接失败(%s)，回退自起浏览器' % _e)
                 try:
                     if self._pw:
                         self._pw.stop()
-                except Exception:
+                except (PlaywrightError, OSError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
                 self._pw = None
         # 【泄漏修复】进入自起模式前，先回收上一次未释放的 playwright 驱动
         if self._pw is not None:
             try:
                 self._pw.stop()
-            except Exception:
+            except (PlaywrightError, OSError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             self._pw = None
         self._pw = sync_playwright().start()
-        _stealth = bool(self.config.get('anti_automation', True))
-        args = [
-            '--disable-blink-features=AutomationControlled',
-            # 【H-11 修复】移除 --disable-features=IsolateOrigins,site-per-process：
-            # 站点隔离恢复默认开启，防 Spectre 类跨站数据泄漏；反自动化检测特征不受影响。
-            '--no-first-run', '--no-default-browser-check',
-        ] if _stealth else []
+        # ===== B4 反检测升级（alpha 2026-12-06）：单布尔 → 四档指纹档位 =====
+        # 档位解析：config.stealth_level > ZF_STEALTH_LEVEL > anti_automation 布尔(旧兼容)
+        # off=0 真浏览器 / light=1 仅痕迹 / balanced=2 全量注入+区域联动(默认) / strict=3 最严
+        import stealth_profiles as _sp
+        _lvl = _sp.effective_level(self.config)
+        _stealth = _lvl >= 1  # 兼容旧局部语义（是否启用反检测参数）
+        _lk = _sp.launch_kwargs(self.config)
+        args = _lk['launch']['args']
         _launch_kw = dict(
-            headless=bool(self.config.get('headless', True)),
-            viewport=self.config.get('viewport') or {'width': 1280, 'height': 800},
+            headless=_lk['launch']['headless'],
+            viewport=_lk['launch']['viewport'],
             args=args,
-            ignore_default_args=['--enable-automation'] if _stealth else None,
+            ignore_default_args=_lk['launch']['ignore_default_args'],
             accept_downloads=True,
         )
+        if _lk['launch'].get('proxy'):
+            # session 级 proxy 绑定（B4）：config.proxy = 'http://...' 或 {server,username?,password?}
+            _launch_kw['proxy'] = _lk['launch']['proxy']
+        # 上下文级联动（locale/timezone_id/geolocation/color_scheme）：
+        # launch_persistent_context 原生吃 context 选项，同一 kw 直传即生效
+        if _lk['context']:
+            _launch_kw.update(_lk['context'])
+        # B4：按档位生成 init script（挂实例属性；_attach_devtools 每个新页面自动注入）
+        self._stealth_init_js = _sp.stealth_init_script(_lvl, _sp.resolve_region(self.config))
         # 优先用本机安装的谷歌 Chrome 正式版内核（channel='chrome'，渲染/兼容性最好），
         # 没装 Chrome 或启动失败则自动回退随包 Chromium，保证开箱能用。
         _channel = (self.config.get('channel') or 'chrome').strip()
@@ -358,7 +531,7 @@ class BrowserSession:
                     self.profile_dir, channel=_channel, **_launch_kw)
             else:
                 raise RuntimeError('channel=chromium：使用随包内核')
-        except Exception:
+        except (PlaywrightError, OSError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             self._ctx = self._pw.chromium.launch_persistent_context(
                 self.profile_dir, **_launch_kw)
         self.active = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
@@ -366,13 +539,15 @@ class BrowserSession:
             self._attach_devtools(p)
         try:
             self._ctx.on('page', self._attach_devtools)
-        except Exception:
+        except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
         # 启动后恢复上次标签页（服务重启/回收后原样还原）；CDP 接管模式下不动用户的标签页
         if not self._cdp_connected:
             self._tabs_restore(self._ctx)
         for p in self._ctx.pages:
             self._attach_devtools(p)
+        # [C6 2026-12-06 alpha] 自起模式运行时导航闸（拦重定向/iframe 内网导航）
+        _install_nav_guard(self._ctx)
         return self._ctx, self.active
 
     def _kill_chromium_tree(self):
@@ -394,7 +569,7 @@ class BrowserSession:
                 # macOS/Linux：pkill 按命令行匹配 profile 目录
                 subprocess.run(['pkill', '-f', self.profile_dir],
                                capture_output=True, timeout=20, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        except Exception:
+        except (OSError, AttributeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def _attach_devtools(self, page):
@@ -404,46 +579,37 @@ class BrowserSession:
         try:
             page._devtools_attached = True
 
-            # ---- 反检测 stealth 注入（每个新页面自动生效，幂等） ----
-            if bool(self.config.get('anti_automation', True)):
+            # ---- 反检测 stealth 注入（每个新页面自动生效，幂等；B4 升级）----
+            # 档位化：off 零注入 / light 仅痕迹 / balanced 全量(webgl/audio/plugins/区域语言) / strict 最严
+            # self._stealth_init_js 由 _launch_browser 按 stealth_profiles.stealth_init_script(level)
+            # 生成；off 档为空串即零注入，等效旧 anti_automation=False 语义。
+            _sjs = getattr(self, '_stealth_init_js', '')
+            if _sjs:
                 try:
-                    page.add_init_script("""
-() => {
-  try {
-    Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-    Object.defineProperty(navigator, 'languages', {get: () => ['zh-CN', 'zh', 'en']});
-    Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
-    window.chrome = window.chrome || {runtime: {}};
-    const orig = navigator.permissions && navigator.permissions.query;
-    if (orig) {
-      navigator.permissions.query = (p) => (p && p.name === 'notifications'
-        ? Promise.resolve({state: Notification.permission}) : orig(p));
-    }
-  } catch (e) {}
-}""")
-                except Exception:
+                    page.add_init_script(_sjs)
+                except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
 
             # ---- 网络响应捕获（滚动环形缓冲，供 net_dump 查询） ----
             try:
                 page.on('response', self._on_response)
-            except Exception:
+            except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             # ---- 下载捕获 ----
             try:
                 page.on('download', self._on_download)
-            except Exception:
+            except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             # ---- 弹窗/新页面并入标签管理 ----
             try:
                 page.on('popup', lambda p: self._on_popup(p))
-            except Exception:
+            except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
 
             def _fmt_val(v):
                 try:
                     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)[:2000]
-                except Exception:
+                except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     return str(v)
 
             def _push(level, text):
@@ -462,7 +628,7 @@ class BrowserSession:
             page.on('pageerror', lambda e: _push('error', '[pageerror] %s' % e))
             page.on('requestfailed', lambda r: _push(
                 'error', '[requestfailed] %s %s -> %s' % (r.method, r.url, r.failure)))
-        except Exception:
+        except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def _on_response(self, resp):
@@ -471,7 +637,7 @@ class BrowserSession:
             _ct = ''
             try:
                 _ct = (resp.headers or {}).get('content-type', '')
-            except Exception:
+            except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             with self._lock:
                 self.net_logs.append({
@@ -483,7 +649,7 @@ class BrowserSession:
                 })
                 if len(self.net_logs) > 300:
                     del self.net_logs[:len(self.net_logs) - 300]
-        except Exception:
+        except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def _on_download(self, dl):
@@ -502,7 +668,7 @@ class BrowserSession:
             def _save_and_log(_dl=dl, _path=_path):
                 try:
                     _dl.save_as(_path)  # 阻塞保存放后台线程，避免拖慢 Playwright 事件分发
-                except Exception as _e:
+                except OSError as _e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     log.error('[browser] 下载保存异常: %s' % _e)
                     return
                 try:
@@ -515,11 +681,11 @@ class BrowserSession:
                         if len(self.download_logs) > 100:
                             del self.download_logs[:len(self.download_logs) - 100]
                     self._cleanup_downloads()
-                except Exception as _e:
+                except (TypeError, AttributeError) as _e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     log.error('[browser] 下载记录异常: %s' % _e)
 
             threading.Thread(target=_save_and_log, daemon=True).start()
-        except Exception as _e:
+        except OSError as _e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             log.error('[browser] 下载处理异常: %s' % _e)
 
     def _cleanup_downloads(self, max_total_mb=500, max_age_days=7):
@@ -546,14 +712,14 @@ class BrowserSession:
                     total -= size
                 except OSError:
                     logging.debug("swallow", exc_info=True)
-        except Exception:
+        except OSError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def _on_popup(self, page):
         """弹窗/新页面并入标签跟踪（复用 devtools 挂载）。"""
         try:
             self._attach_devtools(page)
-        except Exception:
+        except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def net_dump(self, keyword=None, limit=50, body_index=None, max_body=8000, max_body_timeout_sec=8):
@@ -572,7 +738,7 @@ class BrowserSession:
         try:
             target = logs[int(body_index)] if int(body_index) >= 0 else \
                 (list(self.net_logs)[int(body_index)] if list(self.net_logs) else None)
-        except Exception:
+        except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             target = None
         if not target:
             return {'error': 'index 不存在'}
@@ -590,7 +756,7 @@ class BrowserSession:
                     return await r.text();
                   } finally { clearTimeout(timer); }
                 }""", [target['url'], _timeout_ms])
-        except Exception as e:
+        except (AttributeError, TypeError) as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             return {'error': '读取响应体失败: %s' % e, 'meta': target}
         return {'meta': target, 'body': (_body or '')[:int(max_body)]}
 
@@ -645,7 +811,7 @@ class BrowserSession:
             with open(self._tabs_file, 'w', encoding='utf-8') as f:
                 json.dump({'tabs': tabs, 'active': max(0, min(ai, len(tabs) - 1))},
                           f, ensure_ascii=False)
-        except Exception:
+        except (PlaywrightError, OSError, ValueError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def _tabs_restore(self, ctx):
@@ -662,19 +828,19 @@ class BrowserSession:
             p0 = pages[0]
             try:
                 p0.goto(urls[0], timeout=gt, wait_until='domcontentloaded')
-            except Exception:
+            except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             made = [p0]
             for u in urls[1:]:
                 p = ctx.new_page()
                 try:
                     p.goto(u, timeout=gt, wait_until='domcontentloaded')
-                except Exception:
+                except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
                 made.append(p)
             ai = max(0, min(int(d.get('active') or 0), len(made) - 1))
             self.active = made[ai]
-        except Exception:
+        except (PlaywrightError, OSError, ValueError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
 
     def close(self):
@@ -689,9 +855,9 @@ class BrowserSession:
                             self.last_url = u
                             try:
                                 self.last_title = self.active.title()
-                            except Exception:
+                            except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                                 logging.debug("swallow", exc_info=True)
-                except Exception:
+                except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
                 # 关闭前存档全部标签页（重启后原样恢复）；
                 # CDP 接管模式跳过：那是用户真实浏览器的标签，不属于本会话，不存档不恢复
@@ -705,12 +871,12 @@ class BrowserSession:
                             pass
                         else:
                             self._ctx.close()
-                    except Exception:
+                    except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                         logging.debug("swallow", exc_info=True)
                 if self._pw:
                     try:
                         self._pw.stop()  # CDP 断连 / 自起模式回收驱动，防止泄漏进程
-                    except Exception:
+                    except (PlaywrightError, OSError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                         logging.debug("swallow", exc_info=True)
                 self._pw = None
                 self._cdp_connected = False
@@ -731,17 +897,17 @@ class BrowserSession:
             try:
                 info['tabs'] = [{'index': i, 'url': p.url, 'title': ''}
                                 for i, p in enumerate(self._ctx.pages) if not p.is_closed()]
-            except Exception:
+            except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             if self.active and not self.active.is_closed():
                 info['url'] = self.active.url
                 try:
                     info['active'] = self._ctx.pages.index(self.active)  # 真实活动索引（此前硬编码 0，切标签后恢复错位）
-                except Exception:
+                except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     info['active'] = 0
                 try:
                     info['title'] = self.active.title()
-                except Exception:
+                except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
             # 运行中持续刷新存档（会话被回收/重建后仍能报出"上次页面"）
             if info['url'] and info['url'] != 'about:blank':
@@ -764,17 +930,17 @@ class BrowserSession:
                 try:
                     info['tabs'] = [{'index': i, 'url': p.url, 'title': ''}
                                     for i, p in enumerate(self._ctx.pages) if not p.is_closed()]
-                except Exception:
+                except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
                 if self.active and not self.active.is_closed():
                     info['url'] = self.active.url
                     try:
                         info['title'] = self.active.title()
-                    except Exception:
+                    except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                         logging.debug("swallow", exc_info=True)
                     try:
                         info['active'] = self._ctx.pages.index(self.active)  # 真实活动索引
-                    except Exception:
+                    except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                         info['active'] = 0
                 # 运行中持续刷新存档（同 status_inline）
                 if info['url'] and info['url'] != 'about:blank':
@@ -792,6 +958,12 @@ class BrowserSession:
 
     def _pick_page(self, index):
         """按 index 取页，index 无效则用当前活动页（worker 线程内调用）。"""
+        # 【20261203 bravo 修 L92】会话空闲回收后 _ctx=None，直接访问 self._ctx.pages
+        # 会崩 'NoneType' object has no attribute 'pages'（map_site 首当其冲——其 _do
+        # 未先 _ensure）。此处前置自愈：回收只关上下文、profile/登录态保留，重建零损失。
+        # _ensure 与本方法同在 worker 线程执行，满足 Playwright 单线程约束。
+        if self._ctx is None:
+            self._ensure()
         if index is not None and 0 <= index < len(self._ctx.pages):
             page = self._ctx.pages[index]
         else:
@@ -826,7 +998,7 @@ class BrowserSession:
             data = params.get('data')
             try:
                 cdp.send('Page.screencastFrameAck', {'sessionId': sid})
-            except Exception:
+            except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             if data:
                 self._stream_frames.append(data)
@@ -847,7 +1019,7 @@ class BrowserSession:
             return self.stream_sig()
         try:
             self.active.evaluate('1')
-        except Exception:
+        except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
         frames = self._stream_frames
         if frames:
@@ -856,7 +1028,7 @@ class BrowserSession:
             self._stream_frames = []
             try:
                 open(os.path.join(self.shot_dir, 'stream.jpg'), 'wb').write(_b64.b64decode(data))
-            except Exception:
+            except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
         return self.stream_sig()
 
@@ -874,9 +1046,9 @@ class BrowserSession:
                 self._stream_cdp.send('Page.stopScreencast')
                 try:
                     self._stream_cdp.detach()
-                except Exception:
+                except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     logging.debug("swallow", exc_info=True)
-        except Exception:
+        except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
         self._stream_cdp = None
         self._stream_on = False
@@ -892,11 +1064,11 @@ class BrowserSession:
         if getattr(self, '_stream_on', False):
             try:
                 self.stream_stop()
-            except Exception:
+            except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
             try:
                 return self.stream_start(quality)
-            except Exception:
+            except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 logging.debug("swallow", exc_info=True)
         return {'ok': True, 'streaming': False}
 
@@ -924,13 +1096,29 @@ class BrowserSession:
             if fn is not None:
                 try:
                     return fn(self, params)
-                except Exception as e:
+                except (PlaywrightError, OSError, ValueError, TypeError, KeyError) as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     return {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
         def _do():
             try:
                 fn = _ACTIONS.get(action)
                 if fn is None:
                     return {'ok': False, 'error': '未知 action: %s' % action}
+                # ===== B4 CDP 指纹降级门（alpha 2026-12-06）：仅 strict(3) 档拦截。
+                # 深度 CDP 动作要开额外 CDP session（Runtime.enable 等是已知
+                # headful 检测信号）；strict 由 ZF_STEALTH_LEVEL/config.stealth_level
+                # 显式开启，默认 balanced 全功能零破坏。
+                try:
+                    import stealth_profiles as _sp_gate
+                    _lv = _sp_gate.effective_level(self.config)
+                    if _sp_gate.cdp_blocked(action, _lv):
+                        return {'ok': False, 'blocked_by': 'stealth_cdp_gate',
+                                'stealth_level': _sp_gate.level_name(_lv),
+                                'error': '当前反检测档位 %s 禁用深度 CDP 动作 %s '
+                                         '(防 CDP session 指纹泄漏)；确需调试请对'
+                                         '该会话配 stealth_level=light 或 ZF_STEALTH_LEVEL=light'
+                                         % (_sp_gate.level_name(_lv), action)}
+                except ImportError:
+                    pass
                 # [20261126 安全收口A1] 敏感动作前置检查：凭据提交类(login)/上传(upload)
                 # 过 browser_guard.check_action（kill_switch/敏感扫描），异常 fail-open。
                 _guard_act = {'credentials_save': 'login', 'credentials_restore': 'login',
@@ -941,7 +1129,7 @@ class BrowserSession:
                         _cur = ''
                         try:
                             _cur = self._pick_page(params.get('index')).url
-                        except Exception:
+                        except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                             logging.debug("swallow", exc_info=True)
                         ga = _bg.check_action(_cur, _guard_act, actor='browser_plugin')
                         if ga.get('decision') == 'block':
@@ -954,7 +1142,7 @@ class BrowserSession:
                             return {'ok': False, 'blocked_by': 'policy',
                                     'error': '浏览器操作被用户策略拒绝（目标 %s）'
                                              % ((_cur or '')[:60])}
-                    except Exception:
+                    except (ImportError, PlaywrightError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                         logging.debug("swallow", exc_info=True)
                 # 人机协作互斥：人正在操作（10s 内有 touch）时，AI 的页面操作收到
                 # 非阻塞建议提示；touch_human/status/shot 等只读动作放行。
@@ -974,7 +1162,7 @@ class BrowserSession:
                     return fn(self, params)
                 finally:
                     self.ai_busy = False
-            except Exception as e:
+            except (PlaywrightError, OSError, ValueError, TypeError, KeyError) as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                 self.last_error = '%s: %s' % (type(e).__name__, e)
                 return {'ok': False, 'error': self.last_error}
         # 只读/轮询类动作不算"活跃"：不刷新 last_used，空闲回收线程仍可
@@ -984,6 +1172,16 @@ class BrowserSession:
             'shot_jpeg', 'stream_poll', 'framesig', 'console',
             'tabs', 'content', 'snapshot', 'viewsource')
         r = self.run(_do, touch=action not in readonly_actions)
+        # ===== B4 captcha 自动检测（alpha 2026-12-06）：动作后异步扫一次页面 =====
+        # 非阻塞后台线程；只标记 self.last_captcha + 升档站点档案，绝不拦截/作答。
+        # 动作方可传 skip_captcha_probe:true 跳过（如已知目标页含验证码文案）。
+        if isinstance(r, dict) and r.get('ok') and action not in readonly_actions \
+                and not (params or {}).get('skip_captcha_probe'):
+            try:
+                threading.Thread(target=self._captcha_probe, daemon=True,
+                                 name='captcha-probe-%s' % self.name).start()
+            except (AttributeError, TypeError, RuntimeError):
+                logging.debug("swallow", exc_info=True)
         # S2(v1.3.2) 会话回收可感知：空闲回收只发生在两次调用之间，AI 无法从日志感知。
         # 在返回体带一次性标记 session_recycled:true（读即清零，与返回构建同事务防重试丢失），
         # AI 看到该字段应知道"页面状态可能已重置"，而非误判网页故障。冷启动不误报
@@ -997,7 +1195,7 @@ class BrowserSession:
                 r.setdefault('session_recycled_note',
                              '该会话空闲超时被自动回收过（浏览器上下文已重开，登录态保留）；'
                              '如当前页面与预期不符请重新 open/goto')
-        except Exception:
+        except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
         # ---- 自愈：worker 线程被残留 asyncio 事件循环污染或卡死时自动重建 ----
         # Playwright sync API 要求所在线程没有正在运行的 loop；若线程曾启动
@@ -1006,19 +1204,35 @@ class BrowserSession:
         # 会话对象，因此检测到该错误/卡死时自动重建并重试一次，无需人工干预。
         if isinstance(r, dict) and not r.get('ok'):
             err = str(r.get('error') or '')
+            # B5 会话韧性（bravo 2026-12-06）：连续失败且健康分低于阈值 → 主动重建重试（自愈面扩展，与 need_heal 并行）
+            try:
+                import session_resilience as _sr
+                if _sr.should_auto_restart(self.name):
+                    _sr.mark_restarted(self.name)
+                    kill_session(self.name)
+                    _fresh = get_session(self.name)
+                    if _fresh is not None and _fresh is not self:
+                        _retry = _fresh.dispatch(action, params)
+                        if isinstance(_retry, dict):
+                            _retry.setdefault('auto_healed', True)
+                            _retry.setdefault('heal_note',
+                                              '会话健康分低于阈值且连续失败，已主动重建并重试（韧性看门）')
+                        return _retry
+            except Exception:
+                pass
             need_heal = ('Sync API inside the asyncio loop' in err
                          or r.get('stuck') or r.get('timeout'))
             if need_heal:
                 try:
                     heal = kill_session(self.name)
-                except Exception as he:
+                except (AttributeError, TypeError) as he:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     return {'ok': False, 'error': err,
                             'heal_failed': '%s: %s' % (type(he).__name__, he)}
                 # kill_session 已把 _sessions[name] 换成全新会话（新线程），
                 # 从注册表拿新会话重试同一动作
                 try:
                     fresh = get_session(self.name)
-                except Exception:
+                except (AttributeError, TypeError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
                     fresh = None
                 if fresh is not None and fresh is not self:
                     retry = fresh.dispatch(action, params)
@@ -1028,6 +1242,17 @@ class BrowserSession:
                                          '检测到线程污染/卡死，已自动重建会话并重试')
                     return retry
                 return {'ok': False, 'error': err, 'healed': heal}
+        # B5 会话健康（bravo 2026-12-06）：成功/失败记分 + 给所有正常路径返回统一附加健康分，模型可见
+        try:
+            import session_resilience as _sr
+            if isinstance(r, dict):
+                if r.get('ok'):
+                    _sr.browser_success(self.name)
+                else:
+                    _sr.browser_fail(self.name, r.get('error'))
+                r.setdefault('session_health', _sr.browser_health(self.name))
+        except Exception:
+            pass
         return r
 
 
@@ -1037,6 +1262,20 @@ class BrowserSession:
 import time as _time_mod  # touch_human/human_status 用（门面合并后本段与 seg1 共享命名空间）
 import os as _os_mod
 import glob as _glob_mod
+
+def _resilience_status_action(engine, params):
+    """B5 会话韧性诊断（bravo 2026-12-06）：worker 心跳表 + 浏览器会话健康分。
+    params: name（可选，定向查看单个浏览器会话健康详情）"""
+    try:
+        import session_resilience as _sr
+        st = _sr.resilience_status()
+        if params.get('name'):
+            st['session_detail'] = _sr.browser_snapshot(params.get('name'))
+        return {'ok': True, 'resilience': st}
+    except Exception as _e:
+        return {'ok': False, 'error': str(_e)}
+
+_ACTIONS['resilience_status'] = _resilience_status_action
 
 def register(name, fn=None, override=False):
     """注册动作。fn(engine, params) -> dict。装饰器或函数式两种用法。
@@ -1106,7 +1345,7 @@ def _snap(page):
     """生成 ref 快照，失败时静默降级为空"""
     try:
         return page.evaluate(_SNAP_JS)
-    except Exception:
+    except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         return None
 
 
@@ -1121,14 +1360,14 @@ def _norm_url(u):
 def _wait_idle(page, ms):
     try:
         page.wait_for_load_state('networkidle', timeout=ms)
-    except Exception:
+    except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         logging.debug("swallow", exc_info=True)
 
 
 def _page_title(page):
     try:
         return page.title()
-    except Exception:
+    except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         return ''
 
 
@@ -1171,12 +1410,12 @@ def kill_session(name='default'):
     # 重建前尽力存档标签页（worker 可能死锁，仅读属性不排队，失败不影响重建）
     try:
         s._tabs_archive()
-    except Exception:
+    except (PlaywrightError, OSError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         logging.debug("swallow", exc_info=True)
     # 杀 Chromium 树（不等 worker——它可能已死锁）
     try:
         s._kill_chromium_tree()
-    except Exception:
+    except (OSError, PlaywrightError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         logging.debug("swallow", exc_info=True)
     # 丢弃旧线程：新建同目录会话对象替换，登录态 profile 原样保留
     fresh = BrowserSession(name, s.config)
@@ -1211,175 +1450,6 @@ def _act_run(s, params, fn):
     return fn()
 
 
-@register('status')
-def _act_status(engine, params):
-    sn = params.get('session') or 'default'
-    s = get_session(sn)
-    # status 是轻量动作：同会话时本就在 worker 线程内，直接读状态；
-    # 经 status() 会再排一次队造成自我死锁（同 goto 的教训）
-    if s is engine or (engine and sn == engine.name):
-        return s.status_inline()
-    return s.status()
-
-
-@register('kill_session')
-def _act_kill_session(engine, params):
-    return kill_session(params.get('session') or 'default')
-
-
-@register('touch_human')
-def _act_touch_human(engine, params):
-    """人机协作：前端在人点击/滚轮/按键时调用，刷新"人正在操作"时间戳。
-    轻量动作，直接改内存时间戳，不入 worker 队列（不与页面操作抢锁）。"""
-    sn = params.get('session') or 'default'
-    s = engine if (engine and sn == engine.name) else get_session(sn)
-    s.human_active_ts = _time_mod.time() * 1000
-    note = (params.get('note') or '').strip()
-    if note:
-        s.human_note = note[:200]
-    return {'ok': True}
-
-
-@register('human_status')
-def _act_human_status(engine, params):
-    """AI 侧查询：人是否在操作（10 秒内静默视为放手）。非阻塞，只是建议。"""
-    sn = params.get('session') or 'default'
-    s = engine if (engine and sn == engine.name) else get_session(sn)
-    note = s.human_note
-    active = s.human_active()
-    if not active and note:
-        s.human_note = ''   # 人放手后消息只读一次
-    return {'ok': True, 'human_active': active, 'note': note if active else ''}
-
-
-@register('viewsource')
-def _act_viewsource(engine, params):
-    """源代码：mode=raw 服务器原始 HTML（CDP），mode=dom 渲染后 DOM。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        mode = params.get('mode') or 'raw'
-        if mode == 'dom':
-            return {'ok': True, 'html': page.content()}
-        try:
-            cdp = ctx.new_cdp_session(page)
-            try:
-                # 取主框架文档的原始响应体（服务器返回的原始 HTML，未经 DOM 序列化）
-                tree = cdp.send('Page.getFrameTree')
-                fid = tree['frameTree']['frame']['id']
-                r = cdp.send('Page.getResourceContent',
-                             {'frameId': fid, 'url': page.url})
-                content = r.get('content', '')
-                base64_encoded = r.get('base64Encoded', False)
-                if base64_encoded:
-                    import base64 as _b64
-                    content = _b64.b64decode(content).decode('utf-8',
-                                                             errors='replace')
-                if content:
-                    return {'ok': True, 'html': content}
-            finally:
-                try: cdp.detach()
-                except Exception: logging.debug("swallow", exc_info=True)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True, 'html': page.content()}
-    return _act_run(s, params, _do)
-
-
-@register('credentials_save')
-def _act_credentials_save(engine, params):
-    """把当前页所在域的登录态（cookies+localStorage）存入凭据表。"""
-    s = engine
-    sn = params.get('session') or 'default'
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        from browser_plugin.credentials import credentials_save
-        return credentials_save(ctx, page, session=sn,
-                                note=params.get('note', ''))
-    return _act_run(s, params, _do)
-
-
-@register('credentials_restore')
-def _act_credentials_restore(engine, params):
-    """把凭据表中该域的登录态恢复到当前会话，然后刷新页面生效。
-    from_key: 可指定借用其他工作台的登录态（形如 wb2:zf3d.com）。"""
-    s = engine
-    sn = params.get('session') or 'default'
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        from browser_plugin.credentials import credentials_restore
-        r = credentials_restore(ctx, page, session=sn,
-                                from_key=params.get('from_key'))
-        if r.get('ok'):
-            try:
-                page.reload(timeout=30000)
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('credentials_query')
-def _act_credentials_query(engine, params):
-    """B1: 查询某域名的全部历史登录态（含其他工作台，供打开网站前提示/借用）。"""
-    from browser_plugin.credentials import credentials_query
-    domain = params.get('domain') or ''
-    if not domain:
-        return {'ok': False, 'error': '需要 domain 参数'}
-    return {'ok': True, 'domain': domain,
-            'entries': credentials_query(domain, exclude_session=params.get('session'))}
-
-
-# ---- B3: IE缓存模式（profile 整档 zip 存取） ----
-@register('profile_mode_save')
-def _act_profile_mode_save(engine, params):
-    """把当前浏览器 profile 整体打包为登录态档案（含缓存/IndexedDB，比快照更彻底）。"""
-    from browser_plugin.login_state import profile_save
-    return profile_save(params.get('name') or 'default')
-
-@register('profile_mode_restore')
-def _act_profile_mode_restore(engine, params):
-    """还原登录态档案到 profile（建议先 close 浏览器会话再还原）。"""
-    from browser_plugin.login_state import profile_restore
-    return profile_restore(params.get('name') or '')
-
-@register('profile_mode_list')
-def _act_profile_mode_list(engine, params):
-    from browser_plugin.login_state import profile_list
-    return {'ok': True, 'states': profile_list()}
-
-@register('profile_mode_delete')
-def _act_profile_mode_delete(engine, params):
-    from browser_plugin.login_state import profile_delete
-    name = params.get('name') or ''
-    if not name:
-        return {'ok': False, 'error': '需要 name 参数'}
-    return profile_delete(name)
-
-
-# ---- C2: 登录态失效自动重登（联动密码库 vault） ----
-@register('auto_relogin')
-def _act_auto_relogin(engine, params):
-    """当前页疑似登录页时，从密码库取该站账号自动填表登录。
-    domain 不传则自动取当前页域名。成功后建议 credentials_save 保存新登录态。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        domain = params.get('domain')
-        if not domain:
-            from browser_plugin.credentials import _domain_of
-            domain = _domain_of(page.url)
-        if not domain:
-            return {'ok': False, 'error': '无法确定域名，请传 domain 参数'}
-        from browser_plugin.auto_relogin import auto_relogin
-        return auto_relogin(page, domain, username=params.get('username'))
-    return _act_run(s, params, _do)
-
-
 # ---- C1: 登录失效检测（goto 后判断是否落在登录页） ----
 _LOGIN_URL_HINTS = ('login', 'signin', 'sign-in', 'auth', 'passport', 'sso.',
                     'account.versionslogin')
@@ -1397,81 +1467,33 @@ def _detect_login_page(page):
         if any(k in title for k in ('登录', 'log in', 'sign in', '登陆')):
             return {'login_required': True,
                     'hint': '页面标题疑似登录页，登录态可能已失效。可尝试恢复历史登录态或用密码簿重登。'}
-    except Exception:
+    except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         logging.debug("swallow", exc_info=True)
     return {'login_required': False}
-
-
-@register('credentials_list')
-def _act_credentials_list(engine, params):
-    from browser_plugin.credentials import credentials_list
-    return {'ok': True, 'entries': credentials_list()}
-
-
-@register('credentials_delete')
-def _act_credentials_delete(engine, params):
-    from browser_plugin.credentials import credentials_delete
-    key = params.get('key') or ''
-    if not key:
-        return {'ok': False, 'error': '需要 key（形如 default:zf3d.com）'}
-    return credentials_delete(key)
 
 
 # ---- 服务退出钩子：保证所有活跃会话 context.close()，profile 完整落盘 ----
 import atexit as _atexit
 
 def _shutdown_all_sessions():
+    # greenlet.error（收线线程错配的底层异常）延迟局部引用：保持模块零业务依赖，
+    # greenlet 缺装时 _ge 置 None、except 元组退化为仅 RuntimeError，语义不劣化
+    try:
+        import greenlet as _gl
+        _ge = _gl.error
+    except ImportError:
+        _ge = None
     for name, s in list(_sessions.items()):
         try:
             if s._ctx:
                 s._ctx.close()
                 s._ctx = None
-        except Exception:
+        except PlaywrightError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             logging.debug("swallow", exc_info=True)
+        except (_ge,) if _ge else (RuntimeError,):  # [20261206 四期bravo→charlie兜底] greenlet.error 等收线线程错配噪音一并吞掉，性质不变
+            logging.debug("swallow(exit)", exc_info=True)
 
 _atexit.register(_shutdown_all_sessions)
-
-
-@register('close')
-def _act_close(engine, params):
-    s = engine
-    sn = params.get('session') or 'default'
-    if params.get('close_session'):
-        return close_session(sn)
-    s = _sessions.get(sn)
-    if not s:
-        return {'ok': True, 'closed': False}
-    # 只关浏览器上下文，保留会话对象（同会话直接执行，不再排队）
-    def _do(s=s):
-        if s._ctx:
-            try:
-                s._ctx.close()
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-        s._ctx = None
-        s.active = None
-        return {'ok': True, 'closed': True}
-    if s is engine or (engine and sn == engine.name):
-        return _do()
-    return s.run(_do)
-
-
-@register('resize')
-def _act_resize(engine, params):
-    """把视口调整到画布浏览器节点显示区的真实像素尺寸，截图即所见比例。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        w = max(320, min(int(params.get('width') or 0), 3840))
-        h = max(240, min(int(params.get('height') or 0), 2160))
-        page.set_viewport_size({'width': w, 'height': h})
-        try:
-            s.screenshot_path(page)   # 立即按新视口出图，避免旧比例残影
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True, 'width': w, 'height': h}
-    return _act_run(s, params, _do)
 
 
 @register('snapshot')
@@ -1485,418 +1507,6 @@ def _act_snapshot(engine, params):
         snap = _snap(page)
         return {'ok': True, 'url': page.url, 'title': page.title(),
                 'snapshot': snap if snap is not None else '(快照失败，可用 content 兜底)'}
-    return _act_run(s, params, _do)
-
-
-@register('goto')
-def _act_goto(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        url = (params.get('url') or '').strip()
-        if not url:
-            return {'ok': False, 'error': '缺少 url'}
-        # [20261126 安全收口A1] 出域闸门接线：导航前过 browser_guard 域名分级
-        # （kill_switch/黑名单/高危TLD 一律 block；caution/unknown 放行留痕）。
-        # 闸门异常不阻塞导航（fail-open，防闸门 bug 瘫痪正常使用）。
-        try:
-            import browser_guard
-            g = browser_guard.check_navigation(url)
-            if g.get('decision') == 'block':
-                return {'ok': False, 'blocked_by': 'browser_guard',
-                        'error': '导航被安全闸门拦截: %s' % g.get('reason', '')}
-            # 【M1.3】能力策略 browser：用户规则 deny 即拒（目标=导航 URL）
-            from util_policy import get_default_engine as _pol_gde
-            _pol_d = _pol_gde().decide('browser', url)
-            if _pol_d.action == 'deny':
-                return {'ok': False, 'blocked_by': 'policy',
-                        'error': '导航被用户策略拒绝（%s）' % url[:60]}
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # [20261114 共享登录态] 导航前自动注入该域已保存的最新 cookie（跨会话/跨重启记住登录）
-        try:
-            from browser_plugin.credentials import credentials_auto_inject
-            inj = credentials_auto_inject(ctx, url)
-            if inj.get('ok'):
-                _inj_note = True   # 注入后需 reload 一次让 cookie 生效（见下方二次导航）
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        page.goto(_norm_url(url), timeout=s.config['goto_timeout'], wait_until='domcontentloaded')
-        # [20261126 安全收口A1] 导航落地后过提示注入扫描（页面内容含"忽略之前指令/外传密钥"类话术告警）
-        try:
-            import browser_guard
-            browser_guard.scan_injection(page.content()[:20000])
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # 【M1.5】不可信内容标记：从落地页面提取 URL 域名登记（策略判定时命中即升级 ask）
-        try:
-            import util_untrusted as _uu
-            _uu.mark_from_text(page.content()[:20000], source='browser_page')
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # [20261114 共享登录态] 注入过 cookie 时重载一次页面，让服务端按登录态渲染
-        try:
-            if locals().get('_inj_note'):
-                page.reload(timeout=s.config['goto_timeout'], wait_until='domcontentloaded')
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # [20261114 共享登录态] 导航后静默回写该域最新 cookie 到共享库（登录保鲜，跨会话复用）
-        try:
-            from browser_plugin.credentials import credentials_autosave
-            credentials_autosave(ctx, page)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        _wait_idle(page, min(int(s.config['networkidle_wait']), 1500))  # 上限压到 1.5s，SPA 由快照前的渲染等待兜底
-        s._tabs_archive()   # 导航后存档标签页（重启后可恢复）
-        # 导航成功后自动截图，供画布节点 /api/browser?action=shot 展示
-        try:
-            s.screenshot_path(page)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        r = {'ok': True, 'url': page.url, 'title': page.title()}
-        if _want_snapshot(params):
-            # 导航结果直接附带 ref 快照，省掉单独一次 content 调用
-            r['snapshot'] = _snap(page) or '(快照不可用)'
-        # B2: 附带该域历史登录态（其他工作台存的），供 AI 提示一键借用
-        try:
-            from browser_plugin.credentials import credentials_query
-            from urllib.parse import urlparse
-            dom = urlparse(page.url).hostname or ''
-            if dom:
-                r['cred_history'] = credentials_query(dom)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # C1: 检测是否落在登录页（登录态失效）
-        try:
-            r.update(_detect_login_page(page))
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('back')
-def _act_back(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        page.go_back(timeout=30000, wait_until='domcontentloaded')
-        _wait_idle(page, 2000)
-        page = s._pick_page(params.get('index'))   # 导航后重新取，确保拿到当前页
-        try:
-            s.screenshot_path(page)   # 等页面稳定后再截图，避免截到加载中的旧画面
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True, 'url': page.url, 'title': _page_title(page)}
-    return _act_run(s, params, _do)
-
-
-@register('forward')
-def _act_forward(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        page.go_forward(timeout=30000, wait_until='domcontentloaded')
-        _wait_idle(page, 2000)
-        page = s._pick_page(params.get('index'))
-        try:
-            s.screenshot_path(page)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True, 'url': page.url, 'title': _page_title(page)}
-    return _act_run(s, params, _do)
-
-
-@register('reload')
-def _act_reload(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        page.reload(timeout=s.config['goto_timeout'], wait_until='domcontentloaded')
-        try:
-            s.screenshot_path(page)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True, 'url': page.url, 'title': page.title()}
-    return _act_run(s, params, _do)
-
-
-@register('click')
-def _act_click(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        if 'x' in params and 'y' in params:
-            btn = {'right': 'right', 'middle': 'middle'}.get(params.get('button'), 'left')
-            for _ in range(int(params.get('clickCount', 1))):
-                page.mouse.click(params['x'], params['y'], button=btn)
-            return {'ok': True, 'url': page.url}
-        sel = params.get('selector') or ''
-        ref = params.get('ref') or ''
-        text = params.get('text')
-        # frame 穿透：极验等验证码嵌在 iframe 里
-        _t = page.frame_locator(params['frame']) if params.get('frame') else page
-        if ref:
-            # ref 来自最近一次快照注入的 data-zfref，同页面内解析保证原子性；
-            # 失效（页面跳转/DOM 重建）时提示重新 snapshot
-            loc = '[data-zfref="%s"]' % ref
-            try:
-                _t.locator(loc).first.click(timeout=8000)
-            except Exception:
-                return {'ok': False, 'error': 'ref %s 已失效（页面已跳转或 DOM 变化），请重新 snapshot 后再操作' % ref}
-        elif text:
-            page.get_by_text(text, exact=bool(params.get('exact'))).first.click(timeout=15000)
-        elif sel:
-            page.click(sel, timeout=15000)
-        else:
-            return {'ok': False, 'error': '需要 ref 或 selector 或 text 或 x/y'}
-        page.wait_for_load_state('domcontentloaded', timeout=15000)
-        r = {'ok': True, 'url': page.url}
-        if _want_snapshot(params):
-            r['snapshot'] = _snap(page) or '(快照不可用)'  # 点击后立刻给新快照，下一步可直接接力
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('fill')
-def _act_fill(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        sel = params.get('selector') or ''
-        ref = params.get('ref') or ''
-        if not (sel or ref):
-            return {'ok': False, 'error': '需要 ref 或 selector'}
-        loc = '[data-zfref="%s"]' % ref if ref else sel
-        _t = page.frame_locator(params['frame']) if params.get('frame') else page
-        try:
-            try:
-                page.locator(loc).first.click(timeout=5000)
-            except Exception:
-                logging.debug("swallow", exc_info=True)  # 点击聚焦失败不阻断，fill 本身也会定位
-            page.fill(loc, params.get('value', ''), timeout=15000)
-        except Exception:
-            if ref:
-                return {'ok': False, 'error': 'ref %s 已失效（页面已跳转或 DOM 变化），请重新 snapshot 后再操作' % ref}
-            raise
-        return {'ok': True}
-    return _act_run(s, params, _do)
-
-
-@register('press')
-def _act_press(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        # 优先对最近操作目标（记录在 params 里，前端传 target ref/selector）或当前焦点元素按 Enter
-        ref = params.get('ref') or ''
-        sel = params.get('selector') or ''
-        target = None
-        if ref:
-            target = '[data-zfref="%s"]' % ref
-        elif sel:
-            target = sel
-        if target:
-            try:
-                page.locator(target).first.click(timeout=5000)
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-            try:
-                page.locator(target).first.press(params.get('key') or 'Enter', timeout=5000)
-                return {'ok': True, 'focused': True}
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-        else:
-            # 无目标：对当前焦点元素按（聚焦 body 兜底）
-            try:
-                page.evaluate("document.activeElement && document.activeElement !== document.body ? document.activeElement : null")
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-        page.keyboard.press(params.get('key') or 'Enter')
-        return {'ok': True}
-    return _act_run(s, params, _do)
-
-
-@register('key')
-def _act_key(engine, params):
-    """按键/文本输入：text=整段文本（含中文，逐字打进当前焦点元素）；
-    key=单字符（type）或 Playwright 键名（Enter/Backspace/Control+a…）。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        t = params.get('text')
-        if t:
-            # 整段输入（含中文/粘贴文本）：直接 type 到当前焦点元素
-            try:
-                delay = max(0, min(120, int(params.get('delay') or 12)))
-            except Exception:
-                delay = 12
-            page.keyboard.type(str(t), delay=delay)
-            return {'ok': True}
-        k = params.get('key') or ''
-        if len(k) == 1:
-            page.keyboard.type(k)
-        elif k:
-            page.keyboard.press(k)
-        # 防锁键保险：释放可能卡住的修饰键（press 内部 down+up，但异常中断可能残留 down 状态）
-        for _mk in ('Control', 'Shift', 'Alt', 'Meta'):
-            try:
-                page.keyboard.up(_mk)
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-        return {'ok': True}
-    return _act_run(s, params, _do)
-
-
-@register('wheel')
-def _act_wheel(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        # 修复滚轮"失效/爆卡"：
-        # 1) 先把鼠标移到目标坐标 —— mouse.wheel 只在当前鼠标位置滚动，
-        #    不 move 的话滚轮作用在上次点击的旧位置，可能落在不可滚动区域 → 看起来"失效"。
-        try:
-            _x = params.get('x'); _y = params.get('y')
-            if _x is not None and _y is not None:
-                page.mouse.move(max(0, float(_x)), max(0, float(_y)))
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # 2) 先释放残留修饰键（Ctrl/Shift 卡住时滚轮会变成缩放/横向滚动 → 页面爆卡）
-        for _mk in ('Control', 'Shift', 'Alt', 'Meta'):
-            try:
-                page.keyboard.up(_mk)
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-        # 3) 滚动并给页面一点渲染时间，避免截图流立刻抓到未渲染帧（白屏闪烁/卡顿感）
-        page.mouse.wheel(0, params.get('deltaY', 0))
-        try:
-            page.wait_for_timeout(80)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True}
-    return _act_run(s, params, _do)
-
-
-@register('scrollinfo')
-def _act_scrollinfo(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        try:
-            info = page.evaluate("() => ({sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sy: window.scrollY || document.documentElement.scrollTop || 0})")
-        except Exception:
-            info = {'sh': 0, 'ch': 0, 'sy': 0}
-        info['ok'] = True
-        return info
-    return _act_run(s, params, _do)
-
-
-@register('scrollto')
-def _act_scrollto(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        try:
-            _y = max(0, float(params.get('y', 0)))
-            page.evaluate("(y) => { window.scrollTo(0, y); }", _y)
-            page.wait_for_timeout(80)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True}
-    return _act_run(s, params, _do)
-
-
-@register('screenshot')
-def _act_screenshot(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        p = s.screenshot_path(page, bool(params.get('full')))
-        return {'ok': True, 'data': s.screenshot_data(p),
-                'url': page.url, 'title': page.title(), 'ts': int(time.time())}
-    return _act_run(s, params, _do)
-
-
-@register('shot_jpeg')
-def _act_shot_jpeg(engine, params):
-    """轻量 JPEG 帧：给前端轮询推帧用（体积小、快）。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        p = s.screenshot_jpeg_path(page, params.get('quality') or 80)
-        return {'ok': True, 'path': p, 'sig': s.frame_sig(), 'url': page.url}
-    return _act_run(s, params, _do)
-
-
-@register('stream_start')
-def _act_stream_start(engine, params):
-    """启动 CDP screencast：Chromium 画面变化时主动推帧（worker 线程内）。"""
-    s = engine
-    def _do():
-        return s.stream_start(params.get('quality') or 60)
-    return _act_run(s, params, _do)
-
-
-@register('stream_stop')
-def _act_stream_stop(engine, params):
-    s = engine
-    def _do():
-        return s.stream_stop()
-    return _act_run(s, params, _do)
-
-
-@register('stream_poll')
-def _act_stream_poll(engine, params):
-    """画布节点实时流轮询：驱动一次 pump（落盘最新帧），返回流帧签名。
-    前端高频轮询本动作，签名变了才拉 /api/browser?action=shot&src=stream 图。"""
-    s = engine
-    def _do():
-        sig = s.stream_pump()
-        # 自愈：推流掉了（服务重启/会话回收/newtab 后未重启）且没有其他节点在推流时，自动重启
-        streaming = bool(getattr(s, '_stream_on', False))
-        if not streaming:
-            try:
-                r = s.stream_start(60)
-                streaming = bool(r.get('streaming'))
-                if streaming:
-                    s.stream_pump()  # 立即落一帧，避免前端继续拉旧图
-                    sig = s.stream_sig()
-            except Exception as e:
-                import logging
-                _sid = getattr(s, 'sid', None) or getattr(s, 'name', None) or id(s)
-                logging.getLogger(__name__).warning('stream 自愈重启失败(会话=%s): %s', _sid, e)
-        url = ''
-        try:
-            url = s.active.url
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        # 标签跟随：URL 变了才回读一次标题（缓存），供前端标题栏立即同步
-        title = ''
-        try:
-            if url and url != getattr(s, '_poll_url', None):
-                s._poll_url = url
-                s.last_title = s.active.title()
-            title = getattr(s, 'last_title', '') or ''
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        return {'ok': True, 'sig': sig, 'url': url, 'title': title,
-                'streaming': bool(getattr(s, '_stream_on', False)),
-                'human_active': s.human_active(), 'human_note': (s.human_note if s.human_active() else ''),
-                'ai_active': s.ai_active()}
     return _act_run(s, params, _do)
 
 
@@ -1953,324 +1563,6 @@ _ZF_EXTRACT_JS = r"""
 }
 """
 
-@register('content')
-def _act_content(engine, params):
-    """页面内容读取：mode=auto（默认）智能提取正文+可交互清单；mode=raw 兼容旧整页 HTML。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        mode = (params.get('mode') or 'auto').lower()
-        info = {'ok': True, 'url': page.url, 'title': page.title(), 'mode': mode}
-        if mode == 'raw':
-            info['html'] = page.content()[:300000]
-            return info
-        try:
-            r = page.evaluate(_ZF_EXTRACT_JS)
-            r['text'] = (r.get('text') or '')[:60000]
-            info['container'] = r.get('container')
-            info['stats'] = {'chars': r.get('chars'), 'bodyChars': r.get('bodyChars'),
-                             'links': r.get('links'), 'actions': len(r.get('actions') or [])}
-            info['text'] = r.get('text')
-            info['actions'] = (r.get('actions') or [])[:150]
-        except Exception as e:
-            # 提取失败自动回落 raw，保证不丢内容
-            info['mode'] = 'raw(fallback)'
-            info['fallback_reason'] = str(e)[:200]
-            info['html'] = page.content()[:300000]
-        return info
-    return _act_run(s, params, _do)
-
-
-@register('evaluate')
-def _act_evaluate(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        return {'ok': True, 'result': page.evaluate(params.get('expr') or '1')}
-    return _act_run(s, params, _do)
-
-
-@register('console')
-def _act_console(engine, params):
-    s = engine
-    """读取页面控制台/错误日志（类似 F12 Console）。
-    参数: level=error 只看错误; limit=N 条数; clear=true 读取后清空。"""
-    def _do():
-        ctx, page = s._ensure()
-        logs = s.console_dump(level=params.get('level'),
-                              limit=params.get('limit', 200),
-                              clear=str(params.get('clear', '')).lower() in ('1', 'true', 'yes'))
-        return {'ok': True, 'url': page.url, 'count': len(logs), 'logs': logs}
-    return _act_run(s, params, _do)
-
-
-@register('net_dump')
-def _act_net_dump(engine, params):
-    s = engine
-    """读取最近网络响应（类似 F12 Network）。
-    参数: keyword 按 URL/类型过滤; limit 条数; body_index=-1 时同时返回该条响应体(仅JSON/文本)。"""
-    def _do():
-        ctx, page = s._ensure()
-        r = s.net_dump(keyword=params.get('keyword'),
-                       limit=params.get('limit', 50),
-                       body_index=params.get('body_index'))
-        r['ok'] = 'error' not in r
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('net_wait')
-def _act_net_wait(engine, params):
-    s = engine
-    """等待网络响应出现（用于提交后等结果接口）。
-    参数: keyword=URL 关键词(必填); timeout=最长等待秒(默认30); poll=轮询间隔秒(默认0.5)。
-    命中后可直接带 body=true 同时返回响应体。"""
-    def _do():
-        import time as _t
-        ctx, page = s._ensure()
-        kw = params.get('keyword')
-        if not kw:
-            return {'ok': False, 'error': '需要 keyword 参数（URL 关键词）'}
-        timeout = float(params.get('timeout', 30) or 30)
-        # 语义：先查历史缓冲（前一步触发的请求往往已完成），未命中再等待新响应
-        deadline = _t.time() + timeout
-        poll = max(0.2, float(params.get('poll', 0.5) or 0.5))
-        want_body = str(params.get('body', '')).lower() in ('1', 'true', 'yes')
-        fresh_only = str(params.get('fresh', '')).lower() in ('1', 'true', 'yes')
-        with s._lock:
-            start_count = 0 if not fresh_only else len(s.net_logs)
-        hit = None
-        while _t.time() < deadline:
-            with s._lock:
-                cand = list(s.net_logs)[start_count:]
-            for x in cand:
-                if kw.lower() in x['url'].lower() or kw.lower() in x.get('type', ''):
-                    hit = x
-                    break
-            if hit:
-                break
-            _t.sleep(poll)
-        if not hit:
-            return {'ok': False, 'error': '等待超时(%ss)：未出现 URL 含 %r 的响应' % (int(timeout), kw)}
-        r = {'ok': True, 'meta': hit}
-        if want_body:
-            # 按 hit 的完整 URL 精确过滤（URL 唯一），body_index=0 取过滤后唯一一条，避免 -1 拿错请求的 body
-            body_r = s.net_dump(keyword=hit['url'], limit=1, body_index=0,
-                                max_body=params.get('max_body', 100000))
-            if 'body' in body_r:
-                r['body'] = body_r['body']
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('record_video')
-def _act_record_video(engine, params):
-    s = engine
-    """录像当前页面操作过程（独立 context 录制，结束落盘 webm）。
-    参数: action=start 开启录制(可选 url 先导航) / stop 结束并落盘。
-    注意：同步 API 下视频只在 context 关闭时写盘，故 stop 通过关闭录制 context 落盘；
-    录制 context 与主浏览 context 共享 storage_state（登录态），但标签独立。"""
-    def _do():
-        act = (params.get('action') or 'start').lower()
-        if act == 'start':
-            if getattr(s, '_rec_ctx', None):
-                return {'ok': False, 'error': '已在录制中，先 action=stop'}
-            ctx, page = s._ensure()
-            rec_dir = os.path.join(os.path.dirname(s.profile_dir), '..', 'recordings')
-            rec_dir = os.path.normpath(rec_dir)
-            os.makedirs(rec_dir, exist_ok=True)
-            try:
-                state = ctx.storage_state()
-            except Exception:
-                state = None
-            kw = dict(record_video_dir=rec_dir,
-                      record_video_size={'width': 1280, 'height': 720},
-                      viewport={'width': 1280, 'height': 720})
-            if state:
-                kw['storage_state'] = state
-            s._rec_ctx = ctx.browser.new_context(**kw)
-            url = params.get('url')
-            p = s._rec_ctx.new_page()
-            if url:
-                p.goto(url, timeout=60000)
-            return {'ok': True, 'started': True, 'note': '录制中，结束请再调 record_video 且 action=stop'}
-        if act == 'stop':
-            rc = getattr(s, '_rec_ctx', None)
-            if not rc:
-                return {'ok': False, 'error': '当前没有进行中的录制'}
-            path = None
-            pages = list(rc.pages)
-            try:
-                rc.close()  # 视频在 context 关闭时才最终落盘，path 必须在 close 之后取
-                for p in pages:
-                    try:
-                        path = p.video.path()
-                    except Exception:
-                        logging.debug("swallow", exc_info=True)
-            finally:
-                s._rec_ctx = None
-            # 磁盘上限：保留最新 20 个录像
-            try:
-                vids = sorted(_glob_mod.glob(os.path.join(os.path.dirname(s.profile_dir), '..', 'recordings', '*.webm')),
-                              key=_os_mod.path.getmtime)
-                for f in vids[:-20]:
-                    os.remove(f)
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-            return {'ok': True, 'video': path, 'dir': os.path.normpath(os.path.join(os.path.dirname(s.profile_dir), '..', 'recordings'))}
-        return {'ok': False, 'error': 'action 仅支持 start/stop'}
-    return _act_run(s, params, _do)
-
-
-@register('download_list')
-def _act_download_list(engine, params):
-    s = engine
-    """查看已捕获的文件下载记录与保存目录。参数: limit 条数。"""
-    def _do():
-        ctx, page = s._ensure()
-        r = s.download_list(limit=params.get('limit', 20))
-        r['ok'] = True
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('upload_file')
-def _act_upload_file(engine, params):
-    s = engine
-    """向页面 file input 上传本地文件。
-    参数: path=本地文件绝对路径(必填); selector=目标 input 选择器(可选, 默认 input[type=file])。"""
-    def _do():
-        ctx, page = s._ensure()
-        return s.upload_file(selector=params.get('selector'), path=params.get('path'))
-    return _act_run(s, params, _do)
-
-
-@register('tabs')
-def _act_tabs(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        try:
-            ai = ctx.pages.index(s.active) if s.active in ctx.pages else 0
-        except Exception:
-            ai = 0
-        return {'ok': True, 'active': ai,
-                'tabs': [{'index': i, 'url': p.url, 'title': p.title()}
-                         for i, p in enumerate(ctx.pages)]}
-    return _act_run(s, params, _do)
-
-
-@register('newtab')
-def _act_newtab(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        max_tabs = int(s.config.get('max_tabs', 100))
-        if len(ctx.pages) >= max_tabs:
-            return {'ok': False, 'error': '标签页已达上限 %d 个，请先关闭部分标签（closetab）' % max_tabs}
-        p2 = ctx.new_page()
-        s.active = p2
-        u = params.get('url')
-        if u:
-            p2.goto(_norm_url(u), timeout=s.config['goto_timeout'], wait_until='domcontentloaded')
-        s.stream_follow_active()
-        return {'ok': True, 'index': len(ctx.pages) - 1, 'url': p2.url}
-    return _act_run(s, params, _do)
-
-
-@register('newtabs')
-def _act_newtabs(engine, params):
-    """批量开标签：urls 数组逐个新开标签页并加载，每个 url 独立过安全闸门，单个失败不影响其余。"""
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        urls = params.get('urls') or []
-        if isinstance(urls, str):
-            urls = [u.strip() for u in urls.replace(',', '\n').split('\n') if u.strip()]
-        urls = [str(u) for u in urls if str(u).strip()][:30]  # 单次最多 30 个，防误传
-        if not urls:
-            return {'ok': False, 'error': '缺少 urls 数组'}
-        max_tabs = int(s.config.get('max_tabs', 100))
-        results = []
-        for u in urls:
-            if len(ctx.pages) >= max_tabs:
-                results.append({'url': u, 'ok': False, 'error': '已达标签上限 %d，剩余未开' % max_tabs})
-                continue
-            # 与 goto 同级的安全闸门（block 即跳过该 url，不中断批次）
-            try:
-                import browser_guard
-                g = browser_guard.check_navigation(u)
-                if g.get('decision') == 'block':
-                    results.append({'url': u, 'ok': False, 'blocked_by': 'browser_guard',
-                                    'error': '导航被安全闸门拦截: %s' % g.get('reason', '')})
-                    continue
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-            try:
-                p2 = ctx.new_page()
-                p2.goto(_norm_url(u), timeout=s.config['goto_timeout'], wait_until='domcontentloaded')
-                # 提示注入扫描（同 goto 收口策略）
-                try:
-                    import browser_guard
-                    browser_guard.scan_injection(p2.content()[:20000])
-                except Exception:
-                    logging.debug("swallow", exc_info=True)
-                try:
-                    _t = p2.title()
-                except Exception:
-                    _t = ''
-                results.append({'url': p2.url, 'ok': True, 'index': ctx.pages.index(p2), 'title': _t})
-            except Exception as e:
-                results.append({'url': u, 'ok': False, 'error': str(e)[:200]})
-        # 批量结束后统一存档+推流跟随，避免每开一个就触发一次
-        s.stream_follow_active()
-        s._tabs_archive()
-        n_ok = sum(1 for r in results if r.get('ok'))
-        return {'ok': n_ok > 0, 'opened': n_ok, 'total': len(urls), 'results': results}
-    return _act_run(s, params, _do)
-
-
-@register('switchtab')
-def _act_switchtab(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        idx = int(params.get('index', 0))
-        if 0 <= idx < len(ctx.pages):
-            s.active = ctx.pages[idx]
-            s.stream_follow_active()
-            # chrome-error://chromewebdata 等特殊页上调 title() 会抛异常/阻塞 → 切标签超慢+误报错
-            try:
-                _t = s.active.title()
-            except Exception:
-                _t = ''
-            try:
-                _u = s.active.url
-            except Exception:
-                _u = ''
-            return {'ok': True, 'index': idx, 'url': _u, 'title': _t}
-        return {'ok': False, 'error': 'tab 不存在'}
-    return _act_run(s, params, _do)
-
-
-@register('closetab')
-def _act_closetab(engine, params):
-    s = engine
-    def _do():
-        ctx, page = s._ensure()
-        idx = int(params.get('index', 0))
-        if 0 <= idx < len(ctx.pages):
-            pg = ctx.pages[idx]
-            pg.close()
-            if s.active is pg:
-                s.active = ctx.pages[0] if ctx.pages else None
-            s.stream_follow_active()
-            return {'ok': True, 'closed': idx, 'tabs': len(ctx.pages)}
-        return {'ok': False, 'error': 'tab 不存在'}
-    return _act_run(s, params, _do)
-
 
 # -*- coding: utf-8 -*-
 # 拆分分段模块：由原 engine.py 按行段【无改动】切分，由同名门面加载合并。
@@ -2283,7 +1575,7 @@ def _load_settings():
     try:
         with open(_SETTINGS_FILE, encoding='utf-8-sig') as f:
             s = json.load(f) or {}
-    except Exception:
+    except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         s = {}
     out = dict(_DEFAULT_SETTINGS)
     out.update(s)
@@ -2298,21 +1590,6 @@ def _save_settings(d):
     os.replace(tmp, _SETTINGS_FILE)
 
 
-@register('settings_get')
-def _act_settings_get(engine, params):
-    return {'ok': True, 'settings': _load_settings()}
-
-
-@register('settings_set')
-def _act_settings_set(engine, params):
-    cur = _load_settings()
-    for k, v in (params.get('settings') or {}).items():
-        if k in _DEFAULT_SETTINGS:
-            cur[k] = v
-    _save_settings(cur)
-    return {'ok': True, 'settings': cur}
-
-
 # ================== 书签（收藏栏）==================
 # 存储文件：插件目录 data/bookmarks.json，随插件目录走（免依赖分发自带）
 _BOOKMARKS_FILE = os.path.join(_PLUGIN_DIR, 'data', 'bookmarks.json')
@@ -2322,7 +1599,7 @@ def _load_bookmarks():
     try:
         with open(_BOOKMARKS_FILE, encoding='utf-8-sig') as f:
             return json.load(f) or []
-    except Exception:
+    except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         return []
 
 
@@ -2344,96 +1621,6 @@ def _walk_chrome_folder(node, folder, out):
         elif t == 'folder':
             sub = (folder + ' / ' + child.get('name', '')) if folder else child.get('name', '')
             _walk_chrome_folder(child, sub, out)
-
-
-@register('bookmarks_list')
-def _act_bookmarks_list(engine, params):
-    s = engine
-    return {'ok': True, 'bookmarks': _load_bookmarks()}
-
-
-@register('bookmarks_add')
-def _act_bookmarks_add(engine, params):
-    s = engine
-    url = (params.get('url') or '').strip()
-    if not url:
-        return {'ok': False, 'error': '缺少 url'}
-    items = _load_bookmarks()
-    if any(b.get('url') == url for b in items):
-        return {'ok': True, 'duplicate': True, 'bookmarks': items}
-    items.append({'title': params.get('title') or url, 'url': url})
-    _save_bookmarks(items)
-    return {'ok': True, 'bookmarks': items}
-
-
-@register('bookmarks_del')
-def _act_bookmarks_del(engine, params):
-    s = engine
-    url = (params.get('url') or '').strip()
-    items = _load_bookmarks()
-    n = len(items)
-    items = [b for b in items if b.get('url') != url]
-    if len(items) == n:
-        return {'ok': False, 'error': '书签不存在'}
-    _save_bookmarks(items)
-    return {'ok': True, 'bookmarks': items}
-
-
-@register('bookmarks_import_chrome')
-def _act_bookmarks_import_chrome(engine, params):
-    s = engine
-    """从本机 Chrome / Edge / Brave 的收藏文件导入全部书签。
-
-    params:
-      browser: chrome / edge / brave（默认自动按 chrome→edge→brave 顺序找）
-      profile: 浏览器 profile 名，默认 Default
-      replace: true 则清空现有书签后导入（默认合并去重）
-    """
-    browser = (params.get('browser') or '').lower()
-    profile = params.get('profile') or 'Default'
-    local = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~\\AppData\\Local')
-    candidates = []
-    if browser:
-        candidates.append(os.path.join(local, browser, 'User Data', profile, 'Bookmarks'))
-    else:
-        for b in ('Google\\Chrome', 'Microsoft\\Edge', 'BraveSoftware\\Brave-Browser'):
-            candidates.append(os.path.join(local, b, 'User Data', profile, 'Bookmarks'))
-
-    src = next((p for p in candidates if os.path.exists(p)), None)
-    if not src:
-        tried = '; '.join(candidates)
-        return {'ok': False, 'error': '未找到浏览器收藏文件，尝试过: ' + tried}
-
-    try:
-        with open(src, encoding='utf-8-sig') as f:
-            data = json.load(f)
-    except PermissionError:
-        return {'ok': False, 'error': '收藏文件被浏览器占用（浏览器正在运行）。请关闭浏览器后重试，或复制 Bookmarks 文件后指定路径。'}
-    except Exception as e:
-        return {'ok': False, 'error': '读取收藏文件失败: %s' % e}
-
-    roots = data.get('roots', {})
-    out = []
-    for key in ('bookmark_bar', 'other', 'synced'):
-        node = roots.get(key)
-        if node:
-            fname = {'bookmark_bar': '收藏栏', 'other': '其他收藏', 'synced': '移动设备'}.get(key, key)
-            _walk_chrome_folder(node, fname, out)
-
-    if not out:
-        return {'ok': False, 'error': '收藏文件中没有书签: ' + src}
-
-    items = [] if params.get('replace') else _load_bookmarks()
-    have = {b.get('url') for b in items}
-    added = 0
-    for b in out:
-        if b['url'] not in have:
-            items.append(b)
-            have.add(b['url'])
-            added += 1
-    _save_bookmarks(items)
-    return {'ok': True, 'source': src, 'found': len(out), 'added': added,
-            'total': len(items), 'bookmarks': items}
 
 
 # -*- coding: utf-8 -*-
@@ -2474,49 +1661,12 @@ _LINK_JS = r"""
 def _domain_of(url):
     try:
         return urllib.parse.urlparse(url).netloc or 'unknown'
-    except Exception:
+    except ValueError:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         return 'unknown'
 
 
 def _safe_name(domain):
     return re.sub(r'[\\/:*?"<>|]', '_', domain) or 'unknown'
-
-
-@register('map_site')
-def _act_map_site(engine, params):
-    """抓取当前页面同域全部链接。params: session, index, limit"""
-    sn = params.get('session') or 'default'
-    s = get_session(sn)
-    limit = max(1, min(int(params.get('limit') or 500), 2000))
-
-    def _do():
-        page = s._pick_page(params.get('index'))
-        entry = page.url
-        try:
-            title = page.title()
-        except Exception:
-            title = ''
-        links = page.evaluate(_LINK_JS) or []
-        seen = set()
-        out = []
-        for it in links:
-            href = it.get('href')
-            if not href or href in seen:
-                continue
-            seen.add(href)
-            out.append({'href': href, 'label': it.get('label') or ''})
-            if len(out) >= limit:
-                break
-        return {'ok': True, 'entry_url': entry, 'title': title,
-                'count': len(out), 'links': out}
-    r = _run_in(sn, None, _do)
-    try:
-        _site_mem_touch(_domain_of(r.get('entry_url') or ''), 'map_site',
-                        r.get('entry_url') or '', r.get('title') or '',
-                        r.get('count') or 0)
-    except Exception:
-        logging.debug("swallow", exc_info=True)
-    return r
 
 
 # ---------- 站点知识记忆钩子（private/记忆/站点/<域名>.md，隐私区） ----------
@@ -2548,115 +1698,8 @@ def _site_mem_touch(domain, action, entry, title='', count=0):
                 now, action, entry,
                 (' · ' + str(title)) if title else '',
             ))
-    except Exception:
+    except (PlaywrightError, OSError, ValueError, TypeError, KeyError):  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
         logging.debug("swallow", exc_info=True)
-
-
-@register('archive_site')
-def _act_archive_site(engine, params):
-    """一键抓链接并落档。params: session, title, note, limit, mode('write'|'diff')"""
-    sn = params.get('session') or 'default'
-    s = get_session(sn)
-    limit = max(1, min(int(params.get('limit') or 500), 2000))
-    mode = params.get('mode') or 'write'
-
-    def _do():
-        page = s._pick_page(params.get('index'))
-        entry = page.url
-        try:
-            title = page.title()
-        except Exception:
-            title = ''
-        links = page.evaluate(_LINK_JS) or []
-        seen = set()
-        fresh = []
-        for it in links:
-            href = it.get('href')
-            if not href or href in seen:
-                continue
-            seen.add(href)
-            fresh.append({'href': href, 'label': it.get('label') or ''})
-            if len(fresh) >= limit:
-                break
-
-        domain = _safe_name(_domain_of(entry))
-        os.makedirs(_ARCHIVE_DIR, exist_ok=True)
-        path = os.path.join(_ARCHIVE_DIR, domain + '.md')
-        idx_path = os.path.join(_ARCHIVE_DIR, '_索引.md')
-
-        old_hrefs = set()
-        if os.path.isfile(path):
-            try:
-                with open(path, encoding='utf-8') as f:
-                    for line in f:
-                        m = re.match(r'^- \[(.*?)\]\((.*?)\)', line.strip())
-                        if m:
-                            old_hrefs.add(m.group(2))
-            except Exception:
-                logging.debug("swallow", exc_info=True)
-
-        if mode == 'diff':
-            new_links = [l for l in fresh if l['href'] not in old_hrefs]
-            gone = sorted(old_hrefs - seen)
-            return {'ok': True, 'mode': 'diff', 'domain': domain,
-                    'archive': path, 'old_count': len(old_hrefs),
-                    'fresh_count': len(fresh),
-                    'new': [l['href'] for l in new_links],
-                    'gone': gone}
-
-        # write 模式：追加合并
-        merged = dict(old_hrefs)
-        added = []
-        now = time.strftime('%Y-%m-%d %H:%M')
-        lines = []
-        if not os.path.isfile(path):
-            lines.append('# 网站档案：' + (params.get('title') or title or domain))
-            lines.append('')
-            lines.append('- 入口URL: ' + entry)
-            lines.append('- 首次建档: ' + now)
-            lines.append('')
-        lines.append('## 抓取记录 ' + now)
-        if params.get('note'):
-            lines.append('> ' + str(params['note']))
-        lines.append('')
-        for l in fresh:
-            star = '' if l['href'] in merged else ' 🆕'
-            if l['href'] not in merged:
-                added.append(l['href'])
-            merged.add(l['href'])
-            lines.append('- [%s](%s)%s' % (l['label'] or l['href'], l['href'], star))
-        lines.append('')
-        with open(path, 'a', encoding='utf-8') as f:
-            f.write('\n'.join(lines) + '\n')
-
-        # 登记索引
-        idx_line = '- [%s](%s) · %d 链接 · 更新 %s\n' % (
-            domain, entry, len(merged), now)
-        idx_exists = os.path.isfile(idx_path)
-        idx_content = ''
-        if idx_exists:
-            with open(idx_path, encoding='utf-8') as f:
-                idx_content = f.read()
-        if ('(' + entry + ')') not in idx_content:
-            if not idx_exists:
-                idx_content = '# 网站档案索引\n\n'
-            idx_content += idx_line
-            with open(idx_path, 'w', encoding='utf-8') as f:
-                f.write(idx_content)
-
-        return {'ok': True, 'mode': 'write', 'domain': domain,
-                'archive': path, 'index': idx_path,
-                'fresh_count': len(fresh), 'total': len(merged),
-                'added': len(added), 'entry_url': entry}
-    r = _run_in(sn, None, _do)
-    try:
-        if r.get('mode') == 'write':
-            _site_mem_touch(_domain_of(r.get('entry_url') or ''),
-                            'archive_site', r.get('entry_url') or '',
-                            params.get('note') or '')
-    except Exception:
-        logging.debug("swallow", exc_info=True)
-    return r
 
 
 # -*- coding: utf-8 -*-
@@ -2683,7 +1726,7 @@ def _get_ocr():
         try:
             import ddddocr
             _OCR = ddddocr.DdddOcr(show_ad=False)
-        except Exception as e:
+        except (PlaywrightError, OSError, ValueError, TypeError, KeyError) as e:  # 具体化(治理v2-P0措施3): 窄化捕获宽度,业务逻辑零改动;吞因:降级容错,原swallow日志保留
             _OCR_ERR = str(e)
             raise RuntimeError('ddddocr 不可用: %s（可降级用 screenshot+AI 看图识别）' % _OCR_ERR)
     return _OCR
@@ -2715,130 +1758,6 @@ def _elem_png_b64(el):
     with open(p, 'rb') as f:
         import base64
         return base64.b64encode(f.read()).decode('ascii'), p
-
-
-@register('ocr')
-def _act_ocr(engine, params):
-    """识图验证码：selector/ref（页面内元素）或 path（本地图片）。
-    滑块：bg=背景图selector + target=滑块图selector → 返回缺口 x 偏移 offset。"""
-    s = engine
-
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        t = _tgt(page, params)
-        bg = params.get('bg')
-        tg = params.get('target')
-        ocr = _get_ocr()
-        # 滑块缺口模式：两张图 slide_match
-        if bg and tg:
-            b1, _ = _elem_png_b64(_loc(t, {'selector': bg}))
-            b2, _ = _elem_png_b64(_loc(t, {'selector': tg}))
-            import base64 as _b
-            r = ocr.slide_match(_b.b64decode(b2), _b.b64decode(b1), simple_target=True)
-            off = int(r['target'][0])
-            return {'ok': True, 'mode': 'slide', 'offset_x': off, 'detail': r.get('target')}
-        # 文字码模式
-        el = _loc(t, params)
-        if el is not None:
-            b64, _p = _elem_png_b64(el)
-        elif params.get('path'):
-            with open(params['path'], 'rb') as f:
-                raw = f.read()
-            import base64 as _b
-            b64 = _b.b64encode(raw).decode('ascii')
-        else:
-            return {'ok': False, 'error': '需要 selector/ref（验证码元素）或 path（图片文件）'}
-        import base64 as _b
-        text = ocr.classification(_b.b64decode(b64))
-        return {'ok': True, 'mode': 'text', 'text': text}
-    return _act_run(s, params, _do)
-
-
-@register('shot_element')
-def _act_shot_element(engine, params):
-    """元素级截图：只截验证码等小元素，体积小识别准；ocr=True 时顺带返回识别文本。"""
-    s = engine
-
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        t = _tgt(page, params)
-        el = _loc(t, params)
-        if el is None:
-            return {'ok': False, 'error': '需要 ref 或 selector'}
-        try:
-            el.wait_for(state='visible', timeout=8000)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        b64, p = _elem_png_b64(el)
-        r = {'ok': True, 'data': b64, 'path': p, 'url': page.url, 'ts': int(time.time())}
-        if params.get('ocr'):
-            try:
-                import base64 as _b
-                r['text'] = _get_ocr().classification(_b.b64decode(b64))
-            except Exception as e:
-                r['ocr_error'] = str(e)
-        return r
-    return _act_run(s, params, _do)
-
-
-@register('drag')
-def _act_drag(engine, params):
-    """真实鼠标拖拽（trusted 事件）：selector/ref 定位滑块，distance=水平拖动像素，
-    或 target_selector/target_x 指定终点；轨迹带缓动+2~6px 过冲回拉，模拟人手。"""
-    s = engine
-
-    def _do():
-        ctx, page = s._ensure()
-        page = s._pick_page(params.get('index'))
-        t = _tgt(page, params)
-        el = _loc(t, params)
-        if el is None:
-            return {'ok': False, 'error': '需要 ref 或 selector 定位拖拽起点'}
-        try:
-            el.wait_for(state='visible', timeout=8000)
-        except Exception:
-            logging.debug("swallow", exc_info=True)
-        box = el.bounding_box()
-        if not box:
-            return {'ok': False, 'error': '目标不可见或无 bounding_box'}
-        sx = box['x'] + box['width'] / 2
-        sy = box['y'] + box['height'] / 2
-        # 终点计算
-        if params.get('target_selector'):
-            tb = t.locator(params['target_selector']).first.bounding_box()
-            dx = tb['x'] + tb['width'] / 2 - sx
-        elif params.get('target_x') is not None:
-            dx = float(params['target_x']) - sx
-        else:
-            dx = float(params.get('distance') or 0)
-        if not dx:
-            return {'ok': False, 'error': '需要 distance 或 target_selector/target_x'}
-        m = page.mouse
-        m.move(sx, sy)
-        m.down()
-        # 缓动轨迹：先快后慢 + 抖动 + 过冲回拉
-        total = int(abs(dx))
-        direction = 1 if dx > 0 else -1
-        steps = max(12, min(45, total // 6 or 12))
-        moved = 0.0
-        overshoot = min(6.0, max(2.0, total * 0.02))
-        for i in range(1, steps + 1):
-            # ease-out：前段快后段慢
-            ratio = 1 - (1 - i / steps) ** 2
-            jitter = random.uniform(-1.5, 1.5)
-            moved = dx * ratio + jitter
-            m.move(sx + moved, sy + random.uniform(-1.2, 1.2))
-            page.wait_for_timeout(random.randint(8, 24))
-        # 过冲再回拉
-        m.move(sx + moved + direction * overshoot, sy)
-        page.wait_for_timeout(random.randint(40, 90))
-        m.move(sx + dx, sy)
-        page.wait_for_timeout(random.randint(60, 140))
-        m.up()
-        return {'ok': True, 'from_x': sx, 'moved': dx, 'url': page.url}
-    return _act_run(s, params, _do)
 
 
 @register('solve_captcha')

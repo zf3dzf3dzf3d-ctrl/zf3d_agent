@@ -82,38 +82,43 @@
         }
     }
     // 启动即扫一次 + 每 2 秒兜底扫一次（覆盖动态重建的菜单）
-    function boot() { _fix(); setInterval(_fix, 2000); _watch(); }
-    // 【2026-11 硬守护】触发按钮文字本应为固定文字「引擎/工具分类」，
+    // 【2026-11 硬守护】触发按钮文字本应为固定文字「引擎设置/工具分类」，
     // 不再做启发式乱码判断：只要 .eng-name/.tool-cat-name 的文字偏离固定值，
     // 立即纠正（MutationObserver 即时 + 轮询兜底），杜绝任何时序/数据源污染。
-    function _watch() {
-        function enforce() {
-            var els = document.querySelectorAll('.eng-name');
-            for (var i = 0; i < els.length; i++) {
-                if (els[i].textContent !== '引擎') els[i].textContent = '引擎';
-            }
-            var cats = document.querySelectorAll('.tool-cat-name');
-            for (var k = 0; k < cats.length; k++) {
-                if (cats[k].textContent !== '工具分类') cats[k].textContent = '工具分类';
-            }
-            // 悬停提示气泡同步锁死
-            var trigs = document.querySelectorAll('.eng-trigger');
-            for (var m = 0; m < trigs.length; m++) {
-                if (trigs[m].getAttribute('title') !== '引擎（对话处理管线）') trigs[m].setAttribute('title', '引擎（对话处理管线）');
-            }
+    // 【fix2#164】三常驻定时器（_fix 2s + observeAll 3s + enforce 1.5s）收敛为单循环
+    // tick 2s，并加两级空转早退：页面隐藏（document.hidden）跳拍、画布无对话框跳拍
+    // （一次 querySelector 成本远低于三组全量扫描），回前台/建窗后自动恢复工作。
+    var _mo = null;
+    function enforce() {
+        var els = document.querySelectorAll('.eng-name');
+        for (var i = 0; i < els.length; i++) {
+            if (els[i].textContent !== '引擎设置') els[i].textContent = '引擎设置'; // 【v6.2 引擎唯一化】
         }
-        enforce();
-        if (typeof MutationObserver !== 'undefined') {
-            var mo = new MutationObserver(function () { enforce(); });
-            function observeAll() {
-                document.querySelectorAll('.eng-name, .tool-cat-name').forEach(function (el) {
-                    mo.observe(el, { childList: true, characterData: true, subtree: true });
-                });
-            }
-            observeAll();
-            setInterval(observeAll, 3000); // 菜单 DOM 可能重建，定期补挂观察
+        var cats = document.querySelectorAll('.tool-cat-name');
+        for (var k = 0; k < cats.length; k++) {
+            if (cats[k].textContent !== '工具分类') cats[k].textContent = '工具分类';
         }
-        setInterval(enforce, 1500);
+        // 悬停提示气泡同步锁死
+        var trigs = document.querySelectorAll('.eng-trigger');
+        for (var m = 0; m < trigs.length; m++) {
+            if (trigs[m].getAttribute('title') !== '引擎设置（循环上下文 / 引擎参数）') trigs[m].setAttribute('title', '引擎设置（循环上下文 / 引擎参数）');
+        }
+    }
+    function observeAll() {
+        if (!_mo) return;
+        document.querySelectorAll('.eng-name, .tool-cat-name').forEach(function (el) {
+            _mo.observe(el, { childList: true, characterData: true, subtree: true });
+        });
+    }
+    function tick() {
+        if (document.hidden) return; // 后台标签页不空转
+        if (!document.querySelector('.chatbox-header, .eng-name, .tool-cat-name')) return; // 画布无对话框不空转
+        _fix(); enforce(); observeAll();
+    }
+    function boot() { _fix(); enforce(); observeAll(); setInterval(tick, 2000); _watchMo(); }
+    function _watchMo() {
+        if (typeof MutationObserver === 'undefined') return;
+        _mo = new MutationObserver(function () { enforce(); }); // 事件驱动即时纠正，零轮询成本
     }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', boot);

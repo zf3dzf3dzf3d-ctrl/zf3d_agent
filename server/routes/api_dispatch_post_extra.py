@@ -141,7 +141,7 @@ class MixinDispatchPostExtra:
                     _slp.sleep(0.4)
             if not data:
                 try:
-                    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'server_stdout.log'), 'a', encoding='utf8') as _lf:
+                    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'logs', 'server_stdout.log'), 'a', encoding='utf8') as _lf:
                         _lf.write('[/api/tts] 502 合成失败(已重试2次) : %s\n' % str(_err).replace('\n', ' | '))
                 except Exception:
                     logging.debug("swallow", exc_info=True)

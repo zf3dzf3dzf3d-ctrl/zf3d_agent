@@ -32,6 +32,9 @@ import threading
 
 from util_log import get_logger
 
+# 【第8组·M1 2026-12-06 alpha】视觉通道公共件（占位文本 / images 规范化 / base64 打包）
+from vision_channel import build_placeholder_text, normalize_images, load_image_b64
+
 log = get_logger('anthropic_adapter')
 # ============================================================
 # 识别：URL 是否指向 Anthropic Messages 端点
@@ -58,7 +61,11 @@ def is_anthropic_endpoint(url):
         path = urlparse(u).path
     except Exception:
         return False
-    return any(m in path for m in _ANT_PATH_MARKS)
+    # 【fix2#204 2026-12-04 charlie】改路径段精确匹配：原 `'/messages' in path` 子串判定
+    # 会把 /chat_messages、/get_messages 等偶合路径误判为 Anthropic 端点，错走协议转换
+    # → 正常请求被上游 400。
+    import re as _re
+    return any(_re.search(r'(^|/)' + _re.escape(m) + r'(/|$)', path) for m in _ANT_PATH_MARKS)
 
 
 # ============================================================
@@ -82,21 +89,35 @@ def _cc_content_to_anth(content):
                 parts.append({'type': 'text', 'text': str(p.get('text') or '')})
             elif pt == 'image_url':
                 # data:image/png;base64,xxx -> Anthropic image block
+                # 【第8组·M1 2026-12-06 alpha】except:pass 静默吞图修复：解析失败必须
+                # log.warn + 模型可见占位文本（模型有权知道有一张图存在但没看到）。
                 url = str((p.get('image_url') or {}).get('url') or '')
                 if url.startswith('data:'):
                     try:
                         meta, b64 = url.split(',', 1)
                         mime = meta.split(':', 1)[1].split(';', 1)[0] or 'image/png'
+                        if mime not in ('image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'):
+                            raise ValueError('unsupported media_type: %s' % mime)
+                        if not b64:
+                            raise ValueError('empty base64 payload')
                         parts.append({'type': 'image',
                                       'source': {'type': 'base64',
                                                  'media_type': mime,
                                                  'data': b64}})
-                    except Exception:
-                        pass
+                    except Exception as _ie:
+                        log.warning('[vision] image_url 解析失败，降级占位文本（原 %s...): %r',
+                                    url[:48], _ie)
+                        parts.append({'type': 'text',
+                                      'text': build_placeholder_text('图片解析失败', str(_ie)[:120])})
                 # http 图片 Anthropic 也支持 url source
                 elif url.startswith('http'):
                     parts.append({'type': 'image',
                                   'source': {'type': 'url', 'url': url}})
+                else:
+                    # 既非 data: 也非 http(s) 的空/残缺 image_url——同样不许静默
+                    log.warning('[vision] image_url 为空或非法（%r），降级占位文本', url[:48])
+                    parts.append({'type': 'text',
+                                  'text': build_placeholder_text('image_url 为空或非法', url[:80])})
     return parts
 
 
@@ -115,12 +136,19 @@ def _cc_tools_to_anth(tools):
     return out
 
 
-def to_anthropic_request(cc_payload):
+def to_anthropic_request(cc_payload, ctx=None):
     """OpenAI Chat Completions payload -> Anthropic Messages payload。
-    返回 (anth_payload)。system 消息合并到顶层 system 字段。"""
+    返回 (anth_payload)。system 消息合并到顶层 system 字段。
+    【第8组·M1 2026-12-06 alpha】ctx 可选：agent_loop 视觉闸把 anthropic 线的
+    规范化图条目存 ctx['vision_pending_images']（按 tool 消息序对应），本函数
+    优先从 ctx 取图挂 tool_result；无 ctx 时回退读消息自带 images 字段。"""
     msgs_in = cc_payload.get('messages') or []
     system_parts = []
     out_msgs = []
+    _pend = []
+    if isinstance(ctx, dict):
+        _pend = list(ctx.get('vision_pending_images') or [])
+    _pend_iter = iter(_pend)
 
     for m in msgs_in:
         if not isinstance(m, dict):
@@ -152,10 +180,44 @@ def to_anthropic_request(cc_payload):
                 out_msgs.append({'role': 'assistant', 'content': blocks})
         elif role == 'tool':
             # OpenAI tool 结果 -> Anthropic user 消息里的 tool_result block
+            # 【第8组·M1 2026-12-06 alpha】images[] 视觉通道：图优先来自
+            # ctx['vision_pending_images']（agent_loop 闸按序供给），回退读消息自带
+            # images 字段；转官方 tool_result content 混合块（text+image）直达模型。
+            _tr_blocks = [{'type': 'text', 'text': str(m.get('content') or '')}]
+            _imgs, _img_errs = [], []
+            _got_from_ctx = False
+            if m.get('tool_call_id'):
+                for _pi, _ent in enumerate(list(_pend)):
+                    _imgs.append(_ent)
+                    _got_from_ctx = True
+                    break  # ctx 队列按序逐条消费（每条 tool 消息对齐 pending 队头）
+                if _got_from_ctx:
+                    _pend = _pend[1:]
+            if not _got_from_ctx:
+                _imgs, _img_errs = normalize_images(m.get('images'))
+            for _ie in _img_errs:
+                log.warning('[vision] tool images 解析失败: %s', _ie)
+                _tr_blocks.append({'type': 'text',
+                                   'text': build_placeholder_text('工具图像解析失败', _ie[:120])})
+            for _ent in _imgs:
+                if _ent['kind'] == 'url':
+                    _tr_blocks.append({'type': 'image',
+                                       'source': {'type': 'url', 'url': _ent['url']}})
+                else:
+                    _b64, _mime, _err = load_image_b64(_ent)
+                    if _err:
+                        log.warning('[vision] tool 图读取失败: %s', _err)
+                        _tr_blocks.append({'type': 'text',
+                                           'text': build_placeholder_text('工具图像读取失败', _err[:120])})
+                    else:
+                        _tr_blocks.append({'type': 'image',
+                                           'source': {'type': 'base64',
+                                                      'media_type': _mime,
+                                                      'data': _b64}})
             out_msgs.append({'role': 'user', 'content': [{
                 'type': 'tool_result',
                 'tool_use_id': m.get('tool_call_id') or '',
-                'content': [{'type': 'text', 'text': str(m.get('content') or '')}],
+                'content': _tr_blocks,
             }]})
 
     anth = {

@@ -6,6 +6,15 @@ import json
 import subprocess
 import sys
 
+
+TOOL_META = {
+    'capability': ['fs', 'network', 'shell'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'switch_port handler',
+}
+
 TOOL_NAME = 'switch_port'
 
 
@@ -19,7 +28,8 @@ def handle(body, ctx):
         LEGACY_PORT_PATH = os.path.join(ctx.base_dir, 'private', 'port.txt')
         PORT = 8500
         WS_PORT = 8502
-        HOST = '0.0.0.0'
+        # fail-close：config 导入失败时兜底必须绑回环，绝不可 0.0.0.0（2026-12-02 锐评 P0 修复）
+        HOST = '127.0.0.1'
 
     if status_only:
         ctx.send_json({

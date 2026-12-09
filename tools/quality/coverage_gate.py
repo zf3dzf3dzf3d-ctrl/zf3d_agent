@@ -39,6 +39,7 @@ CORE_TESTS = [
     'tests/test_key_scrub.py',
     'tests/test_untrusted_m15.py',
     'tests/test_capability_wiring.py',
+    'tests/test_shell_fs_guard.py',  # 【2026-12-06 alpha车道】shell 对抗检测第三源攻击式防线常驻
 ]
 
 TARGET_GOAL = 70   # 策划案 M2.3：门槛逐月上调，向 70% 收敛

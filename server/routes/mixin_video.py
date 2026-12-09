@@ -6,6 +6,16 @@ GET  /api/ivideo/proxy?url=xx   -> m3u8 中转代理（解决 CORS/防盗链，�
 GET  /api/ivideo/sites          -> 站点清单
 安全：proxy 仅允许 http(s) 外链；搜索词做长度限制。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os, json, ssl, socket, urllib.request, urllib.parse
 from routes._shared import *
 from routes.mixin_base import MixinBase
@@ -22,12 +32,37 @@ def _sites_path():
         # 分发版兜底：private/ 不随 MIT 分发时，回退到脱敏模板 server/config/i-video-sites.example.json
         p = os.path.normpath(os.path.join(BASE_DIR, 'server', 'config', 'i-video-sites.example.json'))
     return p
-# 出站 SSL 校验豁免说明：公开资源站证书普遍不正规（自签/过期/域名不符），
-# 单机自用场景下对 _iv_fetch 出站请求关闭校验是已知妥协；进站请求不受影响。
-# 若未来接入正规站点，可改为默认校验 + 白名单豁免（见进化建议 20261110）。
-_IV_CTX = ssl.create_default_context()
-_IV_CTX.check_hostname = False
-_IV_CTX.verify_mode = ssl.CERT_NONE
+# 【fix3#145】出站 TLS 改默认开启证书校验（原全局 CERT_NONE 可被中间人劫持出站
+# 流量，含 cookie 注入后的站内会话）。确需自签豁免的站点配置
+# private/config/tls_insecure_whitelist.json：{"tls_insecure_all": false,
+# "hosts": ["example.com"]}，仅白名单 host 回退不校验；开关默认全关。
+_TLS_WL_PATH = os.path.normpath(os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    'private', 'config', 'tls_insecure_whitelist.json'))
+
+def _tls_wl():
+    try:
+        with open(_TLS_WL_PATH, 'r', encoding='utf-8-sig') as f:
+            d = json.load(f) or {}
+            return bool(d.get('tls_insecure_all')), set(d.get('hosts') or [])
+    except Exception:
+        return False, set()
+
+_IV_CTX = ssl.create_default_context()   # 默认严格校验（不再关闭 check_hostname/verify_mode）
+
+def _iv_ctx_for(url):
+    """【fix3#145】按 host 决定 TLS context：默认校验，仅白名单豁免。"""
+    try:
+        all_insecure, hosts = _tls_wl()
+        h = (urllib.parse.urlsplit(url).hostname or '').lower()
+        if all_insecure or h in hosts:
+            c = ssl.create_default_context()
+            c.check_hostname = False
+            c.verify_mode = ssl.CERT_NONE
+            return c
+    except Exception:
+        pass
+    return _IV_CTX
 _IV_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36'
 _IV_MAX_BYTES = 32 * 1024 * 1024  # 单次代理响应上限 32MB（ts 分片/播放列表足够）
 
@@ -80,7 +115,7 @@ def _iv_fetch(url, timeout=12):
         try:
             handlers = [urllib.request.ProxyHandler({} if p is None else
                         {'http': p, 'https': p}),
-                        urllib.request.HTTPSHandler(context=_IV_CTX)]
+                        urllib.request.HTTPSHandler(context=_iv_ctx_for(url))]  # fix3#145
             opener = urllib.request.build_opener(*handlers)
             req = urllib.request.Request(url, headers={'User-Agent': _IV_UA})
             resp = opener.open(req, timeout=timeout)
@@ -203,8 +238,8 @@ class MixinVideo(MixinBase):
                     for f in done:
                         try:
                             acc.extend(f.result())
-                        except Exception:
-                            pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_video.py:L206", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     if not_done:
                         logging.warning('[ivideo/search] %d slow site(s) dropped after %.0fs: %s',
                                         len(not_done), deadline,
@@ -325,8 +360,8 @@ class MixinVideo(MixinBase):
                 h[site] = rec
                 with open(self._HEALTH_FILE, 'w', encoding='utf-8') as f:
                     json.dump(h, f, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_video.py:L328", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_ivideo_progress(self, qs):
         """GET: 读取播放进度 key=name; POST(经 body)写入。文件存 server/data/ivideo_progress.json"""
@@ -389,6 +424,35 @@ class MixinVideo(MixinBase):
                 self._send_json({'ok': True, 'url': _f(bvid), 'audio_only': True})
             except Exception as e2:
                 self._send_json({'ok': False, 'err': '%s / %s' % (e, e2)}, 502)
+
+
+    # ---------- POST /api/ivideo/analyze 【M4 审计修复 bravo 2026-12-06】----------
+    # alpha 在 domain_legacy_post.py L1826 注册了路由并调用 self._handle_ivideo_analyze(body)，
+    # 但全仓该方法零定义（def 与赋值式挂载均无）→ 重启后请求必 AttributeError→500。此处补齐。
+    # 语义对齐 tools/minimal/backend/ivideo_analyze.py 工具壳：同参透传引擎 analyze_video。
+    def _handle_ivideo_analyze(self, body):
+        import sys
+        try:
+            body = body or {}
+            source = str(body.get('source') or '').strip()
+            if not source:
+                self._send_json({'ok': False,
+                                 'err': 'source required（项目内本地路径或 https 直链）'}, 400)
+                return
+            here = os.path.dirname(os.path.abspath(__file__))            # server/routes
+            root = os.path.dirname(os.path.dirname(here))                # 项目根
+            server_dir = os.path.join(root, 'server')
+            if server_dir not in sys.path:
+                sys.path.insert(0, server_dir)
+            from video.video_analyze import analyze_video
+            r = analyze_video(
+                source,
+                question=str(body.get('question') or '')[:500] or None,
+                max_frames=body.get('max_frames') or 8,
+                with_asr=body.get('with_asr', True))
+            self._send_json(r if isinstance(r, dict) else {'ok': False, 'err': 'bad engine result'})
+        except Exception as e:
+            self._send_json({'ok': False, 'err': str(e)}, 500)
 
 
 class _null_ctx:

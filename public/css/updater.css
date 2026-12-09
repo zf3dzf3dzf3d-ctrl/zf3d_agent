@@ -1,0 +1,210 @@
+/* 顶部升级按钮 + hover 更新内容气泡（alpha 2026-12-06）
+   位置：标题（.topbar-title）右侧；视觉：品牌蓝胶囊，hover 展开更新内容浮层
+   适配：亮/暗主题双态（跟随 .dark / [data-theme=dark]），窄屏自动缩小
+*/
+.zf-update-btn {
+  position: relative;
+  display: none;              /* 默认隐藏：仅 has_update===true 时由 JS 亮起 */
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: #fff;
+  background: linear-gradient(135deg, #2f7cf6, #1e5fd6);
+  box-shadow: 0 1px 4px rgba(47, 124, 246, .45);
+  vertical-align: middle;
+  flex: none;
+  user-select: none;
+  transition: transform .15s ease, box-shadow .15s ease, background .2s ease;
+}
+.zf-update-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(47, 124, 246, .55);
+}
+.zf-update-btn:focus-visible { outline: 2px solid #7ab0ff; outline-offset: 1px; }
+.zf-ub-icon { display: block; line-height: 0; }
+.zf-update-btn.is-downloading { background: linear-gradient(135deg, #f6a02f, #d67c1e); box-shadow: 0 1px 4px rgba(246, 160, 47, .5); }
+
+/* 呼吸点提醒（可选点缀） */
+.zf-update-btn::after {
+  content: '';
+  position: absolute;
+  top: -2px; right: -2px;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  box-shadow: 0 0 0 2px rgba(255, 77, 79, .25);
+  animation: zfUbPulse 1.8s ease-out infinite;
+}
+@keyframes zfUbPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(255, 77, 79, .45); }
+  70%  { box-shadow: 0 0 0 6px rgba(255, 77, 79, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0); }
+}
+.zf-update-btn.is-downloading::after { display: none; }
+
+/* ---------- hover 更新内容气泡 ---------- */
+.zf-update-bubble {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  width: min(340px, 78vw);
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(28, 30, 38, .96);
+  color: #e8eaf0;
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, visibility .18s;
+  z-index: 9999;
+}
+.zf-update-btn:hover .zf-update-bubble,
+.zf-update-btn:focus-within .zf-update-bubble {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+/* 小箭头 */
+.zf-update-bubble::before {
+  content: '';
+  position: absolute;
+  top: -5px; left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 10px; height: 10px;
+  background: rgba(28, 30, 38, .96);
+  border-left: 1px solid rgba(255, 255, 255, .1);
+  border-top: 1px solid rgba(255, 255, 255, .1);
+}
+.zf-ub-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.zf-ub-ver { font-size: 13px; font-weight: 600; color: #7ab0ff; }
+.zf-ub-notes {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #cfd3dd;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.zf-ub-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+.zf-ub-progress { font-size: 12px; color: #ffb35c; min-height: 1em; }
+.zf-ub-go {
+  flex: none;
+  padding: 5px 14px;
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(135deg, #2f7cf6, #1e5fd6);
+  box-shadow: 0 1px 4px rgba(47, 124, 246, .4);
+  transition: filter .15s ease;
+}
+.zf-ub-go:hover { filter: brightness(1.12); }
+.zf-ub-go:disabled { opacity: .55; cursor: not-allowed; }
+
+/* ---------- 暗色/亮色主题适配 ---------- */
+/* 亮色主题下气泡换浅色（若根节点未标 dark） */
+body:not(.dark):not([data-theme="dark"]) .zf-update-bubble {
+  background: rgba(252, 253, 255, .98);
+  color: #2a2f3a;
+  border-color: rgba(0, 0, 0, .1);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+}
+body:not(.dark):not([data-theme="dark"]) .zf-update-bubble::before {
+  background: rgba(252, 253, 255, .98);
+  border-color: rgba(0, 0, 0, .1);
+}
+body:not(.dark):not([data-theme="dark"]) .zf-ub-notes { color: #4a5060; }
+body:not(.dark):not([data-theme="dark"]) .zf-ub-ver { color: #1e5fd6; }
+
+/* ---------- 升级确认框（两步走第二步：用户选择权 + 记忆保存提醒） ---------- */
+.zf-upd-dlg-ov {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 18, .45);
+  backdrop-filter: blur(2px);
+  animation: zfUpdFade .18s ease;
+}
+@keyframes zfUpdFade { from { opacity: 0; } to { opacity: 1; } }
+.zf-upd-dlg {
+  width: min(420px, 86vw);
+  max-height: 78vh;
+  overflow: auto;
+  padding: 18px 20px 16px;
+  border-radius: 12px;
+  background: #1e212b;
+  color: #e8eaf0;
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .45);
+  animation: zfUpdPop .2s ease;
+}
+@keyframes zfUpdPop { from { transform: scale(.94); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.zf-upd-dlg-title { font-size: 15px; font-weight: 700; margin-bottom: 10px; color: #fff; }
+.zf-upd-dlg-notes {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #cfd3dd;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .05);
+}
+.zf-upd-dlg-warn {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #ffd591;
+  background: rgba(250, 173, 20, .12);
+  border: 1px solid rgba(250, 173, 20, .3);
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin-bottom: 16px;
+}
+.zf-upd-dlg-warn b { color: #ffc53d; }
+.zf-upd-dlg-btns { display: flex; justify-content: flex-end; gap: 10px; }
+.zf-upd-dlg-btn {
+  padding: 7px 18px;
+  border: none;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter .15s ease;
+}
+.zf-upd-dlg-btn:hover { filter: brightness(1.12); }
+.zf-upd-later { background: rgba(255, 255, 255, .1); color: #cfd3dd; }
+.zf-upd-now { background: linear-gradient(135deg, #2f7cf6, #1e5fd6); color: #fff; box-shadow: 0 1px 4px rgba(47, 124, 246, .4); }
+.zf-upd-dlg-btn:focus-visible { outline: 2px solid #7ab0ff; outline-offset: 1px; }
+
+/* 安装包就绪态：按钮转绿 */
+.zf-update-btn.is-installer-ready {
+  background: linear-gradient(135deg, #34c759, #1f9d3f);
+  box-shadow: 0 1px 4px rgba(52, 199, 89, .45);
+}
+.zf-update-btn.is-installer-ready:hover { box-shadow: 0 3px 10px rgba(52, 199, 89, .55); }
+
+/* ---------- 窄屏 / 专注模式 ---------- */
+@media (max-width: 640px) {
+  .zf-update-btn { width: 19px; height: 19px; margin-left: 6px; }
+  .zf-update-bubble { width: 72vw; }
+  .zf-upd-dlg { width: 90vw; }
+}
+body.zf-focus-on .zf-update-btn { display: none !important; }

@@ -25,6 +25,7 @@
     qwant: { name: 'Qwant(法国)', url: 'https://www.qwant.com/?q=' }
   };
   var activeNav = null; /* 指向最新一次 render 的 {input, go}，message listener 只绑一次但始终用最新实例 */
+  var activeStopLive = null; /* 真浏览模式轮询停止句柄（onClose 兜底清理，2026-11-30） */
   var state = { marks: [], current: null, mode: 'raw', lastData: null, tabs: [], active: -1, engine: 'bing' };
 
   function el(tag, cls, htmlText) {
@@ -41,8 +42,196 @@
     } catch (e) { return false; }
   }
 
+  /* ==================== 真浏览模式（2026-11-30）====================
+     复用引擎真实 Chromium 会话（与 AI 的 browser_control 同一会话）：CDP 截图流显示画面，
+     鼠标/键盘/滚轮事件转发引擎动作坐标执行 → 视频站可播、登录态共享、点击 100% 真实。 */
+  var liveState = { active: false, lastSig: '', url: '', title: '', timer: null, dom: null, scrollH: 0, view: null, input: null, tabsSeq: 0 };
+
+  function callEngine(params, cb) {
+    fetch('/api/browser', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params)
+    }).then(function (r) { return r.json(); }).then(function (d) { cb && cb(d || {}); }).catch(function () { cb && cb({ ok: false, error: '网络错误' }); });
+  }
+
+  function stopLive() {
+    liveState.active = false;
+    if (liveState.timer) { clearTimeout(liveState.timer); liveState.timer = null; }
+    if (activeStopLive === stopLive) activeStopLive = null;
+  }
+
+  function ensureEngineDom(view, body, input) {
+    if (liveState.dom && liveState.dom.isConnected) return liveState.dom;
+    var wrap = el('div', 'zfw-live');
+    wrap.style.cssText = 'flex:1;display:flex;flex-direction:column;overflow:hidden;background:#000;cursor:default;user-select:none;';
+    var chips = el('div', 'zfw-live-tabs');
+    chips.style.cssText = 'display:flex;gap:4px;padding:4px 8px;background:rgba(255,255,255,.04);border-bottom:1px solid rgba(255,255,255,.08);overflow-x:auto;flex:none;';
+    var stage = el('div', 'zfw-live-stage');
+    stage.style.cssText = 'flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;';
+    var img = el('img', 'zfw-live-img');
+    img.style.cssText = 'display:block;max-width:none;transform-origin:0 0;transform:scale(1);';
+    img.alt = '正在连接引擎画面…';
+    img.draggable = false;
+    stage.appendChild(img);
+    var foot = el('div', 'zfw-live-foot');
+    foot.style.cssText = 'flex:none;display:flex;align-items:center;gap:10px;padding:4px 10px;border-top:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);color:#9aa0b4;font-size:11px;white-space:nowrap;';
+    var zLbl = el('span', '', '缩放 100%');
+    var fitBtn = el('button', '', '适应宽度');
+    fitBtn.style.cssText = 'padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.08);color:#c8c8d2;cursor:pointer;font-size:11px;';
+    var oneBtn = el('button', '', '1:1');
+    oneBtn.style.cssText = fitBtn.style.cssText;
+    var zoomIn = el('button', '', '＋');
+    zoomIn.style.cssText = fitBtn.style.cssText;
+    var zoomOut = el('button', '', '－');
+    zoomOut.style.cssText = fitBtn.style.cssText;
+    foot.appendChild(zLbl); foot.appendChild(zoomOut); foot.appendChild(zoomIn); foot.appendChild(fitBtn); foot.appendChild(oneBtn);
+    wrap.appendChild(chips); wrap.appendChild(stage); wrap.appendChild(foot);
+    view.appendChild(wrap);
+
+    var zoom = 1;
+    function applyZoom() {
+      img.style.transform = 'scale(' + zoom + ')';
+      zLbl.textContent = '缩放 ' + Math.round(zoom * 100) + '%';
+    }
+    fitBtn.onclick = function () {
+      var w = stage.clientWidth;
+      if (img.naturalWidth > 0 && w > 0) { zoom = w / img.naturalWidth; zoom = Math.min(4, Math.max(0.1, zoom)); applyZoom(); }
+    };
+    oneBtn.onclick = function () { zoom = 1; applyZoom(); };
+    zoomIn.onclick = function () { zoom = Math.min(4, zoom * 1.25); applyZoom(); };
+    zoomOut.onclick = function () { zoom = Math.max(0.1, zoom / 1.25); applyZoom(); };
+    stage.addEventListener('wheel', function (ev) {
+      if (ev.ctrlKey) { /* Ctrl+滚轮 = 缩放画面 */
+        ev.preventDefault();
+        zoom = Math.min(4, Math.max(0.1, zoom * (ev.deltaY > 0 ? 0.9 : 1.1)));
+        applyZoom();
+        return;
+      }
+      if (!liveState.active) return;
+      ev.preventDefault(); /* 滚轮转发引擎，页面自身不滚 */
+      var r = img.getBoundingClientRect();
+      var sx = (ev.clientX - r.left) / (zoom || 1), sy = (ev.clientY - r.top) / (zoom || 1);
+      callEngine({ action: 'wheel', x: sx, y: sy, deltaY: ev.deltaY, session: 'shared' }, null);
+    }, { passive: false });
+
+    /* 点击转发：屏幕坐标 → 引擎页面坐标（除以缩放）；双击双击；右键前进 */
+    img.addEventListener('mousedown', function (ev) {
+      if (ev.button === 1) { ev.preventDefault(); return; }
+      ev.preventDefault();
+      var r = img.getBoundingClientRect();
+      var sx = (ev.clientX - r.left) / (zoom || 1), sy = (ev.clientY - r.top) / (zoom || 1);
+      if (ev.button === 2) { callEngine({ action: 'forward', session: 'shared' }, function (d) { if (d && d.ok) liveState.lastSig = ''; }); return; }
+      callEngine({ action: 'click', x: sx, y: sy, clickCount: ev.detail >= 2 ? 2 : 1, session: 'shared' }, function (d) {
+        if (d && d.ok) { liveState.lastSig = ''; /* 点完立即拉新帧 */ }
+      });
+    });
+    img.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
+    /* 键盘转发：仅当焦点在 i网页窗口内（地址栏除外），避免打字串进画布其他输入框 */
+    function onKey(ev) {
+      if (!liveState.active) return;
+      var root = liveState.dom;
+      if (!root || !root.isConnected) return;
+      if (document.activeElement && document.activeElement !== document.body && !root.contains(document.activeElement)) return;
+      var handled = true;
+      if (ev.key === 'Enter') callEngine({ action: 'press', key: 'Enter', session: 'shared' }, null);
+      else if (ev.key === 'Backspace') callEngine({ action: 'key', key: 'Backspace', session: 'shared' }, null);
+      else if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) callEngine({ action: 'key', text: ev.key, session: 'shared' }, null);
+      else if (ev.ctrlKey || ev.metaKey) { /* Ctrl 组合键（刷新/关闭标签等）原样转发 */
+        var k = (ev.ctrlKey ? 'Control+' : '') + (ev.shiftKey ? 'Shift+' : '') + (ev.key === ' ' ? 'Space' : ev.key);
+        callEngine({ action: 'key', key: k, session: 'shared' }, function (d) {
+          if (d && d.ok && k.toLowerCase().indexOf('r') >= 0) liveState.lastSig = '';
+        });
+      } else handled = false;
+      if (handled) ev.preventDefault();
+    }
+    document.addEventListener('keydown', onKey);
+    liveState.dom = wrap;
+    liveState._chips = chips;
+    liveState._img = img;
+    liveState._stage = stage;
+    liveState._zoomLbl = zLbl;
+    liveState._onKey = onKey;
+    liveState._input = input;
+    return wrap;
+  }
+
+  function liveRenderChips(tabs, activeIdx) {
+    var chips = liveState._chips;
+    if (!chips) return;
+    chips.innerHTML = '';
+    (tabs || []).slice(0, 24).forEach(function (t) {
+      var host = t.url || '';
+      try { host = new URL(t.url).hostname.replace(/^www\./, ''); } catch (e) { /* keep */ }
+      var chip = el('button', 'zfw-live-tab', esc((t.title || host || ('标签' + t.index)).slice(0, 14)) + (t.index === activeIdx ? ' ●' : ''));
+      chip.title = (t.title || '') + '\n' + (t.url || '');
+      chip.style.cssText = 'flex:none;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 8px;border-radius:6px;border:1px solid ' +
+        (t.index === activeIdx ? 'rgba(74,125,255,.6)' : 'rgba(255,255,255,.12)') + ';background:' +
+        (t.index === activeIdx ? 'rgba(74,125,255,.2)' : 'rgba(255,255,255,.06)') + ';color:#d5d8e4;cursor:pointer;font-size:11px;';
+      chip.onclick = function () { callEngine({ action: 'switchtab', index: t.index, session: 'shared' }, function () { liveState.lastSig = ''; }); };
+      chips.appendChild(chip);
+    });
+    var plus = el('button', 'zfw-live-newtab', '＋');
+    plus.title = '引擎新标签页';
+    plus.style.cssText = 'flex:none;padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#d5d8e4;cursor:pointer;font-size:11px;';
+    plus.onclick = function () {
+      var u = (liveState._input && liveState._input.value || '').trim();
+      var p = { action: 'newtab', session: 'shared' };
+      if (u) p.url = /^https?:/i.test(u) ? u : 'https://' + u.replace(/^\/+/, '');
+      callEngine(p, function () { liveState.lastSig = ''; });
+    };
+    chips.appendChild(plus);
+  }
+
+  function paintLive(url) {
+    var view = liveState.view, body = liveState._body, input = liveState._input;
+    if (!view) return;
+    if (url) liveState.url = url;
+    var dom = ensureEngineDom(view, body, input);
+    view.style.display = '';
+    /* 隐藏阅读/网页模式的旧内容，引擎画面独占 */
+    Array.prototype.forEach.call(view.children, function (n) { if (n !== dom) n.style.display = 'none'; });
+    dom.style.display = '';
+    var img = liveState._img;
+    if (liveState.url) {
+      callEngine({ action: 'goto', url: liveState.url, session: 'shared' }, function (d) {
+        if (d && !d.ok && d.error) img.alt = '导航失败：' + String(d.error).slice(0, 120);
+        liveState.lastSig = '';
+      });
+      liveState.url = ''; /* 只导航一次，轮询接管 */
+    } else {
+      liveState.lastSig = '';
+    }
+    if (!liveState.active) {
+      liveState.active = true;
+      activeStopLive = stopLive;
+      liveness();
+    }
+  }
+
+  function liveness() {
+    if (!liveState.active) return;
+    callEngine({ action: 'stream_poll', session: 'shared' }, function (d) {
+      if (!liveState.active) return;
+      if (d && d.ok) {
+        if (liveState._img && d.sig && d.sig !== liveState.lastSig) {
+          liveState.lastSig = d.sig;
+          liveState._img.src = '/api/browser?action=shot&src=stream&session=shared&t=' + Date.now();
+        }
+        if (d.url && d.url !== liveState.url) {
+          liveState.url = d.url;
+          if (liveState._input) liveState._input.value = d.url;
+        }
+        liveRenderChips(d.tabs, d.active);
+      }
+      liveState.timer = setTimeout(liveness, 700);
+    });
+  }
+
+
   function render(body) {
     body.innerHTML = '';
+    stopLive(); /* 重开窗口先停掉上一实例的引擎轮询，防双循环 */
     body.style.cssText += 'flex-direction:column;';
 
     /* 工具栏：地址栏 + 打开按钮 */
@@ -66,21 +255,25 @@
     goBtn.style.cssText = 'padding:6px 14px;border-radius:8px;border:none;background:#4a7dff;color:#fff;cursor:pointer;font-size:13px;';
     goBtn.onclick = function () { go(input.value.trim()); };
     input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.stopPropagation(); go(input.value.trim()); } });
-    /* 阅读模式切换：📖 精排阅读 / 🌐 原样网页 */
+    /* 三模式切换：📖 精排阅读 / 🌐 原样网页 / 🖥 真浏览（引擎实时画面，2026-11-30） */
     var readBtn = el('button', '', '📖');
     var rawBtn = el('button', '', '🌐');
+    var liveBtn = el('button', '', '🖥');
     function paintModeBtns() {
-      readBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;' +
-        (state.mode === 'read' ? 'background:#4a7dff;color:#fff;' : 'background:rgba(255,255,255,.08);color:#c8c8d2;');
+      var off = 'background:rgba(255,255,255,.08);color:#c8c8d2;';
+      var on = 'background:#4a7dff;color:#fff;';
+      readBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;' + (state.mode === 'read' ? on : off);
       readBtn.title = '阅读模式（净化精排版）';
-      rawBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;' +
-        (state.mode === 'raw' ? 'background:#4a7dff;color:#fff;' : 'background:rgba(255,255,255,.08);color:#c8c8d2;');
+      rawBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;' + (state.mode === 'raw' ? on : off);
       rawBtn.title = '网页模式（原样渲染）';
+      liveBtn.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;cursor:pointer;font-size:13px;' + (state.mode === 'live' ? on : off);
+      liveBtn.title = '真浏览模式（引擎真实 Chromium 画面：可点击/滚动/键盘输入，视频站可播）';
     }
     readBtn.onclick = function () { state.mode = 'read'; paintModeBtns(); rerender(); };
     rawBtn.onclick = function () { state.mode = 'raw'; paintModeBtns(); rerender(); };
+    liveBtn.onclick = function () { state.mode = 'live'; paintModeBtns(); rerender(); };
     paintModeBtns();
-    bar.appendChild(engSel); bar.appendChild(input); bar.appendChild(readBtn); bar.appendChild(rawBtn); bar.appendChild(goBtn);
+    bar.appendChild(engSel); bar.appendChild(input); bar.appendChild(readBtn); bar.appendChild(rawBtn); bar.appendChild(liveBtn); bar.appendChild(goBtn);
 
     /* 书签条 */
     var marks = el('div', 'zfw-marks');
@@ -89,6 +282,8 @@
     /* 阅读区 */
     var view = el('div', 'zfw-view');
     view.style.cssText = 'flex:1;overflow:auto;padding:0;';
+    /* 【2026-11-30 真浏览模式】挂引用：paintLive/live dom 需要 view/body/地址栏 */
+    liveState.view = view; liveState._body = body; liveState._input = input;
 
     body.appendChild(bar); body.appendChild(marks); body.appendChild(view);
 
@@ -138,6 +333,7 @@
     }
     function switchTab(i) {
       if (i === state.active) return;
+      stopLive();
       state.active = i;
       renderTabs();
       var t = state.tabs[i];
@@ -145,6 +341,7 @@
       else { input.value = ''; startPage(); }
     }
     function closeTab(i) {
+      stopLive();
       state.tabs.splice(i, 1);
       if (!state.tabs.length) { state.active = -1; renderTabs(); newTab(null); return; }
       var nb = Math.min(i, state.tabs.length - 1); /* 关谁就切到它右邻（没有则左邻） */
@@ -207,8 +404,11 @@
       view.innerHTML = '<div style="overflow:auto;height:100%;background:#1a1b22;">' + inner + '</div>';
     }
 
-    /* 模式切换重渲染：阅读模式不需重新抓取，直接复用上次数据 */
+    /* 模式切换重渲染：阅读模式不需重新抓取直接复用数据；真浏览模式重挂引擎画面 */
     function rerender() {
+      if (state.mode === 'live') { paintLive(state.current); return; }
+      stopLive();
+      view.style.display = '';
       if (!state.current || !state.lastData) return;
       if (state.mode === 'read') renderReadMode(state.lastData, state.current);
       else go(state.current);
@@ -239,6 +439,8 @@
       state.current = url;
       /* 【2026-11-17d 多标签】导航同步记录到当前活动标签，切走再切回能恢复 */
       if (state.tabs[state.active]) state.tabs[state.active].url = url;
+      /* 【2026-11-30 真浏览模式】引擎模式分派：导航进引擎真实 Chromium，视频流实时显示 */
+      if (state.mode === 'live') { paintLive(url); return; }
       /* 【2026-11-17c 前端页面缓存】同会话内访问过的 proxy 页面秒开，不重复抓取 */
       if (!isEmbeddable(url) && state.pageCache && state.pageCache[url] && state.mode !== 'read') {
         paintFetch(state.pageCache[url], url, true);
@@ -249,9 +451,9 @@
         view.innerHTML = '<div style="padding:24px;color:#9aa0b0;font-size:13px;">⏳ 正在加载站点…</div>';
         var fr = el('iframe');
         fr.src = url;
-        /* 【2026-11-17 内部跳转】白名单 iframe 同样禁弹外部：sandbox 不含 allow-popups，
-           target=_blank / window.open 被拦截，普通链接在 iframe 内部跳转（仍显示在 i网页里） */
-        fr.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
+        /* 【S-01 修复 2026-12-03】去掉 allow-same-origin（审计反模式：与 allow-scripts 同开时 sandbox 失效）：
+           白名单站文档落入不透明源，脚本/表单仍可用，但摸不到自身存储与宿主源 */
+        fr.setAttribute('sandbox', 'allow-scripts allow-forms');
         fr.style.cssText = 'width:100%;height:100%;border:none;background:#fff;display:none;';
         fr.setAttribute('referrerpolicy', 'no-referrer');
         var loaded = false; /* 修复闪烁：bing 等站重定向会触发多次 onload，仅首次处理，避免反复清空重建视图 */
@@ -284,7 +486,9 @@
       var pct = 0;
       var elapsedTimer = setInterval(function () {
         /* 渐进式假进度：前段快后段慢，最大 92%，真实完成由 done() 置 100 */
+        /* 【2026-11-30 兜底】25 秒硬上限自停，防 done() 未达（请求悬挂）时 150ms 空转永续 */
         var elapsed = (Date.now() - t0) / 1000;
+        if (elapsed > 25) { clearInterval(elapsedTimer); return; }
         pct = Math.min(92, pct + (pct < 30 ? 6 : pct < 70 ? 3 : 1) * Math.max(.3, 1 - elapsed / 15));
         pbar.style.width = pct + '%';
         tip.firstChild.textContent = '加载中… ' + elapsed.toFixed(1) + 's';
@@ -321,7 +525,9 @@
       view.innerHTML = '';
       var fr = el('iframe');
       fr.src = '/api/webproxy?url=' + encodeURIComponent(url);
-      fr.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
+      /* 【S-01 修复 2026-12-03】去掉 allow-same-origin：代理文档落入不透明源（后端 HTML 另有 CSP: sandbox 双保险），
+         即使后端 CSP 缺口（如 SVG 文档未覆盖）也拿不到本服务源 */
+      fr.setAttribute('sandbox', 'allow-scripts allow-forms');
       fr.setAttribute('referrerpolicy', 'no-referrer');
       fr.style.cssText = 'width:100%;height:100%;border:none;background:#fff;';
       view.appendChild(fr);
@@ -333,6 +539,8 @@
       var t0 = Date.now(), pct = 0;
       var timer = setInterval(function () {
         var s = (Date.now() - t0) / 1000;
+        /* 【2026-11-30 兜底】25 秒硬上限自停，防代理流永不 onload 时 150ms 空转永续 */
+        if (s > 25) { clearInterval(timer); return; }
         pct = Math.min(92, pct + (pct < 30 ? 6 : pct < 70 ? 3 : 1) * Math.max(.3, 1 - s / 15));
         pbar.style.width = pct + '%';
       }, 150);
@@ -353,7 +561,8 @@
       view.innerHTML = '';
       var fr = el('iframe');
       fr.src = '/api/webproxy?url=' + encodeURIComponent(url);
-      fr.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
+      /* 【S-01 修复 2026-12-03】去掉 allow-same-origin（同 paintProxy：防代理文档借本服务源） */
+      fr.setAttribute('sandbox', 'allow-scripts allow-forms');
       fr.setAttribute('referrerpolicy', 'no-referrer');
       fr.style.cssText = 'width:100%;height:100%;border:none;background:#fff;display:none;';
       var loaded = false;
@@ -375,11 +584,16 @@
       fr.onerror = fallback;
       fr.onload = function () {
         if (loaded) return;
+        /* 【S-01 修复 2026-12-03】sandbox 后代理文档为不透明源：contentDocument 返回 null（不抛异常），
+           必须区分「读不到=null=正常显示」与「读到且文本过短=空白页降级」，否则正常页全被误降级阅读模式 */
         try {
           var doc = fr.contentDocument;
-          var txt = doc && doc.body ? (doc.body.innerText || '').trim() : '';
-          if (txt.length < 30) { setTimeout(fallback, 600); return; } /* 稍等 JS 渲染再判 */
-        } catch (e) { /* 跨域不可读则视为正常渲染 */ }
+          if (doc && doc.body) {
+            var txt = (doc.body.innerText || '').trim();
+            if (txt.length < 30) { setTimeout(fallback, 600); return; } /* 稍等 JS 渲染再判 */
+          }
+          /* doc=null（sandbox 不透明源读不到）→ 视为正常渲染直接显示；空白兜底仍有 8s guard */
+        } catch (e) { /* 抛异常（个别浏览器行为）= 跨源不可读 → 视为正常渲染 */ }
         clearTimeout(guard);
         loaded = true;
         fr.style.display = 'block';
@@ -395,16 +609,18 @@
     }
 
     function addPrompt() {
-      var url = prompt('书签 URL：');
-      if (!url) return;
-      var name = prompt('书签名称：', url.replace(/^https?:\/\//, '').split('/')[0]);
-      if (!name) return;
-      fetch('/api/webmarks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'add', name: name, url: url })
-      }).then(function (r) { return r.json(); }).then(function (d) {
-        if (d.ok) { state.marks = d.list || []; renderMarks(); }
+      _dlgPrompt('书签 URL：', '').then(function (url) {
+        if (!url) return;
+        _dlgPrompt('书签名称：', url.replace(/^https?:\/\//, '').split('/')[0]).then(function (name) {
+          if (!name) return;
+          fetch('/api/webmarks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'add', name: name, url: url })
+          }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d.ok) { state.marks = d.list || []; renderMarks(); }
+          });
+        });
       });
     }
 
@@ -450,6 +666,8 @@
        不再阻塞等首个外站书签抓取（GitHub 直抓 3~4s）。用户点书签/搜索才真正出网；
        同时后台静默预取首个书签，等用户点它时已走前端缓存秒开 */
     function startPage() {
+      stopLive();
+      view.style.display = '';
       view.innerHTML = '';
       var wrap = el('div', '', '');
       wrap.style.cssText = 'max-width:640px;margin:48px auto;padding:0 20px;';
@@ -477,6 +695,6 @@
 
   window.ZFWeb = {
     onOpen: function (body) { render(body); },
-    onClose: function () { /* 阅读态无需清理；iframe 随窗口隐藏 */ }
+    onClose: function () { if (activeStopLive) activeStopLive(); /* 真浏览轮询兜底清理（2026-11-30） */ }
   };
 })();

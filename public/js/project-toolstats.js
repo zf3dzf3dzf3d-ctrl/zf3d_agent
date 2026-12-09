@@ -72,8 +72,10 @@ Object.assign(App, {
                     if (!counts[name]) { counts[name] = 0; context[name] = 0; order.push(name); }
                     counts[name]++;
                     var bodyEl = card.querySelector('.tool-wrap__body');
-                    var chars = bodyEl ? String(bodyEl.textContent || '').replace(/\s+/g, ' ').trim().length : 0;
-                    var tokens = Math.ceil(chars / 4);
+                    /* 【15组 L6】中英混合加权估算（对齐 agent-03 _estimateTokens C-01 口径：CJK 1 token/字、其余 0.25），
+                       弃 chars/4 纯英文假设粗估（对中文工具产物低估约 4 倍） */
+                    var tokens = (function (_src) { try { var _cjk = (String(_src).match(/[\u2E80-\u9FFF\u3000-\u303F\uF900-\uFAFF\uFF00-\uFFEF]/g) || []).length;
+                        return Math.ceil(_cjk + (String(_src).length - _cjk) * 0.25); } catch (_e) { return Math.ceil(String(_src).length / 4); } })(bodyEl);
                     context[name] += tokens;
                     contextTotal += tokens;
                     total++;

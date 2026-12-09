@@ -527,8 +527,8 @@
         var basePos = null;
         try { basePos = { x: parseInt(box.style.left) || 100, y: parseInt(box.style.top) || 100 }; } catch (e) {}
         var boxW = box.offsetWidth || 420;
-        var overlapX = 60;           // 子对话水平重叠排开
-        var gapY = 12;               // 紧贴父对话上方
+        var overlapX = -50;          /* 【2026-11-30 用户令「并排至少50px间隔」】原 60（子对话互相重叠排开）→ 改 -50：水平步长=窗宽+50px 清晰间隔 */
+        var gapY = 50;               /* 原紧贴父对话上方 12px → 50px */
         var startY = basePos.y - (chat.el.offsetHeight || 500) - gapY;
 
         views.forEach(function (v, idx) {

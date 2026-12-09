@@ -17,7 +17,10 @@ if (typeof App.emitProjectChange !== 'function') {
 }
 
 // 【修复】文件名/设备名/时间戳等服务端可控文本统一 esc 后再拼 innerHTML（防注入）
+// 【P4 第一批 2026-12-05】委托 modules/zfmod-utils.escapeHtml（boot.js 桥接）——
+// 巨石内重复实现收编为 canonical 单源；引导未加载时回退本地实现（渐进迁移兼容期手法）
 function _ftEsc(s) {
+    if (window.zfModEscapeHtml) return window.zfModEscapeHtml(s);
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
@@ -458,9 +461,57 @@ Object.assign(App, {
             };
             App.emitProjectChange();
         }
+        // 【2026-12-06 用户令·hover实时】显式切换必须同步当前激活对话的项目归属：
+        // 此前这里只改全局活动项目，而📁按钮显示（圣旨令 12-05）只认 chat.projectId →
+        // 从对话📁打开面板切换项目后，按钮 hover 仍显示「未关联项目（点击选择）」。
+        // 仅绑定当前激活对话这一个窗（其余对话保持每对话独立，不批量改写）；
+        // 自动跟随路径 _autoSwitchProjectByCwd 不得调用（浏览不算显式选择）。
+        self._bindProjectToActiveChat(pid || null, pname || self._rootNameOf(p));
+        // 【2026-12-05 即时高亮修复】不等 _navigate 异步加载：先按新 _ftRoot 重绘侧栏，
+        // 钉住项高亮框立即跳到新项目（判定逻辑见 _sidebarHtml 的 root 优先），消除"提示已定位但框不变"
+        self._renderTree();
         // 切换文件树根并导航（重设高亮）
         self._navigate(p);
         self._renderTree();
+    },
+    // ===== 【2026-12-06 新增】把项目绑定到当前激活对话（用户显式选择路径专用） =====
+    // 圣旨令（对话归属只由用户显式选择决定）口径下，「文件树面板里点项目」也是显式选择：
+    // 激活中的对话跟随绑定并立即刷📁按钮（文案/hover title 实时更新）。
+    // 与切换器 _switchChatProject 同口径：chat 对象 + Store 条目两处都写、清 _cachedFolderPath、
+    // DB.setNodeProject 持久化（重启不丢）、_updateProjectBtn 立即刷新。
+    _bindProjectToActiveChat: function(pid, pname) {
+        var self = this;
+        try {
+            if (!self.chatBoxes) return;
+            var act = null;
+            for (var i = 0; i < self.chatBoxes.length; i++) {
+                var cb = self.chatBoxes[i];
+                if (cb && cb.el && cb.el.classList.contains('active')) { act = cb; break; }
+            }
+            if (!act) return;   // 无激活对话：面板纯浏览，不绑定任何窗
+            var newPid = pid || null;
+            if (String(act.projectId || '') === String(newPid || '')) {
+                // 已绑定同一项目：只补刷按钮（防项目列表后到时名称未更新）
+                if (typeof App._updateProjectBtn === 'function') App._updateProjectBtn(act);
+                return;
+            }
+            act.projectId = newPid;
+            act._cachedFolderPath = '';
+            if (Store.data && Store.data.chatBoxes) {
+                for (var j = 0; j < Store.data.chatBoxes.length; j++) {
+                    if (Store.data.chatBoxes[j].id === act.id) {
+                        Store.data.chatBoxes[j].projectId = newPid;
+                        Store.data.chatBoxes[j]._cachedFolderPath = '';
+                        break;
+                    }
+                }
+            }
+            if (typeof DB !== 'undefined' && DB.setNodeProject) {
+                DB.setNodeProject(act.id, newPid || '').catch(function() {});
+            }
+            if (typeof App._updateProjectBtn === 'function') App._updateProjectBtn(act);
+            Store.addLog('info', act.id, 'project-switch', '面板显式切换，对话绑定项目: ' + (pname || newPid || '未关联'));
+        } catch (e) { console.warn('_bindProjectToActiveChat failed:', e); }
     },
     _sidebarHtml: function() {
         // 【5.2.6】侧栏 = 📌 我的项目（钉住项目仅显示标题，不展开子级）
@@ -471,8 +522,14 @@ Object.assign(App, {
             var pk = this._norm(p);
             var name = this._rootNameOf(pk);
             // 【5.2.6 高亮修复】当前浏览位置位于该项目内（等于或在其子目录下）时高亮
-            var cur = this._norm(this._ftCwd || this._ftRoot || '');
-            var active = !!cur && (cur === pk || cur.indexOf(pk + '\\') === 0 || cur.indexOf(pk + '/') === 0);
+            // 【2026-12-05 即时高亮修复】点击钉住项切换项目时 _ftRoot 立即更新，而 _ftCwd
+            // 要等目录异步加载完成才变——判定须根优先（ref = _ftRoot || _ftCwd），
+            // 否则出现"提示已定位项目但高亮框不变"（等加载完才跳）
+            var cur = this._norm(this._ftCwd || '');
+            var root = this._norm(this._ftRoot || '');
+            var ref = root || cur;
+            var _underPk = function (v) { return !!v && (v === pk || v.indexOf(pk + '\\') === 0 || v.indexOf(pk + '/') === 0); };
+            var active = _underPk(ref) || _underPk(cur);
             html += '<div class="ft-node ft-pin-node' + (active ? ' ft-active' : '') + '" data-path="' + this._esq(pk) + '" title="' + this._esq(pk) + '">' +
                 '<span class="ft-arrow"></span>' +
                 '<span class="ft-icon">📁</span>' +
@@ -544,14 +601,18 @@ _bindSidebar: function(tree) {
             }
         }
         // 重复打开同一项目：保持面板打开，不关闭（面板只通过右上角 ✕ 关闭）
+        var _ftInPlace = false;
         if (self._ftPanelOpen) {
             if (String(self._ftProjId || '') === String(pid || '')) {
                 // 已经打开：仅刷新渲染，不关闭
                 self._renderTree(); self._renderThumbs();
                 return;
             }
-            // 切换到另一个对话/项目：就地切换根路径，不闪关
-            self.closeFileTreePanel();
+            // 【2026-12-06 用户令·切换提速】真·就地换根：此前实现是 closeFileTreePanel() 后
+            // 重放开面板（重放展开动画+重渲染外壳+overlay 闪烁），整条链路串行，是
+            // 「切换项目特别慢」的根因。改为保持面板打开，仅下方跳过开面板动画段，
+            // 继续走正常换根链路（_ftProjId 赋值→持久化→setActiveProjectUnified→_loadRoot）。
+            _ftInPlace = true;
         }
         self._ftProjId = pid;
         if (!projName && pid) {
@@ -594,16 +655,20 @@ _bindSidebar: function(tree) {
             }
             App.emitProjectChange();
         }
-        panel.classList.add('open');
-        panel.style.transform = 'translateX(0)';
-        var overlay = document.getElementById('ftPanelOverlay');
-        if (overlay) overlay.classList.add('open');
-        self._ftPanelOpen = true;
-        // 恢复排序/视图设置 + 绑定 Delete 快捷键
-        var l = self._getLayout();
-        self._ftSortMode = l.sortMode || 'cat';
-        self._ftViewMode = l.viewMode || 'thumb';
-        self._bindFsHotkeys();
+        if (!_ftInPlace) {
+            panel.classList.add('open');
+            panel.style.transform = 'translateX(0)';
+            var overlay = document.getElementById('ftPanelOverlay');
+            if (overlay) overlay.classList.add('open');
+            self._ftPanelOpen = true;
+            // 恢复排序/视图设置 + 绑定 Delete 快捷键
+            var l = self._getLayout();
+            self._ftSortMode = l.sortMode || 'cat';
+            self._ftViewMode = l.viewMode || 'thumb';
+            self._bindFsHotkeys();
+        }
+        // 【2026-12-06 就地换根】外壳必须重渲染：标题栏项目名随切换更新；
+        // 首次打开路径行为不变（_ftInPlace=false 走完整动画+初始化段）
         self._renderShell();
         // 优先：项目根 > 钉住路径 > 我的主页
         // 【5.1.0 优化】面板展开后延迟 0.2s，再按 JSON 持久化位置定位+高亮，
@@ -927,6 +992,10 @@ _bindSidebar: function(tree) {
             self._renderThumbs();
             self._updatePathbar();
             self._updatePinBtn();
+            // 【真懒加载 2026-11-30】空闲预热已收敛为纯轻 JSON（函数内 8 张缩略图预热段已删）：
+            // 缩略图预热会占满后端 Pillow 压缩信号量（并发4）、挤占树展开/浏览的真请求 → 已删；
+            // 仅保留 12 个子目录数据预取（不碰 Pillow、防重+缓存守卫），树展开继续吃到缓存秒开。
+            self._ftIdlePrefetchAround(self._ftCwd);
             // 【5.6.1 修复·项目来回切换】浏览目录联动项目图标：
             // 显式切换活动项目后的 1.5 秒内，禁止 _autoSwitchProjectByCwd 自动抢切，
             // 否则祖先级/盘符级项目按"cwd 在 folder_path 之下"匹配，刚点的新项目马上被切回旧项目。
@@ -1393,6 +1462,25 @@ _bindSidebar: function(tree) {
                     e.stopPropagation();
                     self._navigate(p);
                 });
+                // 【Windows 级秒开·悬停预取】悬停 120ms（防误扫）即静默预载该目录数据；
+                // Windows 资源管理器同款：鼠标停上去的瞬间就开始准备，点击到达时数据已在缓存
+                tree.addEventListener('mouseover', function(e) {
+                    var node = e.target.closest('.ft-node');
+                    if (!node || node.getAttribute('data-act') === 'mycomputer') return;
+                    if (node.classList.contains('ft-pin-node')) return;
+                    var p = node.getAttribute('data-path');
+                    if (!p || p === self._ftLastHover) return;
+                    self._ftLastHover = p;
+                    if (self._ftHoverTimer != null) clearTimeout(self._ftHoverTimer);
+                    self._ftHoverTimer = setTimeout(function() {
+                        self._ftHoverTimer = null;
+                        self._ftPrefetch(p);
+                    }, 120);
+                });
+                tree.addEventListener('mouseleave', function() {
+                    self._ftLastHover = null;
+                    if (self._ftHoverTimer != null) { clearTimeout(self._ftHoverTimer); self._ftHoverTimer = null; }
+                });
             }
         };
         // 首次：先拉取盘符/快捷目录数据，再渲染
@@ -1597,6 +1685,29 @@ _bindSidebar: function(tree) {
                     var title = document.querySelector('.iv-float-panel .iv-title');
                     if (title) title.textContent = '🎬 ' + name;
                 }
+            }
+            // 【alpha 2026-12-05 文档处理攻坚二期】docx/xlsx/pptx 内置预览 + xls 老格式内置网格；doc 老格式暂走系统程序（在后级 else 兜底）
+            else if (/\.(docx|xlsx|pptx|xls)$/i.test(name)) {
+                (function () {
+                    function _tryOpen() {
+                        if (window.OfficeViewer && window.OfficeViewer.open) {
+                            if (!window.OfficeViewer.open(path, name)) {
+                                if (window.Toast && window.Toast.show) window.Toast.show('暂不支持预览该类型: ' + name, 'info');
+                            }
+                            return true;
+                        }
+                        return false;
+                    }
+                    if (_tryOpen()) return;
+                    var s = document.createElement('script');
+                    s.src = 'js/office-viewer.js?v=' + Date.now();
+                    s.onload = function () { if (!_tryOpen()) { if (window.Toast && window.Toast.show) window.Toast.show('预览模块加载失败', 'error'); } };
+                    s.onerror = function () {
+                        if (window.Toast && window.Toast.show) window.Toast.show('预览模块加载失败，尝试系统程序打开…', 'info');
+                        fetch('/api/fs/open?path=' + encodeURIComponent(path));
+                    };
+                    document.head.appendChild(s);
+                })();
             }
             else if (window.Toast && window.Toast.show) window.Toast.show('暂不支持预览该类型: ' + name, 'info');
             return;
@@ -1822,12 +1933,9 @@ _bindSidebar: function(tree) {
         }
         var lmBtn = document.getElementById('ftLoadMoreBtn');
         if (lmBtn) {
+            // 【真懒加载 2026-11-30】不再滚动到底自动加载：仅点击「加载更多」按钮才拉下一页（用户明确指令）
+            if (self._ftLoadObserver) { try { self._ftLoadObserver.disconnect(); } catch (e) {} self._ftLoadObserver = null; }
             lmBtn.onclick = function() { self._ftLoadMore(); };
-            if (self._ftLoadObserver) { try { self._ftLoadObserver.disconnect(); } catch (e) {} }
-            self._ftLoadObserver = new IntersectionObserver(function(entries) {
-                entries.forEach(function(en) { if (en.isIntersecting) self._ftLoadMore(); });
-            }, { root: box, rootMargin: '300px' });
-            self._ftLoadObserver.observe(lmBtn);
         }
         // 【5.1.3 优化】缩略图懒加载：进入视口附近的占位图才经并发队列加载原图
         if (self._ftThumbObserver) { try { self._ftThumbObserver.disconnect(); } catch (e) {} }
@@ -1838,7 +1946,7 @@ _bindSidebar: function(tree) {
                 self._ftThumbObserver.unobserve(img);
                 self._ftQueueImg(img, img.getAttribute('data-src'));
             });
-        }, { root: box, rootMargin: '400px' });
+        }, { root: box, rootMargin: '80px' });   // 【真懒加载】400→80px：只加载真正接近视口的图，滚到才加载
         box.querySelectorAll('img[data-src]').forEach(function(img) { self._ftThumbObserver.observe(img); });
         box.querySelectorAll('.ft-dir-row, .ft-dir-card').forEach(bindDirCard);
         // 【5.6 性能修复】文件选中/双击不再逐元素绑 onclick（大目录 500+ 闭包拖慢渲染），
@@ -2777,6 +2885,50 @@ _bindSidebar: function(tree) {
         setTimeout(function() { document.addEventListener('mousedown', closeMenu2); }, 0);
     },
 
+    // ===== 【Windows 级秒开·预取三件套 2026-11-30·用户令「项目文件夹速度达到 Windows 文件夹窗口速度」】=====
+    // Windows 资源管理器体感秒开的本质：数据在你点击之前就备好了（悬停预读 + 预测下一跳 + 缩略图常驻缓存）。
+    // 实测后端 /api/fs/browse 全链路仅 12~20ms（System32 大目录同级），差距全在「点击后才发起请求」这一环。
+    // 预取范围收敛（2026-11-30 用户令「去缩略图自动加载，真懒加载」）：只预取轻量目录 JSON（悬停+空闲+首开），
+    // 缩略图一律视口懒加载（rootMargin 80px）、文件分页手动点「加载更多」——不再有任何图片/分页的自动预载。
+    // 全部有守卫不重复请求、空闲时才跑、切走即停，不给页面增加可感知负担。
+    _ftPrefetchSet: {},     // 已预取/已缓存目录集合（防重复请求）
+    _ftHoverTimer: null,
+    _ftIdleTimer: null,
+    _ftLastHover: null,
+    // 静默预取一个目录进 60s 缓存（点击到达时 0 网络等待；失败不落缓存，不影响真实导航重试）
+    _ftPrefetch: function (p) {
+        if (!p) return;
+        var self = this;
+        var k = self._norm(p);
+        if (!k || k.indexOf(':') < 0) return;          // 非盘符路径（项目 id 等）跳过
+        if (self._ftPrefetchSet[k]) return;            // 已预取过
+        self._ftPrefetchSet[k] = true;
+        if (self._ftDirCache[k]) return;               // 已在缓存，无需请求
+        self._loadDirData(k, function () {});          // 静默预取
+    },
+    // 进入目录后空闲预热：前 12 个子目录数据（Windows「预测下一跳」同款）+ 前 8 张图片缩略图
+    _ftIdlePrefetchAround: function (dirPath) {
+        var self = this;
+        var key = self._norm(dirPath);
+        if (!key) return;
+        if (self._ftIdleTimer != null) {
+            try { (window.cancelIdleCallback || clearTimeout)(self._ftIdleTimer); } catch (eC) { clearTimeout(self._ftIdleTimer); }
+            self._ftIdleTimer = null;
+        }
+        var ric = window.requestIdleCallback
+            ? function (fn) { return window.requestIdleCallback(fn, { timeout: 1200 }); }
+            : function (fn) { return setTimeout(fn, 350); };
+        self._ftIdleTimer = ric(function () {
+            self._ftIdleTimer = null;
+            var data = self._ftDirCache[key];
+            if (!data || self._norm(self._ftCwd) !== key) return;   // 已切走：不浪费
+            var kids = (data.dirs || []).slice(0, 12);
+            for (var i = 0; i < kids.length; i++) self._ftPrefetch(kids[i].path);
+            // 【真懒加载 2026-11-30】缩略图预热段已删除：图片只在滚到视口附近才加载（rootMargin 80px），
+            // 不再提前拉 8 张占后端压缩信号量。子目录「目录数据」预取保留（轻 JSON，不碰 Pillow）。
+        });
+    },
+
     _extIcon: function(name) {
         var ext = (String(name).split('.').pop() || '').toLowerCase();
         var map = { py: '🐍', js: '📜', json: '🧾', md: '📝', txt: '📄', html: '🌐', css: '🎨',
@@ -2785,4 +2937,35 @@ _bindSidebar: function(tree) {
         return map[ext] || '📄';
     }
 });
+
+// ===== 【Windows 级秒开·首开预取】页面就绪后即静默预载：盘符/主页数据 + 上次浏览目录 =====
+// 用户点开面板那一刻，shell 数据与上次目录大概率已在缓存 → 打开即完整呈现（Windows 常驻缓存同款体验）
+(function () {
+    var boot = function () {
+        try {
+            var ft = window.App && window.App._filetree;
+            if (!ft || !ft._loadDirData) return;
+            var prefetchHome = function () {
+                fetch('/api/fs/browse', { cache: 'no-store' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.ok) return;
+                        if (!ft._ftShellData) {
+                            ft._ftShellData = d;
+                            if (ft._ftPanelOpen && ft._renderTree) ft._renderTree();
+                        }
+                        // 上次浏览过的目录提前进缓存（ft_last_cwd 与面板打开逻辑同源）
+                        var last = null;
+                        try { last = localStorage.getItem('ft_last_cwd') || null; } catch (e2) {}
+                        if (last && ft._ftPrefetch) ft._ftPrefetch(last);
+                    })
+                    .catch(function () {});
+            };
+            if (window.requestIdleCallback) requestIdleCallback(prefetchHome, { timeout: 3000 });
+            else setTimeout(prefetchHome, 800);
+        } catch (e) {}
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+})();
 

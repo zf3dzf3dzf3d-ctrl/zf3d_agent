@@ -303,8 +303,9 @@
             var box = null, chat = null;
             try {
                 for (var k = 0; k < (App.chatBoxes || []).length; k++) { chat = App.chatBoxes[k]; break; }
-                var r = (chat && chat.el) ? chat.el.getBoundingClientRect() : { left: 120, top: 120 };
-                box = App.createChatBox(Math.round(r.left + 46), Math.round(r.top + 46), chat && chat.modelId);
+                var r = (chat && chat.el) ? chat.el.getBoundingClientRect() : { left: 120, top: 120, right: 170 };
+                var _rpX = (typeof r.right === 'number') ? r.right : (r.left || 120); /* 兜底分支无 right 时退 left */
+                box = App.createChatBox(Math.round(_rpX + 50), Math.round(r.top + 50), chat && chat.modelId); /* 【2026-11-30 用户令「并排至少50px」原重叠+46 → 源窗右缘外50px */
             } catch (err) {}
             if (!box) { _dlgAlert('派出失败：新建对话框不可用（可能达到画布上限）\n\n' + prompt); return; }
             try { if (chat && chat._modelIdOverride) box._modelIdOverride = chat._modelIdOverride; } catch (e2) {}

@@ -43,6 +43,14 @@ def _post_form(url, params, timeout=15):
     data = urllib.parse.urlencode(params).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
     req.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+    # 【出域代理 Phase 3 2026-12-05】发帖属 post 通道出域，与 kill_switch 检查同层再过统一闸
+    try:
+        import util_http as _uh
+        _why = _uh.gate(url, actor='forum_bbs', channel='post')
+        if _why:
+            return {"success": False, "error": "出域闸拦截: %s" % _why}
+    except ImportError:
+        pass
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 

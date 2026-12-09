@@ -269,7 +269,7 @@
       var cur = view.src || '';
       var wantUrl = '/pres/' + viewer + '?embed=1&file=' + encodeURIComponent(f);
       if (kind === 'ppt' && cur.indexOf(viewer) >= 0) {
-        try { view.contentWindow.postMessage({ type: 'pres-load', file: f }, '*'); } catch (e) {}
+        try { view.contentWindow.postMessage({ type: 'pres-load', file: f }, location.origin); } catch (e) {} /* 【安全加固 P0】同源查看器定向投递 */
       } else if (cur.indexOf('file=' + encodeURIComponent(f)) < 0) {
         /* 查看器页面或文件变了：重新加载 iframe */
         view.src = wantUrl;

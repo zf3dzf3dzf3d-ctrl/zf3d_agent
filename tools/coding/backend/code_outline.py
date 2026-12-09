@@ -4,6 +4,15 @@
 import os
 import re
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'code_outline handler',
+}
+
 TOOL_NAME = 'code_outline'
 
 # 语言 → 正则模式

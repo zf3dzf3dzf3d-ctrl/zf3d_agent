@@ -1,17 +1,68 @@
-﻿{
-    "id":  "zplug.core",
-    "name":  "ZPlug 共享包",
-    "version":  "1.0.0",
-    "spec":  1,
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "capabilities":  [
-                         "tool.register",
-                         "log.write",
-                         "plugin.manage"
-                     ],
-    "provides":  "zplug_tools",
-    "description":  ".zplug 插件共享包：导出(sha256签名)/导入(四道闸)",
-    "type":  "tool"
+{
+  "id": "zplug.core",
+  "name": "ZPlug 共享包",
+  "version": "1.0.0",
+  "spec": 3,
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "zplug_tools",
+  "description": ".zplug 插件共享包：导出(sha256签名)/导入(四道闸)",
+  "type": "tool",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "high",
+    "flags": [
+      "manages-plugins",
+      "registers-tools",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册可执行工具（有行为面）",
+      "写运行日志",
+      "插件管理特权（可启停/卸载其他插件）"
+    ]
+  },
+  "tools": [
+    {
+      "name": "zplug_export",
+      "description": ""
+    },
+    {
+      "name": "zplug_import",
+      "description": ""
+    }
+  ],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/zplug.core/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:ace5d122c29be113d45039fe48b2eb1fa9e93080a7796b19ebbe99aa332dd832",
+    "sig": "B9mMaJmUXsKNSsDp/t3RjWmTawlITbrBpRRe9WQLQhLeIqveLts5xln8zUNM5JY2Se7UFln9YaY/hzsi162wCQ==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "log.write",
+    "plugin.manage"
+  ],
+  "exposes": {
+    "tools": [
+      {
+        "name": "zplug_export",
+        "exposure": "internal"
+      },
+      {
+        "name": "zplug_import",
+        "exposure": "internal"
+      }
+    ]
+  }
 }

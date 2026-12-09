@@ -13,13 +13,20 @@
   var stats = {};          // name -> {total, calls, max}
   var lastReport = Date.now();
   var REPORT_MS = 30000;   // 30 秒自动上报
-  var fpsFrames = 0, fpsLast = performance.now(), fpsCur = 60, fpsMin = 999, longFrames = 0;
+  var fpsFrames = 0, fpsLast = performance.now(), fpsPrev = 0, fpsCur = 60, fpsMin = 999, longFrames = 0;
 
   /* ---------- FPS 主循环（独立，轻量） ---------- */
+  /* 【檄文问题#4 修复 2026-12-01】长帧计数改用真实相邻帧间隔：
+   * 旧实现用窗口边界 fpsLast 算 dt，1秒重置帧的 dt≈1000ms 必被误计为长帧——
+   * 120FPS 均匀帧也会虚报 ~1 次/秒长帧。现用帧间真实间隔 fpsPrev 判定，
+   * 间隔 >2000ms 视为后台挂起恢复，不计数（帧率窗口照常重置）。 */
   function fpsLoop(now) {
-    var dt = now - fpsLast;
-    fpsFrames++;
-    if (dt > 50) longFrames++;               // 单帧 >50ms 记一次卡顿
+    var gap = fpsPrev ? now - fpsPrev : 0;   // 真实相邻帧间隔
+    fpsPrev = now;
+    if (gap > 0 && gap <= 2000) {            // >2s = 后台标签恢复/调试暂停，跳过不计
+      fpsFrames++;
+      if (gap > 50) longFrames++;            // 单帧 >50ms 记一次卡顿
+    }
     if (now - fpsLast >= 1000) {
       fpsCur = Math.round(fpsFrames * 1000 / (now - fpsLast));
       if (fpsCur < fpsMin) fpsMin = fpsCur;

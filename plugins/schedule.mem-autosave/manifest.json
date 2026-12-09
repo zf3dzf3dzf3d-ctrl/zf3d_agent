@@ -2,12 +2,36 @@
   "id": "schedule.mem-autosave",
   "name": "记忆库定时快照（git 例行）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "schedule",
-  "entry": { "py": "main.py" },
-  "capabilities": ["schedule.every", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "mem_autosave",
   "depends": [],
   "description": "T6（策划案v4）：长期记忆库 git 定时快照线程插件化。启用时经 provides=mem_autosave 接管（server_runtime 旧轨自动跳过，防双线程）；interval_hours 等沿用 memory_autosave 既有配置",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "schedules-tasks",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册定时任务（后台行为）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:b1c32761815a9218d746d287bdbe38ba5e6b79d815bb236bd92e23d7eae657ba",
+    "sig": "w9ssf6DLrSyb7ZXPLXZpP8MYZzfVIMVqadmoi0otPR9108gOZM2BVkfAH7pv6nXONtdzrgDRM2ZF0OzTe1qODA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "schedule.every",
+    "log.write"
+  ]
 }

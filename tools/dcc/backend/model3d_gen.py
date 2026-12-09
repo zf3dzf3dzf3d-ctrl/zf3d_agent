@@ -11,6 +11,27 @@ import struct
 
 from util_log import get_logger
 
+
+def _egress_gated_urlopen(req, timeout):
+    """【fix3#P0-11-06 2026-12-04 bravo】出域闸：kill_switch/策略/敏感扫描，命中抛 URLError。
+    【fix4 F-02 2026-12-05】闸 import 失败同样 fail-closed（对齐 server 侧 _shared.py v52 口径：宁可断网不可静默放行）；
+    闸 check 异常 fail-closed。"""
+    import urllib.request as _uq
+    import urllib.error as _ue
+    try:
+        from egress_gate import check as _egc
+    except Exception as _gate_err:
+        raise _ue.URLError('egress blocked: gate unavailable (fail-closed): %s' % _gate_err)
+    try:
+        _eg = _egc('tool', 'outbound', getattr(req, 'full_url', ''), actor='model3d_gen')
+        if _eg.get('decision') == 'block':
+            raise _ue.URLError('egress blocked: kill_switch on / policy deny / sensitive scan')
+    except _ue.URLError:
+        raise
+    except Exception:
+        raise _ue.URLError('egress blocked: gate check failed (fail-closed)')
+    return _uq.urlopen(req, timeout=timeout)
+
 log = get_logger('model3d_gen')
 TOOL_NAME = 'model3d_gen'
 
@@ -117,7 +138,7 @@ def _cloud_generate(provider, key, prompt, out_path):
             _PROVIDERS['tripo']['task_url'],
             data=json.dumps({'type': 'TextToModel', 'prompt': prompt}).encode(),
             headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
-        r = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        r = json.loads(_egress_gated_urlopen(req, timeout=60).read())
         tid = r.get('data', {}).get('task_id')
         if not tid:
             raise RuntimeError('tripo 下单失败: %s' % r)
@@ -126,7 +147,7 @@ def _cloud_generate(provider, key, prompt, out_path):
             q = urllib.request.Request(
                 _PROVIDERS['tripo']['task_url'] + '/' + tid,
                 headers={'Authorization': 'Bearer ' + key})
-            st = json.loads(urllib.request.urlopen(q, timeout=30).read()).get('data', {})
+            st = json.loads(_egress_gated_urlopen(q, timeout=30).read()).get('data', {})
             if st.get('status') == 'success':
                 url = st.get('output', {}).get('model') or st.get('output', {}).get('pbr_model')
                 urllib.request.urlretrieve(url, out_path)

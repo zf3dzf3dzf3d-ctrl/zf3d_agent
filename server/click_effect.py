@@ -78,11 +78,23 @@ def play_sound(wav_path):
         pass
 
 
-# 音效文件：Windows 用 Camtasia 自带（存在才用，缺失静默）；mac/linux 回落到系统提示音
-click_down_wav = r"C:\Program Files (x86)\TechSmith\Camtasia Studio 8\Media\Recorder\Sounds\ClickDown.wav"
-click_up_wav = r"C:\Program Files (x86)\TechSmith\Camtasia Studio 8\Media\Recorder\Sounds\ClickUp.wav"
+# 音效文件：Windows 优先 Camtasia 自带（存在才用），缺失回落系统提示音（%SystemRoot%\Media），
+# 都没有则静默；mac/linux 回落到系统提示音【盘符治理 2026-12-05 alpha：SystemRoot 环境变量化】
+_win_media = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'Media')
+_camtasia = os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+                         'TechSmith', 'Camtasia Studio 8', 'Media', 'Recorder', 'Sounds')
+click_down_wav = os.path.join(_camtasia, "ClickDown.wav")
+click_up_wav = os.path.join(_camtasia, "ClickUp.wav")
 if IS_WIN and not os.path.exists(click_down_wav):
-    click_down_wav = click_up_wav = ""   # 【修复 2026-11-22】第三方软件不存在时静默，避免播放异常
+    # Camtasia 缺失 → 回落 Windows 系统提示音（排除法已验证存在性）【原【修复 2026-11-22】静默逻辑升级】
+    import glob as _glob
+    _sys_sounds = sorted(_glob.glob(os.path.join(_win_media, "Windows *.wav"))) or \
+        [os.path.join(_win_media, "chord.wav"), os.path.join(_win_media, "ding.wav")]
+    _sys_sounds = [s for s in _sys_sounds if os.path.exists(s)]
+    if _sys_sounds:
+        click_down_wav = click_up_wav = _sys_sounds[0]
+    else:
+        click_down_wav = click_up_wav = ""   # 无任何提示音 → 静默，避免播放异常
 if not IS_WIN:
     click_down_wav = "/System/Library/Sounds/Tink.aiff"     # mac 系统音
     click_up_wav = "/System/Library/Sounds/P-pop.aiff" if os.path.exists(

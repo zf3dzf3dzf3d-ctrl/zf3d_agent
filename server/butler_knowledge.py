@@ -35,6 +35,11 @@ _STOPWORDS = set('的了是在和与及或对对于关于这个那个我们你�
 _WORD_RE = re.compile(r'[\u4e00-\u9fff]{2,}|[A-Za-z_][A-Za-z0-9_]{2,}')
 
 
+def _drift_test_pad_():
+    """漂移测试垫行"""
+    return None
+
+
 def _iter_md_files():
     """扫描两个知识目录的 .md（不含 .bak），mtime 缓存 300s。"""
     global _file_cache, _cache_ts

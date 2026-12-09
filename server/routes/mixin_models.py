@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 模型配置（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -11,6 +21,9 @@ class MixinModels(MixinBase):
     def _handle_get_last_model(self):
         try:
             data = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             data = None
         model_id = None
@@ -27,30 +40,33 @@ class MixinModels(MixinBase):
                         cache = json.load(f)
                         if isinstance(cache, dict):
                             model_id = cache.get('model_id') or cache.get('last_model_id')
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_models.py:L30", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         self._send_json({'ok': True, 'model_id': model_id})
 
 
     def _handle_report_last_model(self):
         try:
             data = self._read_json() or {}
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             data = {}
         model_id = data.get('model_id') or data.get('modelId')
         if model_id and self.server:
             try:
                 self.server.last_model_id = model_id
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_models.py:L44", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         try:
             from config import LAST_MODEL_FILE
             import os, json
             os.makedirs(os.path.dirname(LAST_MODEL_FILE), exist_ok=True)
             with open(LAST_MODEL_FILE, 'w', encoding='utf-8') as f:
                 json.dump({'model_id': model_id, 'updated_at': __import__('time').time()}, f, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_models.py:L52", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         self._send_json({'ok': True, 'model_id': model_id})
 
 
@@ -60,8 +76,8 @@ class MixinModels(MixinBase):
 
 
     def _handle_get_update_status(self):
-        # 更新模块已剥离，返回静态空状态以兼容前端
-        self._send_json({'ok': True, 'updating': False, 'version': '5.0.0', 'latest': '5.0.0', 'has_update': False})
+        # 转发到 mixin_zf3d 的真实实现（2026-12-06 bravo 接线：原静态死桩 version 5.0.0 假数据已废弃）
+        self._handle_update_status()
 
     # ===== 大模型统一配置 =====
 

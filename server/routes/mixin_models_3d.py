@@ -46,13 +46,17 @@ def _get_provider_key(provider):
 def _post_json(url, payload, headers, timeout=60):
     req = urllib.request.Request(url, data=json.dumps(payload).encode('utf-8'),
                                  headers=dict(headers, **{'Content-Type': 'application/json'}), method='POST')
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    # 【出域统一闸口 2026-12-04】text 传请求体摘要（payload 含 prompt/图片 base64，截 4000 字）
+    from util_net_guard import gated_urlopen
+    _body_text = json.dumps(payload, ensure_ascii=False)[:4000]
+    with gated_urlopen(req, timeout=timeout, text=_body_text, actor='mixin_models_3d.py') as r:
         return json.loads(r.read().decode('utf-8'))
 
 
 def _get_json(url, headers, timeout=30):
     req = urllib.request.Request(url, headers=headers, method='GET')
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+    with gated_urlopen(req, timeout=timeout, text='', actor='mixin_models_3d.py') as r:
         return json.loads(r.read().decode('utf-8'))
 
 

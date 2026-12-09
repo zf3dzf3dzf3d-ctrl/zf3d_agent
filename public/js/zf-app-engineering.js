@@ -723,23 +723,26 @@
             pop.remove(); document.removeEventListener('mousedown', _projPopAway);
           };
           row.querySelector('[data-act="rename"]').onclick = function () {
-            var nn = prompt('新名称：', p.name);
-            if (!nn || nn === p.name) return;
-            fetch('/api/engineering/project/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, name: nn }) })
-              .then(function (r) { return r.json(); })
-              .then(function (j2) {
-                if (j2 && j2.ok) { if (cur && cur.id === p.id) engSetCurProject({ id: p.id, name: nn }); loadList(); window.showToast && showToast('已改名', 'ok'); }
-                else window.showToast && showToast('改名失败' + (j2 && j2.err ? '：' + j2.err : ''), 'err');
-              });
+            _dlgPrompt('新名称：', p.name).then(function (nn) {
+              if (!nn || nn === p.name) return;
+              fetch('/api/engineering/project/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, name: nn }) })
+                .then(function (r) { return r.json(); })
+                .then(function (j2) {
+                  if (j2 && j2.ok) { if (cur && cur.id === p.id) engSetCurProject({ id: p.id, name: nn }); loadList(); window.showToast && showToast('已改名', 'ok'); }
+                  else window.showToast && showToast('改名失败' + (j2 && j2.err ? '：' + j2.err : ''), 'err');
+                });
+            });
           };
           row.querySelector('[data-act="del"]').onclick = function () {
-            if (!confirm('删除工程「' + p.name + '」？（只删工程记录，不删节点）')) return;
-            fetch('/api/engineering/project/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id }) })
-              .then(function (r) { return r.json(); })
-              .then(function (j2) {
-                if (j2 && j2.ok) { if (cur && cur.id === p.id) engSetCurProject(null); loadList(); window.showToast && showToast('已删除工程', 'ok'); }
-                else window.showToast && showToast('删除失败' + (j2 && j2.err ? '：' + j2.err : ''), 'err');
-              });
+            _dlgConfirm('删除工程「' + p.name + '」？（只删工程记录，不删节点）').then(function (ok) {
+              if (!ok) return;
+              fetch('/api/engineering/project/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id }) })
+                .then(function (r) { return r.json(); })
+                .then(function (j2) {
+                  if (j2 && j2.ok) { if (cur && cur.id === p.id) engSetCurProject(null); loadList(); window.showToast && showToast('已删除工程', 'ok'); }
+                  else window.showToast && showToast('删除失败' + (j2 && j2.err ? '：' + j2.err : ''), 'err');
+                });
+            });
           };
           list.appendChild(row);
         });
@@ -770,13 +773,14 @@
       var ps = (j && j.ok && j.projects) || [];
       if (!ps.length) { window.showToast && showToast('还没有工程，先点「工程 ▾」新建', 'warn'); return; }
       var names = ps.map(function (p) { return p.name; }).concat(['— 取消分配 —']);
-      var pick = prompt('分配到哪个工程？输入序号：\n' + names.map(function (nm, i) { return (i + 1) + '. ' + nm; }).join('\n'));
-      var idx = parseInt(pick, 10) - 1;
-      if (isNaN(idx) || idx < 0 || idx >= names.length) return;
-      var board = (idx === names.length - 1) ? '' : names[idx];
-      api('node/upsert', { id: n.id, boardId: board }, function (j2) {
-        if (j2 && j2.ok) { n.boardId = board; window.showToast && showToast(board ? ('已分配到 ' + board) : '已取消分配', 'ok'); refresh(); }
-        else window.showToast && showToast('分配失败', 'err');
+      _dlgPrompt('分配到哪个工程？输入序号：\n' + names.map(function (nm, i) { return (i + 1) + '. ' + nm; }).join('\n'), '').then(function (pick) {
+        var idx = parseInt(pick, 10) - 1;
+        if (isNaN(idx) || idx < 0 || idx >= names.length) return;
+        var board = (idx === names.length - 1) ? '' : names[idx];
+        api('node/upsert', { id: n.id, boardId: board }, function (j2) {
+          if (j2 && j2.ok) { n.boardId = board; window.showToast && showToast(board ? ('已分配到 ' + board) : '已取消分配', 'ok'); refresh(); }
+          else window.showToast && showToast('分配失败', 'err');
+        });
       });
     });
   }
@@ -887,7 +891,7 @@
           if (!isSub) { lastMain = boxes[i]; break; }
         }
         if (lastMain && lastMain.el) {
-          spawnX = (parseFloat(lastMain.el.style.left) || 0) + 420; /* 主对话右侧 420px（窗口默认宽 380 + 40 间距） */
+          spawnX = (parseFloat(lastMain.el.style.left) || 0) + 430; /* 主对话右侧 430px（窗口默认宽 380 + 50 间距，【2026-11-30 用户令「至少50px」40→50】） */
           spawnY = parseFloat(lastMain.el.style.top) || 0;
         }
       } catch (eL) {}

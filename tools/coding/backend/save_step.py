@@ -11,7 +11,16 @@
 import os
 from tools.coding.backend import git_async
 import time
-import shlex
+import os  # shlex 已移除：commit 构造走 git_async.build_commit（2026-12-03）
+
+
+TOOL_META = {
+    'capability': ['fs', 'process'],
+    'risk': 'high',
+    'rw': 'w',
+    'idempotent': False,
+    'scope': '用户项目内 git commit（仓库根/项目根双防线校验）',
+}
 
 
 TOOL_NAME = 'save_step'
@@ -65,7 +74,13 @@ def handle(body, ctx):
         # 2. git commit
         if not message:
             message = 'step: 保存本步 @ ' + time.strftime('%Y-%m-%d %H:%M:%S')
-        code, out, err = _git(path, 'git commit -m ' + shlex.quote(message))
+        commit_cmd, fmsg = git_async.build_commit(message)
+        code, out, err = _git(path, commit_cmd)
+        if fmsg:
+            try:
+                os.remove(fmsg)
+            except OSError:
+                pass
         nothing_to_commit = False
         combined = (out + err).lower()
         if code != 0 and ('nothing to commit' in combined or 'nothing added to commit' in combined):

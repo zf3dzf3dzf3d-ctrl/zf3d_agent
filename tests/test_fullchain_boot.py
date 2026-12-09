@@ -15,9 +15,9 @@ def free(p):
     s = socket.socket(); r = s.connect_ex(('127.0.0.1', p)) != 0; s.close(); return r
 
 # 安全护栏（收尾队W4 2026-11-23）：本测试会改写 private/port.json、启动并查杀服务进程。
-# 若生产服务（默认 8620 端口）正在运行，拒绝在活体上自毁式运行——先停服再跑。
-if not free(8620):
-    print('[GUARD] 8620 端口可连——检测到生产服务正在运行。')
+# 若生产服务（默认 8630 端口）正在运行，拒绝在活体上自毁式运行——先停服再跑。
+if not free(8630):
+    print('[GUARD] 8630 端口可连——检测到生产服务正在运行。')
     print('[GUARD] 本测试会改写 private/port.json 并启动/查杀子进程，为防自毁拒绝运行（exit 2）。')
     print('[GUARD] 请先停掉生产服务后再执行本测试。')
     sys.exit(2)
@@ -63,7 +63,8 @@ try:
         ok2 = (e.code == 403)
         print('T2 no-token -> 403: %s' % ('PASS' if ok2 else 'FAIL code=%s' % e.code))
     # T3 带 token 放行
-    tok = open(os.path.join(ROOT, 'plugins', 'data', 'plugin_console_token.txt')).read().strip()
+    tok_p = os.path.join(ROOT, 'server', 'private', 'plugin_console_token.txt')
+    tok = open(tok_p if os.path.exists(tok_p) else os.path.join(ROOT, 'plugins', 'data', 'plugin_console_token.txt')).read().strip()  # fix3#276 令牌已迁 server/private/，兼容旧路径
     req = urllib.request.Request('http://127.0.0.1:%d/api/plugin-manager/list' % API,
                                  headers={'X-Plugin-Token': tok})
     with urllib.request.urlopen(req, timeout=5) as r:

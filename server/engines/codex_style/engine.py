@@ -124,16 +124,78 @@ def validate_messages(messages):
 
 
 def _compact_messages(messages, keep=40, tool_limit=6000):
-    """codex 压缩：滑窗 40 + 工具截 6000（保留 codex 自身策略）。"""
+    """codex 压缩：滑窗 40 + 工具截 6000（保留 codex 自身策略）。
+    【20261202 修复】滑窗切点必须回退到最近的 user 消息边界：直接硬切会把
+    assistant(tool_calls) 与其 tool 结果撕开（留下孤 tool_call），下一轮上游
+    严格校验直接 400 拒绝。切点回退逻辑与 agent_loop._fold_history 同源。"""
     from engines.common.tool_base import clip_text
     sys_msgs = [m for m in messages if m.get('role') == 'system']
     rest = [m for m in messages if m.get('role') != 'system']
     if len(rest) > keep:
-        rest = rest[-keep:]
+        _cut = len(rest) - keep
+        # 切点回退：停在最近的 user 消息上（tool 消息绝不能成为保留段的第一条）
+        while _cut > 0 and rest[_cut].get('role') != 'user':
+            _cut -= 1
+        if _cut <= 0:
+            # 整段无 user 边界 → 退到完整工具往返边界（不留孤 tool 结果）
+            _cut = len(rest) - keep
+            while _cut > 0 and rest[_cut].get('role') == 'tool':
+                _cut -= 1
+        rest = rest[_cut:]
+    # 【P0#4 压缩审计】裁剪事件入账：裁了多少条（ZF_COMPRESS_AUDIT）
+    try:
+        from compress_audit import log_event as _ca
+        _ca('compact_trim', engine='codex_style', cut=_cut, kept=len(rest))
+    except Exception:
+        pass
+    # 【HPCD 升级】工具结果截断改用价值密度截断 smart_clip（头25%+尾40%+中段仅留
+    # 错误/路径/数字等高价值行，省略处标注行数），比一刀切多保住退出码与最新结论。
+    # 开关 ZF_SMARTCLIP=0、模块缺失或调用异常 → 回退旧 clip_text 一刀切（可回退）。
     for m in rest:
         if m.get('role') == 'tool' and isinstance(m.get('content'), str):
-            m['content'] = clip_text(m['content'], tool_limit, '…[tool output clipped]')
+            _done = False
+            _orig_full = m['content']  # 【P2】原文留档供找回提示判断
+            if os.environ.get('ZF_SMARTCLIP', '1').strip() != '0':
+                try:
+                    from engines.common.context_distill import smart_clip as _smart_clip
+                    _orig = m['content']
+                    m['content'] = _smart_clip(_orig, tool_limit)
+                    _done = True
+                    try:
+                        from compress_audit import log_event as _ca
+                        _ca('smart_clip', engine='codex_style',
+                            tool_call_id=str(m.get('tool_call_id') or '')[:40],
+                            orig=len(_orig), clipped=len(m['content']), mode='smart')
+                    except Exception:
+                        pass
+                except Exception:
+                    _done = False
+            if not _done:
+                _orig_fb = m['content']
+                m['content'] = clip_text(m['content'], tool_limit, '…[tool output clipped]')
+                try:
+                    from compress_audit import log_event as _ca
+                    _ca('smart_clip', engine='codex_style',
+                        tool_call_id=str(m.get('tool_call_id') or '')[:40],
+                        orig=len(_orig_fb), clipped=len(m['content']), mode='fallback')
+                except Exception:
+                    pass
+            # 【P2 找回提示 2026-12-06 alpha 上下文攻坚】工具结果被截断后附「找回路径」，
+            # 模型可自助 get_tool_result（按存档ID）/search_archive（按关键词）取回全文
+            # （对标 Anthropic「工具结果裁剪留线索」实践）。smart 与 fallback 两路统一走此
+            # 提示。开关 ZF_CLIP_HINT=0 关闭。
+            if (os.environ.get('ZF_CLIP_HINT', '1').strip() != '0'
+                    and len(_orig_full) > tool_limit):
+                m['content'] += (u'\n[找回提示] 本结果原文 %d 字符超上限 %d 已被压缩，'
+                                 u'完整原文已入存档：get_tool_result 可按存档ID查回，'
+                                 u'search_archive 可按关键词检索历史原文。'
+                                 % (len(_orig_full), tool_limit))
     return sys_msgs + rest
+
+
+# 【20261202 接线】agent_loop 通过 hooks['compact']=engine_mod.compact_messages 探测公共名；
+# 此前只有 _compact_messages 私有名 → 钩子恒为 None 空转，循环内压缩从未生效。别名补公共接口。
+compact_messages = _compact_messages
 
 
 def _session_summary_header(messages):

@@ -73,9 +73,9 @@ def log(msg):
 def get_port():
     try:
         with open(PORT_JSON, 'r', encoding='utf-8-sig') as f:
-            return int(json.load(f).get('api_port', 8620))
+            return int(json.load(f).get('api_port', 8630))
     except Exception:
-        return 8620  # 兜底默认与 6.2.0 端口段一致
+        return 8630  # 兜底默认与 6.3.0 端口段一致
 
 
 def health_ok(port, timeout=5):
@@ -206,7 +206,7 @@ def main():
         except OSError:
             pass
         zf_log.info('RESULT: %s' % ('已重启后台(原因:所有对话静默%.0f秒)' % silence_sec
-                              if good else '重启后仍未就绪，需人工介入'))
+                              if good else '已判定断流（自动重启已被用户禁用，未执行重启），需人工介入'))
         return 0 if good else 3
 
     # ---- 规则3: 持续错误循环(断开) ----

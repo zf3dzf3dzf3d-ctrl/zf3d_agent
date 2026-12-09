@@ -18,12 +18,10 @@ if SERVER_DIR not in sys.path:
 MODULES = [
     'engines.common.material_pack_prefixes',
     'engines.common.mega_task.index',
-    'engines.deepseek_direct.engine',
-    'engines.hermes_style.engine',
     'engines.codex_style.engine',
-    'engines.pi_style.engine',
-    'engines.openclaw_style.engine',
-    'engines.claude_code_style.engine',
+    'engines.zf_core.engine',
+    # [20261129 引擎精简] deepseek_direct/hermes_style/pi_style/openclaw_style/claude_code_style 已移除，
+    # 仅保留朱峰内核 zf_core；codex_style 目录保留仅作内部依赖库（manifest enabled:false）。
 ]
 
 # 脚本式顶层模块（无包结构，按文件路径编译校验语法）

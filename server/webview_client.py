@@ -34,8 +34,8 @@ def _fix_temp_dir():
         import tempfile
         tempfile.gettempdir()
         return  # 系统 TEMP 可用
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("webview_client.py:L37", e)
     _proj_tmp = os.path.normpath(os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'temp'))
     try:
@@ -48,7 +48,7 @@ def _fix_temp_dir():
         os.environ['TEMP'] = _proj_tmp
         import tempfile
         tempfile.tempdir = None  # 强制失效缓存，让 gettempdir() 重新解析
-    except Exception:
+    except (ImportError, OSError):
         pass  # 项目内也不可写，维持原样
 
 _fix_temp_dir()
@@ -68,6 +68,17 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from config import PORT, VERSION
+
+
+def _dbg(where, e):
+    """受控调试钩子【代码质量整改B 2026-12-02】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。"""
+    if os.environ.get("ZF_DEBUG"):
+        try:
+            print(f"[zf-dbg] {where}: {type(e).__name__}: {e}", flush=True)
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
+
 
 URL = f'http://127.0.0.1:{PORT}/'
 
@@ -90,7 +101,7 @@ def open_url_maximized(url):
                 subprocess.Popen('"%s" --start-maximized "%s"' % (exe, url),
                                  close_fds=True)
                 return True
-            except Exception:
+            except (OSError, ValueError):
                 continue
     webbrowser.open(url)
     return False
@@ -116,13 +127,13 @@ def _keep_display_awake():
             time.sleep(60)
             # 周期性重申，防止被其他状态覆盖
             kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED)
-    except Exception as e:
+    except (OSError, AttributeError) as e:
         print('[WebView] 防息屏线程失败:', e)
     finally:
         try:
             ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
 
 def _port_open(port, timeout=0.5):
@@ -162,8 +173,8 @@ def _splash_update(msg):
     if _SPLASH:
         try:
             _SPLASH.set_status(msg)
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("webview_client.py:L176", e)
 
 
 def _splash_finish():
@@ -173,8 +184,8 @@ def _splash_finish():
             _SPLASH.set_status('启动完成')
             _SPLASH.finish()
             _SPLASH._t.join(timeout=3)  # 等 Tk 线程结束再退出进程，防 Tcl 跨线程崩溃
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("webview_client.py:L187", e)
         _SPLASH = None
 
 
@@ -201,8 +212,8 @@ class ZFWindowApi:
             with open(self._GEOM_FILE, 'w', encoding='utf-8') as f:
                 json.dump({'x': int(l), 'y': int(t), 'w': int(w), 'h': int(h),
                            'ts': int(time.time())}, f)
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError) as e:
+            _dbg("webview_client.py:L215", e)
 
     def _load_geom(self):
         """读取还原态几何存档；无存档/解析失败返回 None。"""
@@ -216,8 +227,8 @@ class ZFWindowApi:
             h = int(d.get('h', 0))
             if w >= 480 and h >= 320:  # 与 window_delta 的最小尺寸兜底一致
                 return (l, t, w, h)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
         return None
 
     def save_window_geom(self):
@@ -328,8 +339,8 @@ class ZFWindowApi:
                                             rc2.left, rc2.top,
                                             rc2.right - rc2.left, rc2.bottom - rc2.top,
                                             0x0004)
-            except Exception:
-                pass
+            except (OSError, AttributeError, ValueError):
+                pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
             user32.ShowWindow(ctypes.c_void_p(hwnd), SW_MAXIMIZE)
             return
         if self._is_maximized():
@@ -345,8 +356,8 @@ class ZFWindowApi:
                     l, t, w, h = self._clamp_pos(saved[0], saved[1], saved[2], saved[3])
                     user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, l, t, w, h,
                                         0x0004)  # SWP_NOZORDER
-                except Exception:
-                    pass
+                except (OSError, AttributeError, ValueError):
+                    pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
             else:
                 saved = getattr(self, '_saved_normal_rect', None)
                 if saved:
@@ -354,8 +365,8 @@ class ZFWindowApi:
                         user32.SetWindowPos(ctypes.c_void_p(hwnd), 0,
                                             saved[0], saved[1], saved[2], saved[3],
                                             0x0004)  # SWP_NOZORDER
-                    except Exception:
-                        pass
+                    except (OSError, AttributeError, ValueError):
+                        pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
             return
         # 记住最大化前的正常态位置尺寸，供还原时纠正（见上方还原分支）
         try:
@@ -397,8 +408,8 @@ class ZFWindowApi:
                                     rc.left, rc.top,
                                     rc.right - rc.left, rc.bottom - rc.top,
                                     0x0004)  # SWP_NOZORDER
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError) as e:
+            _dbg("webview_client.py:L411", e)
 
     def close(self):
         # 不真正关闭：隐藏窗口，缩到右下角托盘（后台服务由托盘常驻）
@@ -432,8 +443,8 @@ class ZFWindowApi:
                 w, h = _win.width, _win.height
                 nx, ny = self._clamp_pos(int(x + dx), int(y + dy), int(w), int(h))
                 _win.move(nx, ny)
-            except Exception:
-                pass
+            except (OSError, AttributeError, ValueError):
+                pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
     def window_drag(self):
         """原生标题栏拖拽：交给系统处理，1:1 跟手且不受 DPI 缩放影响"""
@@ -447,8 +458,8 @@ class ZFWindowApi:
             user32 = ctypes.windll.user32
             user32.ReleaseCapture()
             user32.PostMessageW(ctypes.c_void_p(hwnd), WM_NCLBUTTONDOWN, HTCAPTION, 0)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
     def window_resize_hit(self, ht):
         """网页边缘热区触发原生缩放：ht 为 Win32 命中码
@@ -466,8 +477,8 @@ class ZFWindowApi:
             user32 = ctypes.windll.user32
             user32.ReleaseCapture()
             user32.PostMessageW(ctypes.c_void_p(hwnd), WM_NCLBUTTONDOWN, ht, 0)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
     def gesture_begin(self, mode=0):
         """手势开始：若窗口最大化则先还原，并把还原后的窗口挪到鼠标下方（平移时），
@@ -476,8 +487,8 @@ class ZFWindowApi:
             if mode == 0 or (10 <= int(mode) <= 17):
                 if self._is_maximized():
                     self._restore_under_cursor()
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError) as e:
+            _dbg("webview_client.py:L490", e)
 
     def _restore_under_cursor(self):
         """还原最大化窗口，并让窗口标题栏区域对齐当前鼠标位置（防跳变）。"""
@@ -503,8 +514,8 @@ class ZFWindowApi:
                     _l, _t, _w, _h = self._clamp_pos(_g[0], _g[1], _g[2], _g[3])
                     user32.SetWindowPos(ctypes.c_void_p(hwnd), 0,
                                         _l, _t, _w, _h, 0x0004)
-                except Exception:
-                    pass
+                except (OSError, AttributeError, ValueError) as e:
+                    _dbg("webview_client.py:L517", e)
             # 取还原后的矩形，把窗口平移使鼠标横向比例位置不变、窗口顶边贴近鼠标
             rc2 = wintypes.RECT()
             user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(rc2))
@@ -513,8 +524,8 @@ class ZFWindowApi:
             nx = pt.x - int(w / 2)
             ny = max(pt.y - 20, 0)
             user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, nx, ny, 0, 0, 0x0015)  # NOZORDER|NOACTIVATE|NOSIZE
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
     def window_delta(self, dx, dy, mode=0):
         """JS 手势驱动的真实窗口移动/缩放（不依赖系统模态循环，WebView2 下可靠）。
@@ -555,8 +566,8 @@ class ZFWindowApi:
             l = max(wa.left, min(l, rc.right - 480))
             t = max(wa.top, min(t, rc.bottom - 320))
             user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, l, t, w, h, SWP_FLAGS)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
     def window_state(self):
         # 【视觉一致性修复】返回"视觉最大化"状态（状态位或几何铺满任一），
@@ -604,11 +615,11 @@ def _inject_resize_js(window):
     def _on_loaded():
         try:
             window.evaluate_js(JS)
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("webview_client.py:L618", e)
     try:
         window.events.loaded += _on_loaded
-    except Exception as e:
+    except (AttributeError, TypeError) as e:
         print('[WebView] 注入缩放热区失败:', e)
 
 
@@ -619,8 +630,8 @@ def _set_app_user_model_id():
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ZF.ZhuFengAgentInfinity.v2')
-    except Exception:
-        pass
+    except (OSError, AttributeError, ValueError):
+        pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
 
 def _set_window_icon(window):
@@ -764,8 +775,8 @@ def _boot_window(window):
                                    rc.left, rc.top,
                                    rc.right - rc.left, rc.bottom - rc.top,
                                    0x0004)  # SWP_NOZORDER
-                except Exception:
-                    pass
+                except (OSError, AttributeError, ValueError):
+                    pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
             def _re_maximize(hwnd64=hwnd):
                 import time as _t
@@ -808,8 +819,8 @@ def _run_window():
         _scr_h = ctypes.windll.user32.GetSystemMetrics(1)   # SM_CYSCREEN
         if not _scr_w or not _scr_h:
             _scr_w, _scr_h = 1280, 720
-    except Exception:
-        pass
+    except (OSError, AttributeError, ValueError):
+        pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
     _win = webview.create_window(
         f'朱峰智能体无限 v{VERSION}',
         URL,
@@ -895,7 +906,6 @@ def _install_resize_hittest(hwnd):
                 # ZF_UI_COVER_TASKBAR=0 时退回旧行为：限制到工作区（不含任务栏），
                 # 任务栏可正常自动唤出。
                 try:
-                    from ctypes import wintypes
                     class MINMAXINFO(ctypes.Structure):
                         _fields_ = [('ptReserved', wintypes.POINT),
                                     ('ptMaxSize', wintypes.POINT),
@@ -927,8 +937,8 @@ def _install_resize_hittest(hwnd):
                         mmi.ptMaxSize.x = mr - ml
                         mmi.ptMaxSize.y = mb - mt
                         return 0
-                except Exception:
-                    pass
+                except Exception as e:
+                    _dbg("webview_client.py:L941", e)
             return user32.CallWindowProcW(old_proc, ctypes.c_void_p(h), msg, wp, lx, ly)
 
         # 防止回调被垃圾回收
@@ -1025,8 +1035,8 @@ def _force_foreground(hwnd):
             HWND_TOPMOST, HWND_NOTOPMOST, SWP_FLAGS = -1, -2, 0x0043
             user32.SetWindowPos(ctypes.c_void_p(hwnd), HWND_TOPMOST, 0, 0, 0, 0, SWP_FLAGS)
             user32.SetWindowPos(ctypes.c_void_p(hwnd), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_FLAGS)
-    except Exception:
-        pass
+    except (OSError, AttributeError, ValueError):
+        pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
 
 def _activate_via_powershell():
@@ -1061,8 +1071,8 @@ def _open_kiosk_fallback(reason=''):
                        '--user-data-dir="{dir}"').format(exe=exe, url=URL, dir=kiosk_dir)
                 subprocess.Popen(cmd, close_fds=True)
                 return True
-            except Exception:
-                pass
+            except (OSError, AttributeError, ValueError):
+                pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
     # kiosk 不可用时也走最大化浏览器兜底（原 webbrowser.open 默认非最大化）
     open_url_maximized(URL)
     return False
@@ -1103,8 +1113,8 @@ def main():
                 _force_foreground(hwnd)  # 内含 SW_SHOW 唤醒隐藏窗口
             else:
                 _activate_via_powershell()
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("webview_client.py:L1117", e)
         return
 
     # 单实例：已有窗口进程在跑 → 发聚焦通知后退出
@@ -1165,8 +1175,8 @@ def main():
                         print('[SingleInstance] PID校验保守模式且标题窗口不存在 → 判死清锁')
                         return False
                     print('[SingleInstance] PID校验进入保守模式（查询输出异常），标题窗口存在 → 视为存活')
-                except Exception:
-                    pass
+                except Exception as e:
+                    _dbg("webview_client.py:L1179", e)
             # ② 命令行需含 webview_client.py（不同版本目录都算，防误杀其他版本窗口）
             if not _conservative and 'webview_client' not in out.lower():
                 return False
@@ -1182,21 +1192,21 @@ def main():
                 hwnd = _find_window_by_title(f'朱峰智能体无限 v{VERSION}')
                 if hwnd:
                     _force_foreground(hwnd)  # 内含 SW_SHOW 唤醒隐藏窗口
-            except Exception:
-                pass
+            except Exception as e:
+                _dbg("webview_client.py:L1196", e)
             try:
                 _activate_via_powershell()
-            except Exception:
-                pass
+            except Exception as e:
+                _dbg("webview_client.py:L1200", e)
             return
         else:
             # 旧进程已死（或 PID 被其他程序复用），残留锁文件，删除后正常开新窗口
             try:
                 os.remove(lock)
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as e:
+                _dbg("webview_client.py:L1207", e)
+    except Exception as e:
+        _dbg("webview_client.py:L1209", e)
 
     # 【DPI 感知声明 2026-11】必须尽早声明 per-monitor DPI 感知：
     # 未声明时 Windows 对窗口坐标做 DPI 虚拟化缩放，GetMonitorInfoW 返回的
@@ -1208,8 +1218,8 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_DPI_AWARE
         except Exception:
             ctypes.windll.user32.SetProcessDPIAware()  # 旧系统兜底
-    except Exception:
-        pass
+    except (OSError, AttributeError, ValueError):
+        pass  # 有意静默：Win32 UI 兜底（失败不影响主流程）【整改B 2026-12-02】【治理v2措施3收窄】
 
     # 【启动闪屏 2026-11-14】最先弹闪屏：双击后毫秒级出现进度条界面
     _start_splash_early()
@@ -1242,8 +1252,8 @@ def main():
         _splash_finish()  # 幂等：_SPLASH 已为 None 时无操作
         try:
             os.remove(lock)
-        except Exception:
-            pass
+        except Exception as e:
+            _dbg("webview_client.py:L1256", e)
 
 
 if __name__ == '__main__':

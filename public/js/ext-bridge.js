@@ -12,7 +12,8 @@
     'use strict';
     var B = window.ExtBridge = {
         mcpTools: {},          // full name -> function schema
-        skillPromptCache: { text: '', prompt: '', ts: 0 },
+        skillPromptCache: { text: '', prompt: '', ts: 0, noindex: false },
+        skillIndexCache: { index: '', ts: 0, loading: false },   // L1 常驻技能目录缓存（渐进式披露）
         _mcpLoading: false,
         settings: { mcp: true, skills: true }   // 扩展总开关（与 /api/ext/settings 同步）
     };
@@ -113,37 +114,66 @@
         };
     };
 
-    // ---------- 3. 技能提示词注入 ----------
-    // 同步走缓存；异步预热（缓存过期且文本变化时刷新）
+    // ---------- 3. 技能提示词注入（渐进式披露：L1 目录常驻 + L2 命中正文按需） ----------
+    // L1 目录预取：启动即拉全量技能目录（纯索引不含正文），常驻缓存。
+    // 修「首条消息技能不生效」：目录先到，首条消息至少带 L1 目录，正文由防抖预热异步补齐。
+    B.loadSkillIndex = function () {
+        if (B.skillIndexCache.loading || !B.skillsEnabled()) return;
+        B.skillIndexCache.loading = true;
+        fetch('/api/ext/skills/index')
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d && d.ok) B.skillIndexCache = { index: d.index || '', ts: Date.now(), loading: false };
+                else B.skillIndexCache.loading = false;
+            }).catch(function () { B.skillIndexCache.loading = false; });
+    };
+
     B.getSkillPrompt = function (userText) {
         userText = (userText || '').trim();
         if (!userText) return '';
         var c = B.skillPromptCache;
-        // 命中缓存：文本前缀相同且未过期（60s）
+        // 命中缓存：文本前缀相同且未过期（60s）；正文缓存若不含目录（noindex 生成），拼上常驻 L1 目录
         if (c.prompt && (userText === c.text || userText.indexOf(c.text) === 0) && Date.now() - c.ts < 60000) {
+            if (c.noindex && B.skillIndexCache.index) return B.skillIndexCache.index + '\n\n' + c.prompt;
             return c.prompt;
         }
-        // 异步刷新，不阻塞本次请求
-        fetch('/api/ext/skills/prompt?text=' + encodeURIComponent(userText.slice(0, 200)))
+        // 异步刷新，不阻塞本次请求；已持有 L1 目录时请求只带命中正文（noindex=1，防目录重复）
+        var noindex = B.skillIndexCache.index ? 1 : 0;
+        fetch('/api/ext/skills/prompt?text=' + encodeURIComponent(userText.slice(0, 200)) + (noindex ? '&noindex=1' : ''))
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (d && d.ok) {
-                    B.skillPromptCache = { text: userText.slice(0, 200), prompt: d.prompt || '', ts: Date.now() };
+                    B.skillPromptCache = { text: userText.slice(0, 200), prompt: d.prompt || '', ts: Date.now(), noindex: !!noindex };
                 }
             }).catch(function () { });
-        // 首次无缓存：【性能修复】不再同步 XHR 阻塞主线程（sendToModel 是发送链路，
-        // 同步请求会卡住整个页面，后端慢时「点发送特别卡」）。改为：本次返回空，
-        // 异步拉取后写入缓存，下一次请求即可命中。
-        if (!c.prompt || c.prompt && userText.indexOf(c.text) !== 0) {
-            fetch('/api/ext/skills/prompt?text=' + encodeURIComponent(userText.slice(0, 200)))
-                .then(function (r) { return r.json(); })
-                .then(function (d) {
-                    if (d && d.ok) {
-                        B.skillPromptCache = { text: userText.slice(0, 200), prompt: d.prompt || '', ts: Date.now() };
-                    }
-                }).catch(function () { });
+        // 首条消息兜底（渐进披露第一级）：正文缓存未热时先返回 L1 目录——模型即刻知道全部技能，
+        // 可自主 read_file extensions/skills/<id>/SKILL.md 加载全文，比旧版「首条完全无感知」质变。
+        if (!c.prompt && B.skillIndexCache.index) {
+            return B.skillIndexCache.index;
         }
         return c.prompt || '';
+    };
+
+    // 输入框防抖预热：停止输入 1.2s 后预取命中正文写入缓存，发送时（含首条消息）大概率直接命中
+    B.installWarmup = function () {
+        if (B._warmupHooked) return;
+        B._warmupHooked = true;
+        var t = null;
+        document.addEventListener('input', function (ev) {
+            var el = ev.target;
+            if (!el || el.tagName !== 'TEXTAREA' && el.id !== 'chat-input') return;
+            if (t) clearTimeout(t);
+            var txt = (el.value || '').trim();
+            if (!txt) return;
+            t = setTimeout(function () {
+                if (!B.skillsEnabled()) return;
+                fetch('/api/ext/skills/prompt?text=' + encodeURIComponent(txt.slice(0, 200)) + (B.skillIndexCache.index ? '&noindex=1' : ''))
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (d && d.ok) B.skillPromptCache = { text: txt.slice(0, 200), prompt: d.prompt || '', ts: Date.now(), noindex: true };
+                    }).catch(function () { });
+            }, 1200);
+        }, true);
     };
 
     // ---------- 4. 技能表单提交 → 发起对话 ----------
@@ -241,9 +271,10 @@
     // ---------- 启动 ----------
     function boot() {
         if (typeof Tools === 'undefined') { setTimeout(boot, 300); return; }
-        B.loadSettings().then(function () { B.loadMcpTools(); });
+        B.loadSettings().then(function () { B.loadMcpTools(); B.loadSkillIndex(); });
         B.installExecuteHook();
         B.installSkillInject();
+        B.installWarmup();
         B.installSkillPanelSubmit();
         // getDefinitions 包装：追加 mcp 工具定义
         if (Tools.getDefinitions && !Tools._extBridgeDefsHooked) {

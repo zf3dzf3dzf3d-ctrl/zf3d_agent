@@ -83,12 +83,30 @@ def _script_list(handler, path, parsed):
     return handler._send_json({'ok': True, 'books': books})
 
 
+# 【fix2#215 2026-12-04 charlie】写端点门禁：本机来源 + confirm=true 双要求（跨站无确认
+# POST 可触发开局/投票/AI 生本等动作，原零防护）。五端点统一接入。
+def _local_confirm(handler, body):
+    try:
+        ip = str(handler.client_address[0] or '')
+    except Exception:
+        ip = ''
+    if ip not in ('127.0.0.1', '::1', 'localhost'):
+        handler._send_json({'ok': False, 'error': 'local only'}, 403)
+        return False
+    if not isinstance(body, dict) or not body.get('confirm'):
+        handler._send_json({'ok': False, 'error': 'confirm=true required for write endpoint'}, 400)
+        return False
+    return True
+
+
 @route_post('/api/script/start')
 def _script_start(handler, path, parsed):
     try:
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body if isinstance(body, dict) else {}):
+        return None  # 【fix2#215】门禁已回写错误响应
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -104,6 +122,8 @@ def _script_secret(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body if isinstance(body, dict) else {}):
+        return None  # 【fix2#215】门禁已回写错误响应
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -126,6 +146,8 @@ def _script_vote(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body if isinstance(body, dict) else {}):
+        return None  # 【fix2#215】门禁已回写错误响应
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -162,6 +184,8 @@ def _script_ask(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body if isinstance(body, dict) else {}):
+        return None  # 【fix2#215】门禁已回写错误响应
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -185,6 +209,8 @@ def _script_gen(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body if isinstance(body, dict) else {}):
+        return None  # 【fix2#215】门禁已回写错误响应
     theme = str((body or {}).get('theme') or '').strip()[:30]
     diff = str((body or {}).get('difficulty') or '中等').strip()[:10]
     if not theme:

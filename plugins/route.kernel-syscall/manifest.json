@@ -1,0 +1,35 @@
+{
+  "id": "route.kernel-syscall",
+  "name": "syscall 审批管理端点（撤销工具审批）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "route_kernel_syscall",
+  "depends": [],
+  "trusted": true,
+  "zfVersion": ">=6.0.0",
+  "description": "fix3#14：syscall 审批授权管理端点（approvals/revoke/revoke-all，仅 127.0.0.1 可调）；本 manifest+入口为 fix3 补齐（fix2 交付漏件，无 manifest 导致插件无法被发现与启用）",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:40fae3184e094e0b03435b6878a53ebdee8fb30559a413809f5f55f846663f29",
+    "sig": "LCkz+vh27mjh6pRfci+VtcxES1LpH+vapsM87o8FCE5t62rKkkbKP9HhH48Hto9HXPQxiZbw/X0Y0MmIx3deCg==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route"
+  ]
+}

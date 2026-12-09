@@ -196,6 +196,18 @@ def run_once(args, prompt, eid, turn_no=0):
     if args.raw:
         # ===== 纯对话直连：用预处理后的 payload/headers/target_url 发 OpenAI 兼容请求 =====
         import urllib.request
+        # 【出域代理 Phase 3 2026-12-05】CLI 直连模型同样前置闸（与服务端 agent_loop 同防线）
+        try:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'server'))
+            import util_http as _uh
+            _why = _uh.gate(target_url, actor='cli', channel='llm')
+            if _why:
+                print('[CLI] 出域闸拦截: %s' % _why)
+                sys.exit(2)
+        except SystemExit:
+            raise
+        except ImportError:
+            pass
         req = urllib.request.Request(
             target_url, data=json.dumps(payload).encode('utf-8'),
             headers=headers, method='POST')

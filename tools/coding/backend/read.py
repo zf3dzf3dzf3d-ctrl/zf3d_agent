@@ -3,6 +3,15 @@
 """read - 读取文本文件"""
 import os
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'read handler',
+}
+
 TOOL_NAME = 'read'
 
 
@@ -72,18 +81,20 @@ def handle(body, ctx):
             # 重复读拦截：未变更且已读过 → 不回正文
             try:
                 from tools.coding.backend import _readguard
-                _serve, _note = _readguard.should_serve_content(p, read_count.get(p, 0), force)
+                _serve, _note = _readguard.should_serve_content(p, read_count.get(p, 0), force,
+                                                                chat_id=getattr(ctx, 'chat_id', '') or '')  # 【alpha 2026-12-05】会话隔离：新会话上下文为空不误拦
                 if not _serve:
                     ctx.send_json({'ok': True, 'path': p, 'cached': True, 'content': '', 'note': _note})
                     return
             except Exception:
                 pass
             _enc_ok = False
+            _enc = 'utf-8(replace)'  # 【alpha修复 2026-12-04】预置兜底值：_encoding 可用时被覆盖，fallback 时 meta 如实标注，防 UnboundLocalError
             try:
                 from tools.coding.backend import _encoding
                 text, _enc = _encoding.read_text(p)
                 _enc_ok = True
-            except ImportError:
+            except Exception:  # 【alpha修复 2026-12-04】ImportError→Exception：_encoding 内部任何异常（如漏 import）都降级 fallback，不再连锁炸 _enc
                 pass
             if not _enc_ok:
                 with open(p, 'r', encoding='utf-8', errors='replace') as f:
@@ -94,9 +105,14 @@ def handle(body, ctx):
                 content = content[:max_chars]
             size = os.path.getsize(p)
             # 【改必读】回读到内容 → 销账
+            # 【fix2#91 2026-12-04 delta车道】销账带真实字符数+会话标识（三重校验）：
+            # 截断读（truncated=True，真实字符数<200）不销账，需重读补看；
+            # chat_id 取调用会话（ctx 有则用），跨会话不能互相销账。
             try:
                 from tools.coding.backend import _mustread as _mr
-                _mr.mark_read(p)
+                _mr.mark_read(p, content_chars=len(content),
+                              chat_id=getattr(ctx, 'chat_id', '') or '',
+                              min_chars=200)
             except Exception:
                 pass
             ctx.send_json({'ok': True, 'path': p, 'content': content,
@@ -129,18 +145,20 @@ def handle(body, ctx):
                 continue
             try:
                 from tools.coding.backend import _readguard
-                _serve, _note = _readguard.should_serve_content(rp, read_count.get(rp, 0), force)
+                _serve, _note = _readguard.should_serve_content(rp, read_count.get(rp, 0), force,
+                                                                chat_id=getattr(ctx, 'chat_id', '') or '')  # 【alpha 2026-12-05】会话隔离：新会话上下文为空不误拦
                 if not _serve:
                     results.append({'path': p, 'cached': True, 'lines': [], 'note': _note})
                     continue
             except Exception:
                 pass
             _enc_ok = False
+            _enc = 'utf-8(replace)'  # 【alpha修复 2026-12-04】预置兜底值：_encoding 可用时被覆盖，fallback 时 meta 如实标注，防 UnboundLocalError
             try:
                 from tools.coding.backend import _encoding
                 text, _enc = _encoding.read_text(rp)
                 _enc_ok = True
-            except ImportError:
+            except Exception:  # 【alpha修复 2026-12-04】ImportError→Exception：_encoding 内部任何异常（如漏 import）都降级 fallback，不再连锁炸 _enc
                 pass
             if not _enc_ok:
                 with open(rp, 'r', encoding='utf-8', errors='replace') as f:
@@ -151,9 +169,12 @@ def handle(body, ctx):
                 content = content[:max_chars]
             size = os.path.getsize(rp)
             # 【改必读】多文件分支同样要销账：本次真实回读了该文件内容
+            # 【fix2#91 2026-12-04 delta车道】同单文件分支：字符数+chat_id 校验，截断不销账
             try:
                 from tools.coding.backend import _mustread as _mr
-                _mr.mark_read(rp)
+                _mr.mark_read(rp, content_chars=len(content),
+                              chat_id=getattr(ctx, 'chat_id', '') or '',
+                              min_chars=200)
             except Exception:
                 pass
             results.append({'path': p, 'content': content, 'truncated': truncated,

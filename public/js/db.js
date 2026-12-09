@@ -1,5 +1,5 @@
 // ========== db.js - 数据客户端（HTTP → 后台 SQLite）==========
-// 朱峰智能体无限 6.2.0
+// 朱峰智能体无限 6.3.0
 // 前端通过 HTTP 请求后台 server.py 的 SQLite 持久化服务
 // 降级策略: DB 离线时自动回退 localStorage
 
@@ -12,7 +12,9 @@ function _safeJson(res) {
         try { return JSON.parse(txt); }
         catch (e) {
             var snip = String(txt || '').replace(/\s+/g, ' ').slice(0, 120);
-            try { console.warn('[DB] 非 JSON 响应 status=' + res.status + ' body=' + String(txt || '').slice(0, 300)); } catch (e2) {}
+            // 【fix2#183】控制台不再拼接响应正文（正文可能含敏感内容，审计 #183）：
+            // 只记录状态码与响应长度，正文细节仅保留在异常消息的 120 字符 snippet 中供排障
+            try { console.warn('[DB] 非 JSON 响应 status=' + res.status + ' len=' + String(txt || '').length); } catch (e2) {}
             throw new Error('服务响应格式异常(HTTP ' + res.status + ')：' + (snip || '空响应'));
         }
     });
@@ -947,7 +949,10 @@ var DB = {
                 _sse_aggregated: true,
                 object: 'chat.completion',
                 choices: [{ index: 0, message: message, finish_reason: acc.finish_reason || 'stop' }],
-                _truncated: acc.finish_reason === 'length'
+                // 【断流检测 2026-12-04】既没收到 finish_reason 也没收到 [DONE] = 上游中途断流
+                //（连接被重置/代理掐断），半截内容必须按"被截断"处理（loop 侧自动续写），
+                // 不能借 || 'stop' 兜底包装成"正常完成"——那正是「回答一半就当最终答案收尾」的根因。
+                _truncated: acc.finish_reason === 'length' || (!acc.finish_reason && !acc.doneSeen)
             };
         }
 
@@ -977,7 +982,7 @@ var DB = {
                 if (line.indexOf('data:') !== 0) { if (line) _curEvent = ''; return; }
                 var payloadStr = line.slice(5).trim();
                 if (!payloadStr) return;
-                if (payloadStr === '[DONE]') { _curEvent = ''; return; }
+                if (payloadStr === '[DONE]') { acc.doneSeen = true; _curEvent = ''; return; }
                 try {
                     var obj = JSON.parse(payloadStr);
                 } catch (e) { return; }
@@ -1254,7 +1259,10 @@ var DB = {
                 _sse_aggregated: true,
                 object: 'chat.completion',
                 choices: [{ index: 0, message: message, finish_reason: acc.finish_reason || 'stop' }],
-                _truncated: acc.finish_reason === 'length'
+                // 【断流检测 2026-12-04】既没收到 finish_reason 也没收到 [DONE] = 上游中途断流
+                //（连接被重置/代理掐断），半截内容必须按"被截断"处理（loop 侧自动续写），
+                // 不能借 || 'stop' 兜底包装成"正常完成"——那正是「回答一半就当最终答案收尾」的根因。
+                _truncated: acc.finish_reason === 'length' || (!acc.finish_reason && !acc.doneSeen)
             };
         }
 
@@ -1264,7 +1272,7 @@ var DB = {
             var line = String(text).replace(/\r/g, '');
             if (line.indexOf('data:') !== 0) return;
             var payloadStr = line.slice(5).trim();
-            if (!payloadStr || payloadStr === '[DONE]') return;
+            if (!payloadStr || payloadStr === '[DONE]') { if (payloadStr === '[DONE]') acc.doneSeen = true; return; }
             var obj = null;
             try { obj = JSON.parse(payloadStr); } catch (e) { return; }
             if (!obj || typeof obj !== 'object' || !Array.isArray(obj.choices)) return;
@@ -1439,12 +1447,13 @@ if (typeof window !== 'undefined') { try { DB.init(); } catch(e) {} }
     try {
         if (typeof window === 'undefined' || !window.addEventListener) return;
         var _buf = {};
+        var _bufT = {}; // 【15组 L6】加权 token 估算缓冲
         var _timer = null;
         function _flush() {
             _timer = null;
             var ids = Object.keys(_buf);
             if (!ids.length) return;
-            var chunks = ids.map(function (k) { return { id: k, chars: _buf[k] }; });
+            var chunks = ids.map(function (k) { return { id: k, chars: _buf[k], tokens: _bufT[k] || 0 }; }); // 【15组 L6】+tokens 精确口径
             _buf = {};
             try {
                 fetch((window.DB && DB.BASE_URL || '') + '/api/tokstats/report', {
@@ -1459,7 +1468,11 @@ if (typeof window !== 'undefined') { try { DB.init(); } catch(e) {} }
             try {
                 var d = (ev && ev.detail) || {};
                 var sid = 'pg:' + (d.boxId || 'anon');
-                _buf[sid] = (_buf[sid] || 0) + ((d.content || '').length);
+                var _ct = String(d.content || '');
+                // 【15组 L6】全局 tok/s 上报精确化：chars 保留原语义（兼容），tokens=中英混合加权（CJK 1 / 其余 0.25）
+                var _cjk = (_ct.match(/[\u2E80-\u9FFF\u3000-\u303F\uF900-\uFAFF\uFF00-\uFFEF]/g) || []).length;
+                _buf[sid] = (_buf[sid] || 0) + _ct.length;
+                _bufT[sid] = (_bufT[sid] || 0) + Math.ceil(_cjk + (_ct.length - _cjk) * 0.25);
                 if (!_timer) _timer = setTimeout(_flush, 1500);
             } catch (e) {}
         });

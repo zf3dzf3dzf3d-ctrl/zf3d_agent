@@ -13,6 +13,15 @@
 import os
 import time
 
+
+TOOL_META = {
+    'capability': ['fs'],
+    'risk': 'medium',
+    'rw': 'w',
+    'idempotent': True,
+    'scope': 'append_worklog_md handler',
+}
+
 TOOL_NAME = 'append_worklog_md'
 
 # 已有日志文件的候选名（按优先级）

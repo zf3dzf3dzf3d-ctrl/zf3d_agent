@@ -1,18 +1,45 @@
 {
- "id": "route.legacy-post",
- "name": "POST巨链域路由（T2 尾巴）",
- "version": "1.0.0",
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "provides": "route_legacy_post",
- "depends": [],
- "zfVersion": ">=6.0.0",
- "description": "T2 尾巴（策划案v4）：POST巨链域逐字节插件化，源=domain_legacy_post.py；禁用经注册栈回栈恢复静态接线"
+  "id": "route.legacy-post",
+  "name": "POST巨链域路由（T2 尾巴）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "route_legacy_post",
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "description": "T2 尾巴（策划案v4）：POST巨链域逐字节插件化，源=domain_legacy_post.py；禁用经注册栈回栈恢复静态接线",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.legacy-post/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:23ef14ab4e6a85f953c6f4dbdc5b4c255002ba11318fd0a27034977fc5b7caad",
+    "sig": "352X0K16gvflm5N0CIbN2XtfiSWUu3Euiwf2up8R2eSf2XQFtSCqzY/jfxJ9ywdl7hMZwYM6oYtesvMWS/YHBA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

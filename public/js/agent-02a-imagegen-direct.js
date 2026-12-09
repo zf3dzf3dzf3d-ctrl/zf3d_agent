@@ -33,7 +33,8 @@ Object.assign(App, {
                 if (j.ok && d.url) {
                     var info = '\n\n- **模型**: ' + (d.channel_name || d.model) +
                                '\n- **尺寸**: ' + d.size +
-                               '\n- **文件**: ' + d.bytes + ' 字节';
+                               '\n- **文件**: ' + d.bytes + ' 字节' +
+                           '\n- **AI生成**: 本图为 AI 生成内容，可能存在错误与虚构，请自行核实（详见 /about.html）';
                     if (d.exhausted_today && d.exhausted_today.length) {
                         info += '\n- **今日额度已耗尽**: ' + d.exhausted_today.join(', ');
                     }

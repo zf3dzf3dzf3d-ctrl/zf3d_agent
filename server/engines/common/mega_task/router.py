@@ -67,6 +67,16 @@ def _post_chat(ctx, payload):
             req.add_header(k, str(v))
         except Exception:
             pass
+    # 【出域代理 Phase 3 2026-12-05】长任务派发前置闸（目标 URL 来自 ctx，配置可控面）
+    try:
+        import util_http as _uh
+        _why = _uh.gate(url, actor='mega_task_router', channel='llm')
+        if _why:
+            raise urllib.error.URLError('egress blocked: %s' % _why)
+    except urllib.error.URLError:
+        raise
+    except ImportError:
+        pass
     with urllib.request.urlopen(req, timeout=int(ctx.get('timeout') or 600)) as resp:
         raw = resp.read().decode('utf-8', 'replace')
     try:

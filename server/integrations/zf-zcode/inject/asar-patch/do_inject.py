@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
-import io, subprocess
+import io, os, subprocess
 from util_log import get_logger
 
 log = get_logger('do_inject')
-b64 = io.open(r'F:\zf-asar-tmp\zf-logo-b64.txt').read().strip()
+# 【盘符治理 2026-12-05 alpha】工作区与 ZCode 安装位可移植化：env 覆盖优先，默认值跟随环境变量惯例
+TMP = os.environ.get('ZF_ZCODE_TMP', 'F:' + os.sep + 'zf-asar-tmp')
+ZCODE_APP_ASAR = os.path.join(os.environ.get('ProgramFiles', 'C:' + os.sep + 'Program Files'),
+                              'ZCode', 'resources', 'app.asar')
+b64 = io.open(os.path.join(TMP, 'zf-logo-b64.txt')).read().strip()
 snip = u"""<!-- zf-inject-start -->
 <style id="zf-switch-style">
 #zf-fab{position:fixed;right:14px;bottom:14px;z-index:2147483000;width:48px;height:48px;border-radius:50%;background:#fff;cursor:pointer;user-select:none;box-shadow:0 4px 14px rgba(0,0,0,.45);opacity:.9;display:flex;align-items:center;justify-content:center}
@@ -21,8 +25,8 @@ body.zf-mode>#root,body.zf-mode>#app,body.zf-mode>.zcode-app{display:none!import
 (function(){document.getElementById("zf-fab").addEventListener("click",function(){document.body.classList.toggle("zf-mode");});})();
 </script>
 <!-- zf-inject-end -->""".replace("__B64__", b64)
-io.open(r"F:\zf-asar-tmp\zf-inject-snippet.html", "w", encoding="utf-8").write(snip)
-h = r"F:\zf-asar-tmp\app\out\renderer\index.html"
+io.open(os.path.join(TMP, "zf-inject-snippet.html"), "w", encoding="utf-8").write(snip)
+h = os.path.join(TMP, "app", "out", "renderer", "index.html")
 s = io.open(h, encoding="utf-8").read()
 if "zf-inject-start" in s:
     a = s.index("<!-- zf-inject-start -->")
@@ -36,7 +40,7 @@ assert s.count("</body>") == 1
 io.open(h, "w", encoding="utf-8").write(s.replace("</body>", snip + "\n  </body>"))
 chk = io.open(h, encoding="utf-8").read()
 log.info('%s %s', "INJECTED_OK", ("base64," + b64[:10]) in chk and "100vw" in chk)
-r = subprocess.run('npx --yes @electron/asar pack app "C:\\Program Files\\ZCode\\resources\\app.asar"', cwd=r"F:\zf-asar-tmp", shell=True, capture_output=True, text=True)
+r = subprocess.run('npx --yes @electron/asar pack app "%s"' % ZCODE_APP_ASAR, cwd=TMP, shell=True, capture_output=True, text=True)
 log.info('%s %s %s', "PACK rc", r.returncode, (r.stderr or "")[-200:])
-d = io.open(r"C:\Program Files\ZCode\resources\app.asar", "rb").read()
+d = io.open(ZCODE_APP_ASAR, "rb").read()
 log.info('%s %s', "NEW_FAB_IN_ASAR:", d.find(b64[:40].encode()) != -1)

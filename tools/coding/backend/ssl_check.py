@@ -6,6 +6,15 @@ import socket
 import ssl
 import datetime
 
+
+TOOL_META = {
+    'capability': ['fs', 'network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': True,
+    'scope': 'ssl_check handler',
+}
+
 TOOL_NAME = 'ssl_check'
 
 

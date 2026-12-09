@@ -6,6 +6,15 @@ import time
 import urllib.request
 import urllib.error
 
+
+TOOL_META = {
+    'capability': ['network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': True,
+    'scope': 'http_probe handler',
+}
+
 TOOL_NAME = 'http_probe'
 
 
@@ -16,6 +25,18 @@ def handle(body, ctx):
         return
     if not url.startswith(('http://', 'https://')):
         url = 'https://' + url
+    # 【修复 2026-12-04·foxtrot车道 #116a】出域闸门接线（与 net/download_file 同范式：
+    # gate 缺失时放行并留痕，可用性优先；block 即拦）
+    try:
+        from tools.coding.backend import _egress as _eg
+        if _eg is not None and hasattr(_eg, 'check'):
+            _dec, _reason = _eg.check('net', url, text=url, actor='http_probe')
+            if _dec == 'block':
+                ctx.send_json({'ok': False, 'url': url,
+                               'error': '[出域闸门] 探活请求被拦截: %s' % _reason})
+                return
+    except Exception:
+        pass
     method = (body.get('method') or 'GET').upper()
     try:
         timeout = max(1, min(float(body.get('timeout') or 10), 30))

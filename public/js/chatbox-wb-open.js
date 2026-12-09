@@ -187,7 +187,7 @@
 
     function wbErrToast(msg) {
         if (window.ToastStack && ToastStack.show) ToastStack.show(msg, 'error');
-        else alert(msg);
+        else _dlgAlert(msg);
     }
 
     // 落盘 + 打开（md/txt/html 完整页共用）：html 走沙箱预览弹窗，md/txt 进工作台文本页签。
@@ -481,6 +481,42 @@
         } catch (e) { /* 静默兜底，不影响消息渲染 */ }
     }
 
+    /* 【v2.1 全文路径 linkify（2026-12-05 alpha）】用户令：报告正文里所有 md/js/txt 等文本
+       文件路径都可点击打开工作台，不只表格首列。扩展名白名单防误伤普通句子（e.g.、v2.0 不命中），
+       已在链接/已链容器内的文本跳过防二次包裹。点击仍走 tools-06 文档级 .tool-path-link 委托。 */
+    var _zfExtRe = /\.(?:md|txt|js|py|json|css|html|htm|csv|log|yml|yaml|ini|toml|sh|bat|xml|svg|ts|jsx|tsx|java|c|cpp|h|go|rs|sql)$/i;
+    var _zfPathTokenRe = /(?:[A-Za-z0-9][A-Za-z0-9_.\-]*|[一-龥][一-龥0-9\-]*)(?:[\\/](?:[A-Za-z0-9][A-Za-z0-9_.\-]*|[一-龥][一-龥0-9\-]*))*\.(?:jsx|tsx|json|yaml|toml|html|java|xml|yml|csv|svg|ini|bat|css|cpp|txt|log|md|py|js|ts|htm|sh|c|h|go|rs)(?![A-Za-z0-9])/g;
+    function _zfLooksLikePath(s, text, start) {
+        if (!s || s.length > 300 || !_zfExtRe.test(s)) return false;
+        /* 前向粘连检查：命中前一位是标识符/CJK/路径符 → 是更长 token 的一部分（如「和bar.js」、URL），不链 */
+        if (start > 0 && /[一-龥A-Za-z0-9_./]/.test(text.charAt(start - 1))) return false;
+        return true;
+    }
+    function _zfLinkifyTextNode(node) {
+        var text = node.nodeValue || '';
+        if (!text || text.length < 4) return;
+        if (!(text.indexOf('/') >= 0 || text.indexOf('\\') >= 0 || /\.(?:md|txt|js|py|json|css|html|htm|csv|log|yml|yaml|ini|toml|sh|bat|xml|svg|ts|jsx|tsx|java|c|cpp|h|go|rs|sql)/.test(text))) return;
+        _zfPathTokenRe.lastIndex = 0;
+        var m, last = 0, hits = [];
+        while ((m = _zfPathTokenRe.exec(text)) !== null) {
+            if (_zfLooksLikePath(m[0], text, m.index)) hits.push({ s: m.index, e: m.index + m[0].length, p: m[0] });
+            if (m[0].length === 0) _zfPathTokenRe.lastIndex++;
+        }
+        if (!hits.length) return;
+        var frag = document.createDocumentFragment();
+        hits.forEach(function (h) {
+            if (h.s > last) frag.appendChild(document.createTextNode(text.slice(last, h.s)));
+            var span = document.createElement('span');
+            span.className = 'tool-path-link';
+            span.setAttribute('data-ftpath', h.p);
+            span.setAttribute('title', '点击在工作台查看该文件');
+            span.textContent = h.p;
+            frag.appendChild(span);
+            last = h.e;
+        });
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        node.parentNode.replaceChild(frag, node);
+    }
     // 【2026-11-23 按用户口径二次修正】工作台的入口是自验收表格里的【具体文件路径】，
     // 不是审核报告本身：报告渲染后把表格首列的文件路径 linkify 成 .tool-path-link
     // （复用 tools-06 的文档级委托：点击 → FileTree._openTextPreview / WBFileViewer
@@ -507,9 +543,85 @@
                     td.textContent = '';
                     td.appendChild(span);
                 });
+                /* 策略2（v2.1）：正文自由文本+行内码（code 内也是文本节点，TreeWalker 一并覆盖），
+                   跳过已链容器（.tool-path-link / a）内部防二次包裹 */
+                try {
+                    var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+                        acceptNode: function (n) {
+                            var p = n.parentNode;
+                            while (p && p !== body) {
+                                if (p.classList && (p.classList.contains('tool-path-link') || p.tagName === 'A')) return NodeFilter.FILTER_REJECT;
+                                p = p.parentNode;
+                            }
+                            return NodeFilter.FILTER_ACCEPT;
+                        }
+                    });
+                    var twNodes = [];
+                    while (walker.nextNode()) twNodes.push(walker.currentNode);
+                    twNodes.forEach(_zfLinkifyTextNode);
+                } catch (eW) { /* 无 TreeWalker 时静默降级为仅表格模式 */ }
             });
         } catch (e) { /* 静默兜底 */ }
     }
+
+    /* 【2026-12-02 用户令】自验收表格文件名可点击：self-check-inline 表格首列路径 linkify，
+       点击 → POST /api/self-check/view-diff 取本对话该文件 git diff → 工作台查看器 diff
+       视图打开（只看不同，非全文）。MutationObserver 兜底覆盖三种渲染路径：
+       实时流（agent-02-loop-core）/ 重启恢复（app.js）/ 历史补载（chatbox-11-lazy-history）。 */
+    function enhanceSelfCheckTables(root) {
+        try {
+            var scope = root || document;
+            var tables = scope.querySelectorAll('.self-check-inline:not([data-sc-linked]) table tbody tr');
+            Array.prototype.forEach.call(tables, function (tr) {
+                var tb = tr.closest ? tr.closest('.self-check-inline') : null;
+                if (!tb) return;
+                tb.setAttribute('data-sc-linked', '1');
+                var td = tr.querySelector('td');
+                if (!td || td.querySelector('.tool-path-link')) return;
+                var raw = (td.textContent || '').replace(/\s+/g, '');
+                if (!raw || raw.length > 160) return;
+                if (!(/[\\/]/.test(raw) || /\.[A-Za-z0-9]{1,8}$/.test(raw))) return;
+                var span = document.createElement('span');
+                span.className = 'tool-path-link self-check-diff-link';
+                span.setAttribute('data-scfile', raw);
+                span.setAttribute('title', '点击在工作台查看该文件本次改动（只看不同）');
+                span.textContent = raw;
+                td.textContent = '';
+                td.appendChild(span);
+            });
+        } catch (e) { /* 静默兜底，不影响消息渲染 */ }
+    }
+
+    // 文档级委托：点击自验收表格内的 diff 链接 → 查看器 openDiff（与 ZFWbOpen 的整文件打开互不影响）
+    document.addEventListener('click', function (e) {
+        var el = e.target && e.target.closest ? e.target.closest('.self-check-diff-link') : null;
+        if (!el) return;
+        e.stopPropagation();
+        var file = el.getAttribute('data-scfile');
+        if (!file) return;
+        var chatId = '';
+        try {
+            var box = el.closest('.chatbox');
+            chatId = (box && box.dataset && box.dataset.chatId) || (window.App && App.getChatId && App.getChatId(box)) || '';
+        } catch (eC) {}
+        if (window.WBFileViewer && typeof window.WBFileViewer.openDiff === 'function') {
+            window.WBFileViewer.openDiff(file, file, chatId);
+        }
+    });
+
+    // MutationObserver：自验收表格可能晚于本轮脚本渲染（实时/恢复/补载三条路径），统一监听
+    (function _watchSelfCheckTables() {
+        var tick = function () { enhanceSelfCheckTables(document); };
+        tick();
+        try {
+            var mo = new MutationObserver(function (muts) {
+                for (var i = 0; i < muts.length; i++) {
+                    if (muts[i].addedNodes && muts[i].addedNodes.length) { tick(); break; }
+                }
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+        } catch (eO) {}
+    })();
 
     window.ZFWbOpen = { enhance: enhance, enhanceReport: enhanceReport, saveAndOpen: saveAndOpen };
 })();

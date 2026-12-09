@@ -171,7 +171,7 @@
       body: JSON.stringify({ target: target })
     }).then(function (r) { return r.json(); })
       .then(function (r) {
-        if (!r || !r.ok) alert('打开失败：' + ((r && r.err) || '未知错误'));
+        if (!r || !r.ok) _dlgAlert('打开失败：' + ((r && r.err) || '未知错误'));
         var dlg = document.getElementById('hwDriverDlg'); if (dlg) dlg.remove();
       });
   }
@@ -179,8 +179,14 @@
   /* ---------- 生命周期 ---------- */
   function startLive() {
     stopLive();
-    var tick = function () { api('/api/hw/live').then(function (d) { if (d && d.ok) renderLive(d); }); };
+    /* 【2026-11-30 减负】面板最小化(.zf-min)或页面切后台时跳过 5s 实时刷新（WMI 查询较重，前台无感知） */
+    function _hwGate() {
+      var b = state.body;
+      return b && document.contains(b) && !document.hidden && !(b.closest && b.closest('.zf-min'));
+    }
+    var tick = function () { if (!_hwGate()) return; api('/api/hw/live').then(function (d) { if (d && d.ok) renderLive(d); }); };
     var tickX = function () {
+      if (!_hwGate()) return;
       var el = state.body && state.body.querySelector('#hwExtra');
       if (el) api('/api/hw/extra').then(function (x) { renderExtra(el, x); });
     };

@@ -149,23 +149,15 @@ Object.assign(App, {
 
             return new Promise(function(resolve) {
                 
-                                // ===== 防卡死(3)：ask_user 模态框超时兜底 =====
+                                // ===== settle 守护：askResolve 幂等防重 =====
+                                // 【2026-12-02 用户令】用户菜单不应有时间限制：已移除原 300s 超时兜底，
+                                // 询问菜单将一直等待用户回答，直到用户提交/取消为止（排队逻辑不受影响）。
                                 var askSettled = false;
-                                var askTimer = null;
                                 function askResolve(v) {
                                     if (askSettled) return;
                                     askSettled = true;
-                                    if (askTimer) { clearTimeout(askTimer); askTimer = null; }
                                     resolve(v);
                                 }
-                                askTimer = setTimeout(function() {
-                                    // 【超时语义修正】超时≠用户取消：cancelled=true 会让循环停止对话；
-                                    // 超时应把"未回答"如实回传给模型，由模型决定继续推进还是收尾。
-                                    askResolve({ success: false, _timeout: true, question: question, answer: '', message: '等待用户输入超时（5 分钟无回答）。用户可能不在电脑前。请基于已有信息继续推进任务，或用 task_complete 收尾并说明在等用户哪项输入。', tool: 'ask_user' });
-                                    try { if (modal && modal.parentNode) modal.parentNode.removeChild(modal); } catch(e){}
-                                    try { Store.addLog('warn', (chat && chat.id) || '', 'ask-user-timeout', 'ask_user 等待用户回答超时(300s)，已回传超时结果继续循环: ' + String(question).slice(0, 80)); } catch(e2) {}
-                                    if (self._askUserQueue && self._askUserQueue.length > 0) { var _nq = self._askUserQueue.shift(); setTimeout(function(){ self.askUser(_nq.toolArgs, _nq.box, _nq.chat).then(_nq.resolve); }, 300); }
-                                }, 300000);
                 
                 // 排队机制：如果已有一个询问弹窗在等用户回答，新请求排队等待，不替换
                 var existing = document.getElementById('askUserModalGlobal');

@@ -22,7 +22,7 @@
     else { window.open('/canvas/进化树/pod.html', '_blank'); }   // 兜底：viewer.html已收敛删除，pod.html为唯一入口
   }, true);
   try { document.currentScript.insertAdjacentHTML('afterend', html); }
-  catch (e) { document.write(html); }
+  catch (e) { (document.body || document.documentElement).insertAdjacentHTML('beforeend', html); } /* 【fix2#181】document.write 兜底移除：页面加载后再调用会清空整个文档（审计 #181），改尾部安全插入 */
 })();
 
 /* ===== 底部状态栏：导航地图开关（裸线形图标，进化树按钮右侧） =====

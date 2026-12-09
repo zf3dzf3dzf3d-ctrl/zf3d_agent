@@ -1,18 +1,45 @@
 {
- "id": "route.growth-fengkong",
- "name": "成长/风控域路由（T2 尾巴）",
- "version": "1.0.0",
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "provides": "route_growth_fengkong",
- "depends": [],
- "zfVersion": ">=6.0.0",
- "description": "T2 尾巴（策划案v4）：成长/风控域逐字节插件化，源=domain_growth_fengkong.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线"
+  "id": "route.growth-fengkong",
+  "name": "成长/风控域路由（T2 尾巴）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "route_growth_fengkong",
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "description": "T2 尾巴（策划案v4）：成长/风控域逐字节插件化，源=domain_growth_fengkong.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.growth-fengkong/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:409cd428649d4b0f3e0bf094f05e9a7327150ae6f5b5f67d1da76113e8fcc1ae",
+    "sig": "KmCFItKHtQe2nKqajUTPRkZmvrAjurXGRtAE5aY2Pef06zZQLUx00zoQ7Cm2Zsp+bzhZIPtl3h2ueHYyCdNeBA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

@@ -6,6 +6,16 @@
 # 【修复】模块级状态（重构拆分时丢失定义，导致预热线程 NameError 崩溃）
 # 【20261123 补】handler 路径同样引用裸名 os/parse_qs/_thumb_sem 而定义丢失，
 # /api/fs/thumb 每次请求 NameError 被底部大 except 兜成 500（缩略图功能静默残废）；此处补齐
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import threading as _thumb_th
 from urllib.parse import parse_qs
@@ -48,8 +58,8 @@ def _make_thumb_bytes(rp):
         # draft 仅对 JPEG 生效，PNG/WebP 自动忽略，无副作用
         try:
             img.draft('RGB', (_THUMB_SIZE, _THUMB_SIZE))
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/project_fs_thumb.py:L51", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if img.mode not in ('RGB', 'L'):
             # PNG 等透明图先铺白底再转 RGB，保证缩略图背景不透明
             if img.mode in ('RGBA', 'LA', 'PA') or (img.mode == 'P' and 'transparency' in img.info):
@@ -247,8 +257,8 @@ def _handle_fs_thumb(self, parsed):
                             _st = os.stat(_p)
                             _total += _st.st_size
                             _items.append((_st.st_mtime, _st.st_size, _p))
-                        except OSError:
-                            pass
+                        except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/project_fs_thumb.py:L250", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     if _total > 200 * 1024 * 1024 and len(_sample) >= len(_files):
                         _items.sort()
                         _need = _total - 150 * 1024 * 1024
@@ -258,10 +268,10 @@ def _handle_fs_thumb(self, parsed):
                             try:
                                 os.remove(_p)
                                 _need -= _sz
-                            except OSError:
-                                pass
-                except Exception:
-                    pass
+                            except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                                _dbg("server/routes/project_fs_thumb.py:L261", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/project_fs_thumb.py:L263", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if cache_path and os.path.isfile(cache_path) and os.path.getsize(cache_path) > 0:
             _thumb_done.add(rp)
             with open(cache_path, 'rb') as f:
@@ -287,14 +297,14 @@ def _handle_fs_thumb(self, parsed):
         finally:
             with _thumb_inflight_lock:
                 _thumb_user_active -= 1
-    except (BrokenPipeError, ConnectionResetError):
-        pass
+    except (BrokenPipeError, ConnectionResetError) as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/project_fs_thumb.py:L290", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     except Exception as e:
         log.error(f'[GET /api/fs/thumb] 500 错误: {e}')
         try:
             self._send_error(str(e), 500)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/project_fs_thumb.py:L296", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _thumb_process(self, rp, cache_path, _skip_dup, MIME, ext):
@@ -330,8 +340,8 @@ def _thumb_process(self, rp, cache_path, _skip_dup, MIME, ext):
                 f.write(content)
             os.replace(tmp, cache_path)
             _thumb_done.add(rp)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/project_fs_thumb.py:L333", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     if content is None:
         # 回退：直接吐原图
         with open(rp, 'rb') as f:

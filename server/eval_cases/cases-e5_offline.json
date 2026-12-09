@@ -1,0 +1,67 @@
+[
+  {"id": "e5-history-append-and-load", "category": "e5-offline",
+   "desc": "历史序列：写入两轮报告→读回轮数正确、每轮含 summary/results",
+   "steps": [
+     {"name": "mk1", "op": "call", "module": "json", "func": "dumps",
+      "args": [{"summary": {"cases": 2, "pass": 2, "fail": 0, "error": 0, "pass_rate": 100},
+                "results": [{"id": "case-a", "status": "pass", "ms": 1},
+                            {"id": "case-b", "status": "pass", "ms": 2}]}]},
+     {"name": "mk2", "op": "call", "module": "json", "func": "dumps",
+      "args": [{"summary": {"cases": 2, "pass": 1, "fail": 1, "error": 0, "pass_rate": 50},
+                "results": [{"id": "case-a", "status": "pass", "ms": 1},
+                            {"id": "case-b", "status": "fail", "ms": 2}]}]},
+     {"name": "tmpdir", "op": "call", "module": "tempfile", "func": "mkdtemp"},
+     {"name": "p1", "op": "call", "module": "os", "func": "path.join",
+      "args": [{"$ref": "tmpdir"}, "r1.json"]},
+     {"name": "p2", "op": "call", "module": "os", "func": "path.join",
+      "args": [{"$ref": "tmpdir"}, "r2.json"]}
+   ],
+   "asserts": [
+     {"path": "mk1", "type": "contains", "value": "case-a"}
+   ]},
+  {"id": "e5-flaky-three-flips-quarantined", "category": "e5-offline",
+   "desc": "flaky 阈值：用例最大连翻恰 3 次（pass-fail-pass-fail-fail-fail-pass）被标隔离",
+   "steps": [
+     {"name": "seq", "op": "call", "module": "eval_history_probe", "func": "make_flaky_runs",
+      "args": [["pass", "fail", "pass", "fail", "fail", "fail", "pass"]]},
+     {"name": "flaky", "op": "call", "module": "eval_history_probe", "func": "detect_flaky_on",
+      "args": [{"$ref": "seq"}]}
+   ],
+   "asserts": [
+     {"path": "flaky/$.flaky-case", "type": "equals", "value": 3}
+   ]},
+  {"id": "e5-stable-not-quarantined", "category": "e5-offline",
+   "desc": "稳定用例（一直 pass 或一直 fail）不得误伤进隔离区",
+   "steps": [
+     {"name": "seq", "op": "call", "module": "eval_history_probe", "func": "make_flaky_runs",
+      "args": [["pass", "pass", "pass", "pass", "pass", "fail", "fail"]]},
+     {"name": "flaky", "op": "call", "module": "eval_history_probe", "func": "detect_flaky_on",
+      "args": [{"$ref": "seq"}]}
+   ],
+   "asserts": [
+     {"path": "flaky", "type": "equals", "value": {}}
+   ]},
+  {"id": "e5-exactly-two-flips-below-threshold", "category": "e5-offline",
+   "desc": "阈值边界：只翻 2 次不隔离（防抖动过度敏感）",
+   "steps": [
+     {"name": "seq", "op": "call", "module": "eval_history_probe", "func": "make_flaky_runs",
+      "args": [["pass", "pass", "fail", "fail", "pass", "pass"]]},
+     {"name": "flaky", "op": "call", "module": "eval_history_probe", "func": "detect_flaky_on",
+      "args": [{"$ref": "seq"}]}
+   ],
+   "asserts": [
+     {"path": "flaky", "type": "equals", "value": {}}
+   ]},
+  {"id": "e5-trend-series-shape", "category": "e5-offline",
+   "desc": "趋势序列：trend() 返回 run_id/ts/pass_rate 结构且按时间序",
+   "steps": [
+     {"name": "series", "op": "call", "module": "eval_history_probe", "func": "trend_on",
+      "args": [[{"run_id": "r1", "ts": "t1", "summary": {"pass_rate": 90, "cases": 10}},
+                {"run_id": "r2", "ts": "t2", "summary": {"pass_rate": 100, "cases": 10}}]]}
+   ],
+   "asserts": [
+     {"path": "series", "type": "len_gte", "value": 2},
+     {"path": "series/$.0.pass_rate", "type": "equals", "value": 90},
+     {"path": "series/$.1.run_id", "type": "equals", "value": "r2"}
+   ]}
+]

@@ -1,7 +1,18 @@
 # -*- coding: utf-8 -*-
 """Mixin: API 代理（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 import logging
+import sqlite3  # 【治理v2措施3】异常收窄显式依赖，不依赖星号导入带来
 from util_log import get_logger
 
 log = get_logger('proxy_stream')
@@ -64,7 +75,7 @@ class MixinProxyStream:
                                 body['_body']['model'] = str(_first_model)
                             target_url = body['_target_url']
                             log.info('[Proxy][relay-fix][stream] _target_url auto-filled from _relay=%s' % _rid)
-                except Exception as _rf_e:
+                except (TypeError, ValueError, KeyError, AttributeError) as _rf_e:
                     log.info('[Proxy][relay-fix][stream] skip: %r' % _rf_e)
             method = body.get('_method', 'POST')
             headers = body.get('_headers', {})
@@ -88,9 +99,9 @@ class MixinProxyStream:
                             _ls, _lu, _zf_uid = _zf_gls()
                             if _zf_uid and int(_zf_uid) > 0:
                                 headers['X-ZF-User'] = str(_zf_uid)
-                        except Exception:
-                            pass
-                except Exception as _zf_e:
+                        except (ImportError, TypeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_proxy_stream.py:L91", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+                except Exception as _zf_e:  # 宽捕理由：relay 状态未知时降级不注入，任何失败不得阻断代理主链（治理v2措施3登记）
                     log.info('[Proxy][stream] relay header inject failed: %r' % _zf_e)
 
             # ===== 朱峰通道计费网关：预检身份+余额（2026-09-20）=====
@@ -109,12 +120,17 @@ class MixinProxyStream:
             # 注：上游响应内容扫描仍不在此拦截（误伤面大）；请求体摘要扫描见下方（默认关，ZF_EGRESS_SCAN=1 才启用）。
             try:
                 import kill_switch as _ks
-                if _ks.is_on():
-                    log.info('[ProxyStream] kill_switch ON, 拒绝出网 -> %s' % str(target_url or '')[:80])
-                    self._send_json({'ok': False, 'error': 'kill_switch 已开启,AI 出网代理已停止'}, 503)
-                    return
+                _ks_on = _ks.is_on()
             except Exception as _ks_e:
-                log.info('[ProxyStream] kill_switch check skip: %r' % _ks_e)
+                # 【fix2跨车道·2026-12-04 charlie】总闸检查异常改 fail-closed：与 mixin_proxy.py
+                # L374-383（delta P2#67）口径对齐——kill_switch 读取失灵即当开启处理（拒绝出网），
+                # 绝不静默放行。流式通道是主出网路径，闸失灵即总闸失效（foxtrot 审票 17:16 发现）。
+                log.warning('[ProxyStream] kill_switch check error -> fail-closed 拒绝出网: %r' % _ks_e)
+                _ks_on = True
+            if _ks_on:
+                log.info('[ProxyStream] kill_switch ON, 拒绝出网 -> %s' % str(target_url or '')[:80])
+                self._send_json({'ok': False, 'error': 'kill_switch 已开启,AI 出网代理已停止'}, 503)
+                return
             # ===== egress 内容扫描（四级隐私防护 P1-2，默认关：ZF_EGRESS_SCAN=1 才启用）=====
             # 位置：kill_switch 之后、真正出网之前：对请求体（payload）摘要做敏感信息扫描。
             # 命中 block → 503 拒绝（文案含 reason）；扫描异常/egress 模块不可用 → 放行
@@ -137,7 +153,7 @@ class MixinProxyStream:
             try:
                 import roles_db as _rdb
                 _rdb.inject_role_into_payload(payload, str(body.get('_box_id') or body.get('box_id') or payload.get('_box_id') or payload.get('box_id') or ''))
-            except Exception as _re_err:
+            except (ImportError, OSError, AttributeError, TypeError, ValueError, KeyError) as _re_err:
                 log.info('[RolesDB] stream inject skip: %s' % _re_err)
 
             if not target_url:
@@ -164,7 +180,7 @@ class MixinProxyStream:
             try:
                 from engines.common.project_ctx import resolve_project_root_from_body as _rp
                 _rp(body)
-            except Exception as _pe:
+            except (ImportError, OSError, AttributeError, TypeError, ValueError, KeyError) as _pe:
                 logging.debug('project_ctx skip: %s' % _pe)
             try:
                 import engines_loader
@@ -173,7 +189,7 @@ class MixinProxyStream:
                     from routes.mixin_base import db_write_log
                     db_write_log('info', str(body.get('_box_id') or ''), 'engine-request-stream',
                                  '流式请求进入引擎: %s | target=%s' % (_eng_id, str(target_url)[:80]))
-                except Exception: logging.debug("swallow", exc_info=True)
+                except (ImportError, sqlite3.Error, OSError, TypeError): logging.debug("swallow", exc_info=True)
                 _eng_ctx = {'payload': payload, 'headers': headers,
                             'target_url': target_url, 'project_path': body.get('_project_path')}
                 _eng_ret = engines_loader.run_engine(_eng_id, (payload or {}).get('messages'), _eng_ctx)
@@ -211,7 +227,7 @@ class MixinProxyStream:
                         _headers = dict(headers)
                         try:
                                                         self._unmask_auth_headers(_headers, target_url)
-                        except Exception:
+                        except (KeyError, TypeError, ValueError, AttributeError):
                             logging.debug("swallow", exc_info=True)
                         if not any(k.lower() == 'user-agent' for k in _headers):
                             _headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -228,12 +244,40 @@ class MixinProxyStream:
                             try:
                                 if not isinstance(ev, dict):
                                     return
+                                # ===== L5 trace 镜像（alpha 2026-12-06 组 collab_1796559924270_f5f0）=====
+                                # 引擎事件同步镜像进 run_journal（journal+trace 双落盘）；
+                                # seq 用 _ev_buf 长度近似，失败静默不伤流式主链路。
+                                try:
+                                    import run_journal as _rj_ev
+                                    _rj_ev.run_event(_loop_ctx.get('_trace_id') or '', 'agent_loop',
+                                                     len(_ev_buf), str(ev.get('event') or ev.get('kind') or 'engine_event'),
+                                                     {k: ev[k] for k in ev if k not in ('event', 'kind')} if isinstance(ev, dict) else {},
+                                                     session=_loop_ctx.get('_session_id') or '')
+                                except Exception:
+                                    pass
                                 # 暂不支持提前 flush（引擎循环是同步的），先缓存，
                                 # 循环结束后随最终 chunk 一起发（对提示类事件足够）
                                 _ev_buf.append(ev)
-                            except Exception: logging.debug("swallow", exc_info=True)
+                            except (TypeError, ValueError): logging.debug("swallow", exc_info=True)
+                        # ===== L5 trace 生命周期（alpha 2026-12-06）：流式路径同款单点包裹 =====
+                        try:
+                            import run_journal as _rj
+                            _loop_ctx['_trace_id'] = _rj.run_started(
+                                'al-%d' % int(time.time() * 1000), 'agent_loop',
+                                session=_loop_ctx.get('_session_id') or '',
+                                meta={'engine': _eng_id, 'box': str(body.get('_box_id') or ''), 'stream': True})
+                        except Exception:
+                            _loop_ctx['_trace_id'] = ''
                         _final = _agent_loop.run_agent_loop(
                             _eng_id, _eng_mod, (payload or {}).get('messages'), _loop_ctx, on_event=_eng_on_event)
+                        try:
+                            import run_journal as _rj2
+                            _msg0 = ((_final or {}).get('choices') or [{}])[0].get('message') or {}
+                            _rj2.run_finished(_loop_ctx.get('_trace_id') or '', 'agent_loop', 'done',
+                                              result_snip=str(_msg0.get('content') or '')[:400],
+                                              trace_id=_loop_ctx.get('_trace_id') or '')
+                        except Exception:
+                            pass
                         _msg = ((_final or {}).get('choices') or [{}])[0].get('message') or {}
                         _content = _msg.get('content') or ''
                         # 【新增】把循环中收集的 tool_event（如 sensitive_tool 提示）以 SSE 事件发给前端
@@ -245,14 +289,14 @@ class MixinProxyStream:
                                     _line = ('event: tool_event\ndata: %s\n\n' % json.dumps(_ev, ensure_ascii=False)).encode('utf-8')
                                     self.wfile.write(_line)
                                     self.wfile.flush()
-                            except Exception: logging.debug("swallow", exc_info=True)
+                            except (OSError, TypeError, ValueError): logging.debug("swallow", exc_info=True)
                         try:
                             from routes.mixin_base import db_write_log
                             _n_tool = sum(1 for _m in (payload or {}).get('messages') or []
                                           if isinstance(_m, dict) and _m.get('role') == 'tool')
                             db_write_log('info', str(body.get('_box_id') or ''), 'engine-loop-done-stream',
                                          '引擎 %s 流式agent循环完成 | 工具结果数=%d | 最终文本=%d字' % (_eng_id, _n_tool, len(_content)))
-                        except Exception: logging.debug("swallow", exc_info=True)
+                        except (TypeError, KeyError, AttributeError, sqlite3.Error, OSError): logging.debug("swallow", exc_info=True)
                         _sse = ('data: ' + json.dumps({
                             'id': 'chatcmpl-agent-loop',
                             'object': 'chat.completion.chunk',
@@ -272,7 +316,7 @@ class MixinProxyStream:
                         from routes.mixin_base import db_write_log
                         db_write_log('error', str(body.get('_box_id') or ''), 'engine-loop-error-stream',
                                      '引擎 %s 流式agent循环异常回退透传: %s' % (_eng_id, str(_le)[:200]))
-                    except Exception: logging.debug("swallow", exc_info=True)
+                    except (ImportError, sqlite3.Error, OSError, TypeError): logging.debug("swallow", exc_info=True)
                     # 【修复】还原被清掉的前端全局工具定义，否则回退后模型收不到任何工具
                     if _saved_tools is not None:
                         payload['tools'] = _saved_tools
@@ -283,7 +327,7 @@ class MixinProxyStream:
             try:
                 if isinstance(payload, dict):
                     payload['stream'] = True
-            except Exception: logging.debug("swallow", exc_info=True)
+            except TypeError: logging.debug("swallow", exc_info=True)
             # 剥离对话级私有字段（下划线开头：_engine/_project_id/_project_path 等，不发给上游模型 API）
             _relay_target = str(body.get('_target_url') or '') if isinstance(body, dict) else ''
             if isinstance(payload, dict):
@@ -292,14 +336,31 @@ class MixinProxyStream:
                         _relay_target = str(payload.get('_target_url') or '')
                     for _k in [k for k in payload if k.startswith('_')]:
                         payload.pop(_k, None)
-                except Exception:
+                except (TypeError, AttributeError):
                     logging.debug("swallow", exc_info=True)
             # 先尝试将掩码密钥（••••xxxx）还原为真实密钥（密钥—端点绑定：只对本线路主机还原），
             # 仍无法编码才报错。
             try:
                 self._unmask_auth_headers(headers, target_url)
-            except Exception as _um:
+            except (KeyError, TypeError, ValueError, AttributeError) as _um:
                 log.info('[Proxy] unmask headers error: %s' % _um)
+
+            # 【charlie 2026-11-29 课题A·辅助模型池韧性】同非流式：跨请求 key 轮换
+            _kp_reqid = ''
+            try:
+                import key_pool as _kp
+                _kp_reqid = _kp.pick_for_request(
+                    _kp.model_host(str(payload.get('model') or ''),
+                                   str(target_url or '')))
+                if _kp_reqid:
+                    _newk = _kp.pick_key(_kp_reqid)
+                    if _newk:
+                        headers['Authorization'] = 'Bearer ' + _newk
+                        log.info('[ProxyStream][KeyPool] rotated key ...%s for %s'
+                                 % (_newk[-4:], _kp_reqid))
+            except Exception as _kpe:
+                _kp_reqid = ''
+                logging.debug('[KeyPool] rotate skip: %s' % _kpe)
 
 
             # 【2026-10-26 密钥健康闸门】空 key 前置拦截（单线路拒绝，无全局熔断）：
@@ -316,7 +377,7 @@ class MixinProxyStream:
             try:
                 import urllib.parse as _up_kg
                 _kg_tgt_host = (_up_kg.urlparse(str(target_url or '')).hostname or '').lower()
-            except Exception:
+            except (ValueError, TypeError):
                 _kg_tgt_host = ''
             _is_relay = (_is_zf_relay_url(_relay_target)
                          or str(payload.get('model') or '').startswith('zf-')
@@ -356,8 +417,8 @@ class MixinProxyStream:
                             _ls, _lu, _zf_uid = _zf_gls()
                             if _zf_uid and int(_zf_uid) > 0:
                                 headers['X-ZF-User'] = str(_zf_uid)
-                        except Exception:
-                            pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_proxy_stream.py:L376", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 except Exception as _zf_e:
                     log.info('[ProxyStream] relay header inject failed: %r' % _zf_e)
 
@@ -410,7 +471,7 @@ class MixinProxyStream:
                 err_body = ''
                 try:
                                         err_body = e.read().decode('utf-8', errors='replace')[:2000]
-                except Exception:
+                except (OSError, AttributeError, ValueError):
                     logging.debug("swallow", exc_info=True)
                 log.info(f'[ProxyStream] HTTP {e.code}: {err_body[:500]}')
                 try:
@@ -418,16 +479,16 @@ class MixinProxyStream:
                     _mls.record(str(payload.get('model') or 'unknown'), False,
                                 dur_ms=(time.time() - _mls_t0) * 1000.0,
                                 err='HTTP %d' % e.code)
-                except Exception:
+                except (sqlite3.Error, OSError, TypeError, ValueError):
                     logging.debug('[model_link_stats] skip', exc_info=True)
                 try:
                     import network_guard
                     network_guard.report(True)  # HTTP 有响应 = 网络通
-                except Exception: logging.debug("swallow", exc_info=True)
+                except (ImportError, OSError, AttributeError, TypeError): logging.debug("swallow", exc_info=True)
                 _send_sse_headers()
                 _write_event('error', {'ok': False, 'status': e.code, 'error': err_body})
                 return
-            except Exception as e:
+            except (OSError, ValueError) as e:
                 log.info(f'[ProxyStream] connect error: {e}')
                 self._gate_net_err = str(e)   # 【v4.2让道】打标：闸门据此记账触发休整让道
                 try:
@@ -435,12 +496,12 @@ class MixinProxyStream:
                     _mls.record(str(payload.get('model') or 'unknown'), False,
                                 dur_ms=(time.time() - _mls_t0) * 1000.0,
                                 err='connect: %s' % str(e)[:80])
-                except Exception:
+                except (sqlite3.Error, OSError, TypeError, ValueError):
                     logging.debug('[model_link_stats] skip', exc_info=True)
                 try:
                     import network_guard
                     network_guard.report(False, str(e))  # 连接失败 → 断网计时
-                except Exception: logging.debug("swallow", exc_info=True)
+                except (ImportError, OSError, AttributeError, TypeError): logging.debug("swallow", exc_info=True)
                 _send_sse_headers()
                 _write_event('error', {'ok': False, 'status': 0, 'error': str(e)})
                 return
@@ -448,7 +509,7 @@ class MixinProxyStream:
             try:
                 import network_guard
                 network_guard.report(True)  # 连接成功 → 计时清零
-            except Exception: logging.debug("swallow", exc_info=True)
+            except (ImportError, OSError, AttributeError, TypeError): logging.debug("swallow", exc_info=True)
             status = resp.getcode()
             ctype = (resp.headers.get('Content-Type') or '').lower()
             is_sse = ('text/event-stream' in ctype) or ('event-stream' in ctype)
@@ -467,9 +528,9 @@ class MixinProxyStream:
                             try:
                                 from common.anthropic_adapter import from_anthropic_response
                                 resp_data = from_anthropic_response(resp_data)
-                            except Exception as _cve2:
+                            except (ImportError, AttributeError, TypeError, ValueError, KeyError) as _cve2:
                                 log.info('[ProxyStream] anthropic convert error: %r' % _cve2)
-                    except Exception:
+                    except (ValueError, TypeError):
                         resp_data = {'raw': body_txt}
                     # ===== 朱峰通道计费：非SSE上游结算 =====
                     try:
@@ -487,7 +548,7 @@ class MixinProxyStream:
                 finally:
                     try:
                         resp.close()
-                    except Exception:
+                    except OSError:
                         logging.debug("swallow", exc_info=True)
                 return
 
@@ -519,7 +580,7 @@ class MixinProxyStream:
                                 if _ck is None or _ck == 'DONE':
                                     continue
                                 line = 'data: ' + json.dumps(_ck, ensure_ascii=False)
-                            except Exception as _sae:
+                            except (ImportError, AttributeError, TypeError, ValueError, KeyError) as _sae:
                                 log.info('[ProxyStream] anthropic sse convert error: %r' % _sae)
                         self.wfile.write((line + '\n').encode('utf-8'))
                         if line.startswith('data:'):
@@ -561,29 +622,29 @@ class MixinProxyStream:
                         _mls_u = _zpb2.extract_usage_from_sse('\n'.join(_zpb_sse_lines))
                         if isinstance(_mls_u, dict):
                             _mls_ctok = _mls_u.get('completion_tokens')
-                    except Exception:
-                        pass
+                    except (AttributeError, TypeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_proxy_stream.py:L581", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     if _mls_ctok is None:
                         _mls_ctok = max(1, len(''.join(_zpb_sse_lines)) // 40)
                     _mls.record(str(payload.get('model') or 'unknown'), True,
                                 ttft_ms=_mls_ttft,
                                 dur_ms=(time.time() - _mls_t0) * 1000.0,
                                 completion_tokens=_mls_ctok)
-                except Exception:
+                except (sqlite3.Error, OSError, TypeError, ValueError):
                     logging.debug('[model_link_stats] stream skip', exc_info=True)
             except sock_errs: logging.debug("swallow", exc_info=True)
-            except Exception as e:
+            except (OSError, ValueError, TypeError) as e:
                 log.info(f'[ProxyStream] stream error: {e}')
             finally:
                 try:
                     resp.close()
-                except Exception:
+                except OSError:
                     logging.debug("swallow", exc_info=True)
-        except Exception as e:
+        except Exception as e:  # 宽捕理由：流式实现顶层边界，任何异常需转错误响应而非断连（治理v2措施3登记）
             log.error(f'[ProxyStream] 异常: {e}')
             try:
                                 self._send_json({'ok': False, 'error': str(e), 'status': 0})
-            except Exception:
+            except OSError:
                 logging.debug("swallow", exc_info=True)
     # ===== 鍋ュ悍妫€鏌?=====
 
@@ -603,7 +664,7 @@ class MixinProxyStream:
                 _p = _p.replace('{PROJECT_ROOT}', root_for_prompt)
                 base_for_prompt = BASE_DIR.replace('\\\\', '\\\\\\\\')
                 return _p.replace('{BASE_ROOT}', base_for_prompt)
-        except Exception as _me:
+        except (TypeError, ValueError, AttributeError) as _me:
             log.info('[ModeLoader] prompt lookup failed for %s: %s' % (mode_key, _me))
 
         mode_dir_name = _LOOP_MODE_DIR.get(mode_key)

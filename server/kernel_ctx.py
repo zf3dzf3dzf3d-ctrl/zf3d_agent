@@ -4,6 +4,8 @@ import hmac
 import sqlite3
 import threading
 
+import plugin_caps  # 【插件生态攻坚 2026-12-05 bravo】能力分级授权引擎（resolve_caps/cap_check）
+
 from kernel_core import get_admin_token, PluginStore  # noqa: F401  认证/存储单点复用
 
 
@@ -29,7 +31,10 @@ class PluginContext:
         self._kernel = kernel
         self.manifest = manifest
         self.id = manifest["id"]
-        self.caps = set(manifest.get("capabilities", []))
+        # 【插件生态攻坚 2026-12-05 bravo】实际授予集走 plugin_caps.resolve_caps：
+        # spec 1 = capabilities 全量；spec 2 = requiredCaps ∪ (optionalCaps ∩ 用户已授
+        # plugin_cap_grants.json)。越闸走 cap_check（L2+ 授予与一切拒绝记审计）。
+        self.caps = plugin_caps.resolve_caps(manifest)
         self.log = _PluginLogger(self.id)
         self.event = _CtxEvent(kernel.bus, self)
         self.http = _CtxHttp(kernel, self)
@@ -52,9 +57,19 @@ class PluginContext:
         self._schedule_items.append({"interval": seconds, "job": job, "name": name or self.id})
         self._kernel.register_schedule(self.id, self._schedule_items[-1])
 
+    def contribute(self, point, value):
+        # 【插件生态攻坚 2026-12-05 bravo】运行时多点贡献（contributions 扩展点，
+        # 对标 VS Code contributes）：需 contribute 能力；点命名字规约 domain.point。
+        self._cap("contribute")
+        if not isinstance(point, str) or not point or "." not in point:
+            raise ValueError("contribution point must be 'domain.point': %r" % (point,))
+        self._kernel.contributions.add_runtime(self.id, point, value)
+
     def _cap(self, cap):
-        if cap not in self.caps:
-            raise PermissionError("plugin %s lacks capability: %s" % (self.id, cap))
+        # 【插件生态攻坚 2026-12-05 bravo】闸门下放 plugin_caps.cap_check：
+        # 无权 raise PermissionError（语义不变），L2+ 授予与一切拒绝记能力审计
+        # （环缓冲 + plugin_cap_audit.jsonl），越权可追溯。
+        plugin_caps.cap_check(self.id, cap, self.caps, manifest=self.manifest)
 
 
 class _PluginLogger:
@@ -131,8 +146,17 @@ class _CtxTool:
 
     def register(self, tool_def):
         self._ctx._cap("tool.register")
-        self._kernel.tools[tool_def["name"]] = {**tool_def, "_plugin": self._ctx.id}
-        self._kernel.mounts.append({"plugin": self._ctx.id, "kind": "tool", "target": tool_def["name"]})
+        # 【fix3#158】核心工具名保护：插件不得覆盖内核内置工具注册表项；
+        # 写入持 kernel._lock（RLock）与 scan/load 并发路径互斥，防字典竞态。
+        name = str(tool_def.get("name") or '')
+        if not name:
+            raise ValueError("tool name required")
+        existing = self._kernel.tools.get(name)
+        if existing is not None and not existing.get("_plugin"):
+            raise PermissionError("plugin %s 不得覆盖核心工具: %s" % (self._ctx.id, name))
+        with self._kernel._lock:
+            self._kernel.tools[name] = {**tool_def, "_plugin": self._ctx.id}
+            self._kernel.mounts.append({"plugin": self._ctx.id, "kind": "tool", "target": name})
 
 
 class _CtxUi:
@@ -176,7 +200,15 @@ class _CtxDb:
         return self._conn
 
     def _guard(self, sql):
-        head = str(sql).lstrip().lower()
+        # 【fix3#57】先剥注释再检查：原实现 head.startswith 可被 "--x\nATTACH ..."
+        # 绕过（首行注释掩护后续危险语句）。剥掉 -- 行注释与 /* */ 块注释后，
+        # 首条真实语句必须仍然安全（缺注释纯空白语句视为空放行）。
+        import re as _re
+        s = _re.sub(r'/\*.*?\*/', ' ', str(sql), flags=_re.S)
+        s = _re.sub(r'--[^\n]*', ' ', s)
+        head = s.lstrip().lower()
+        if not head:
+            return
         for bad in self._FORBIDDEN:
             if head.startswith(bad):
                 raise PermissionError("ctx.db 禁止 %s（命名空间沙箱）" % bad.upper())

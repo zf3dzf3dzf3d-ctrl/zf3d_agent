@@ -27,6 +27,72 @@
         return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
     }
 
+    // ──【Git攻坚 2026-12-05 bravo】以下四个 helper 对标 GitLens 体验增强──
+    // ref 分类：git 装饰 token（"HEAD -> main"/"origin/main"/"tag: v1"/裸本地分支名）拆类
+    // 修复原缺陷：headRe=/^(HEAD|origin)/ 把非 HEAD 提交上的本地分支 ref 过滤掉了，
+    // 图谱上除 HEAD 外看不到任何本地分支指针位置。
+    function _classifyRefs(refs) {
+        var cur = null, locals = [], remotes = [], tags = [], other = [];
+        (refs || []).forEach(function(r) {
+            var m = r.match(/^HEAD\s*->\s*(.+)$/);
+            if (m) { cur = m[1]; return; }
+            if (r === 'HEAD' || r.indexOf('HEAD detached') === 0) { other.push(r); return; }
+            if (r === 'origin/HEAD') return; // 纯噪音
+            if (r.indexOf('tag:') === 0) { tags.push(r.slice(4).trim()); return; }
+            if (r.indexOf('origin/') === 0 || r.indexOf('upstream/') === 0) { remotes.push(r); return; }
+            locals.push(r);
+        });
+        return { cur: cur, locals: locals, remotes: remotes, tags: tags, other: other };
+    }
+
+    // Conventional Commits 类型徽章（feat/fix/docs/refactor/perf/test/build/ci/chore/revert
+    // + 本系统自有 [自动快照]/[AI] 前缀），对标 GitLens 语义着色
+    var CC_COLORS = { feat: '#81c784', fix: '#e57373', docs: '#4fc3f7', style: '#b39ddb',
+        refactor: '#ffd54f', perf: '#ffb74d', test: '#4db6ac', build: '#90a4ae',
+        ci: '#90a4ae', chore: '#90a4ae', revert: '#f48fb1', snap: '#7889a3', ai: '#4fc3f7' };
+    // GitMoji 识别【P2-3 bravo 2026-12-05】：消息以 emoji 开头（gitmoji.dev）时徽章附加 emoji，
+    // 与后端 git_semantic._LEAD_EMOJI_RE 同码位区间，ES5 用 codePointAt 处理代理对
+    function _leadEmoji(s) {
+        if (!s) return '';
+        var cp = s.codePointAt(0);
+        if ((cp >= 0x1F300 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF)) {
+            var m = s.match(/^(\S+)\s+/);
+            return m ? m[1] : '';
+        }
+        return '';
+    }
+    function _ccBadge(subject) {
+        var s = String(subject || ''), t = null, moji = _leadEmoji(s);
+        if (s.indexOf('[自动快照]') === 0) t = 'snap';
+        else if (s.indexOf('[AI]') === 0) t = 'ai';
+        else {
+            var m = s.replace(/^(\S+\s+)?/, function (pre) {
+                return _leadEmoji(pre) ? '' : pre;  // 剥掉前导 emoji 再匹配 CC 类型
+            }).match(/^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\([^)]*\))?!?:/i);
+            if (m) t = m[1].toLowerCase();
+        }
+        if (!t) return '';
+        var col = CC_COLORS[t] || '#8a94a8';
+        var label = ((t === 'snap') ? '快照' : (t === 'ai') ? 'AI' : t) + (moji ? ' ' + moji : '');
+        return '<span class="gg-cc" style="color:' + col + ';border-color:' + col + '55;background:' + col + '1a">' + label + '</span>';
+    }
+
+    // 分支名稳定配色（同分支全图同色，对标 GitLens branch coloring）
+    function _branchColor(name) {
+        var h = 0, s = String(name || '');
+        for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return COLORS[h % COLORS.length];
+    }
+
+    // 轻量 toast（复制反馈）
+    function _toast(msg) {
+        var t = document.createElement('div');
+        t.className = 'gg-toast';
+        t.textContent = msg;
+        document.body.appendChild(t);
+        setTimeout(function() { t.remove(); }, 1600);
+    }
+
     function _close() {
         var old = document.querySelector('.gg-overlay');
         if (old) old.remove();
@@ -159,17 +225,22 @@
                 var commits = res.commits || [];
                 var layout = _layout(commits);
                 var svgRes = _svg(layout.nodes, layout.laneCount);
-                var headRe = /^(HEAD|origin)/;
                 var rows = layout.nodes.map(function(n, i) {
                     var c = n.c;
-                    var refs = (c.refs || []).filter(function(r) { return headRe.test(r); });
-                    return '<div class="gg-row" style="height:' + svgRes.rowH + 'px">' +
+                    var rc = _classifyRefs(c.refs);
+                    var refHtml = '';
+                    if (rc.cur) refHtml += '<span class="gg-ref gg-ref-cur">' + _esc(rc.cur) + '</span>';
+                    rc.locals.forEach(function(r) { refHtml += '<span class="gg-ref gg-ref-local" title="' + _esc(r) + '">' + _esc(r) + '</span>'; });
+                    rc.remotes.forEach(function(r) { refHtml += '<span class="gg-ref gg-ref-remote" title="' + _esc(r) + '">' + _esc(r.replace(/^(origin|upstream)\//, '')) + '</span>'; });
+                    rc.tags.forEach(function(r) { refHtml += '<span class="gg-ref gg-ref-tag" title="' + _esc(r) + '">🏷' + _esc(r) + '</span>'; });
+                    rc.other.forEach(function(r) { refHtml += '<span class="gg-ref">' + _esc(r) + '</span>'; });
+                    return '<div class="gg-row gg-clickable" data-hash="' + _esc(c.hash) + '" style="height:' + svgRes.rowH + 'px">' +
                         '<span class="gg-gutter"><svg width="44" height="' + svgRes.rowH + '" viewBox="0 0 44 ' + svgRes.rowH + '">' +
                             svgRes.perRow[i] +
                         '</svg></span>' +
                         '<span class="gg-t-col">' + _esc(_fmtTime(c.time)) + '</span>' +
-                        '<span class="gg-ref-col">' + (refs.length ? _esc(refs.join(' ')) : '') + '</span>' +
-                        '<span class="gg-msg-col" title="' + _esc(c.subject) + '">' + _esc(c.subject) + '</span>' +
+                        '<span class="gg-ref-col">' + refHtml + '</span>' +
+                        '<span class="gg-msg-col" title="' + _esc(c.subject) + '">' + _ccBadge(c.subject) + _esc(c.subject) + '</span>' +
                         '<span class="gg-auth-col">' + _esc(c.author || '') + '</span>' +
                     '</div>';
                 }).join('');
@@ -192,7 +263,7 @@
                             (branches.length ?
                                 branches.map(function(b) {
                                     return '<div class="gg-branch" data-hash="' + _esc(b.hash) + '">' +
-                                        '<span class="gg-dot" style="background:' + COLORS[0] + '"></span>' +
+                                        '<span class="gg-dot" style="background:' + _branchColor(b.name) + '"></span>' +
                                         '<span class="gg-bname" title="' + _esc(b.name) + '">' + _esc(b.name) + '</span>' +
                                         '<span class="gg-bwhen">' + _esc(b.when || '') + '</span>' +
                                     '</div>';
@@ -200,6 +271,17 @@
                                 '<div class="gg-empty">无分支</div>') +
                         '</div>' +
                     '</div>';
+                // 【Git攻坚 2026-12-05 bravo】行点击：复制提交 hash（对标 GitLens 提交交互）
+                Array.prototype.forEach.call(body.querySelectorAll('.gg-row[data-hash]'), function(row) {
+                    row.addEventListener('click', function() {
+                        var h = row.getAttribute('data-hash') || '';
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(h).then(
+                                function() { _toast('已复制提交 ' + h); },
+                                function() { _toast('提交 ' + h); });
+                        } else { _toast('提交 ' + h); }
+                    });
+                });
             })
             .catch(function(err) {
                 ov.querySelector('.gg-body').innerHTML = '<div class="gg-error">❌ ' + _esc(err) + '</div>';
@@ -242,7 +324,17 @@
             '.gg-dot{width:10px;height:10px;border-radius:50%;flex:none;}' +
             '.gg-bname{color:#e8edf5;font-family:Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;}' +
             '.gg-bwhen{color:#8a94a8;font-size:11px;flex:none;}' +
-            '.gg-empty{color:#5a6478;font-size:13px;padding:12px;}';
+            '.gg-empty{color:#5a6478;font-size:13px;padding:12px;}' +
+            /* 【Git攻坚 2026-12-05 bravo】语义徽章/ref 分类/行交互样式 */
+            '.gg-cc{display:inline-block;font-size:10px;line-height:1;padding:2px 5px;margin-right:6px;border:1px solid;border-radius:4px;font-family:Consolas,monospace;vertical-align:1px;}' +
+            '.gg-ref{display:inline-block;font-size:10px;line-height:1;padding:2px 5px;margin-right:4px;border-radius:4px;background:#1f2736;color:#8a94a8;font-family:Consolas,monospace;white-space:nowrap;}' +
+            '.gg-ref-cur{background:#15406a;color:#4fc3f7;font-weight:600;}' +
+            '.gg-ref-local{color:#81c784;}' +
+            '.gg-ref-remote{color:#b39ddb;}' +
+            '.gg-ref-tag{color:#ffd54f;}' +
+            '.gg-clickable{cursor:pointer;}' +
+            '.gg-clickable:hover{background:#1f2736;}' +
+            '.gg-toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#1b2130;border:1px solid #2c3446;color:#e8edf5;font-size:12px;padding:8px 14px;border-radius:8px;z-index:99999;box-shadow:0 6px 20px rgba(0,0,0,.4);}';
         document.head.appendChild(st);
     })();
 

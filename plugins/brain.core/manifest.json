@@ -2,10 +2,35 @@
   "id": "brain.core",
   "name": "主脑（桥接）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "engine",
   "description": "主脑观察线程插件化：桥接 server/brain 旧轨 start_brain_thread（单一真源不复制），S4 阶段绞杀者过渡。",
-  "capabilities": ["schedule.every", "log.write"],
   "provides": "brain",
-  "entry": {"py": "main.py"}
+  "entry": {
+    "py": "main.py"
+  },
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "schedules-tasks",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册定时任务（后台行为）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:fb93a581e63c3e87e7223cb5220e337693d463271845da1dbc5aa8547113636b",
+    "sig": "nBH4sD9ARWl/3oBZ8hbYw3FX3uD15P3xeKjAUBzjmE8/CAEmL4UCm91UHsTSjozeik0bQlzW8LYU4M7z3/8LAA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "schedule.every",
+    "log.write"
+  ]
 }

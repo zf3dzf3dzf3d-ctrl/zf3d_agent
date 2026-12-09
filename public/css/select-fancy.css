@@ -1,0 +1,141 @@
+/* =====================================================================
+   select-fancy.css —— 全系统下拉框高级动画化（A线·bravo 2026-12-05）
+   ---------------------------------------------------------------------
+   覆盖策略：元素级选择器 select，零 HTML/JS 改动即可覆盖全站所有
+   动态注入的下拉框（主工作台 56 处 + 独立页 10 处）。
+   动画原则：只用 transform / opacity / box-shadow / background（GPU友好，
+   不触发 layout）；prefers-reduced-motion 自动降级。
+   主题适配：跟随 --bg/--border/--text 与 data-theme="light"。
+   ===================================================================== */
+
+/* ---------- 1. 本体升级：渐变描边 + 悬浮抬升 + 焦点光环 ---------- */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 8px;
+  border: 1px solid var(--border, #333344);
+  background:
+    linear-gradient(145deg,
+      color-mix(in srgb, var(--bg-card, #1e1e2e) 92%, transparent),
+      color-mix(in srgb, var(--bg, #16161e) 96%, transparent));
+  color: var(--text, #e8e8f0);
+  transition:
+    border-color .22s cubic-bezier(.4, 0, .2, 1),
+    box-shadow .25s cubic-bezier(.4, 0, .2, 1),
+    transform .18s cubic-bezier(.34, 1.4, .64, 1),
+    background-color .2s ease;
+  cursor: pointer;
+  outline: none;
+}
+
+/* 悬浮：微抬升 + 边框点亮 */
+select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--blue, #1c80e0) 55%, var(--border, #333344));
+  box-shadow:
+    0 3px 10px rgba(0, 0, 0, .28),
+    0 0 0 1px color-mix(in srgb, var(--blue, #1c80e0) 22%, transparent);
+  transform: translateY(-1px);
+}
+
+/* 焦点：青蓝呼吸光环（高级感核心） */
+select:focus-visible,
+select.zf-sel-focus {
+  border-color: var(--blue, #1c80e0);
+  animation: zfSelGlow 2.2s ease-in-out infinite;
+}
+@keyframes zfSelGlow {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue, #1c80e0) 16%, transparent),
+                           0 0 12px color-mix(in srgb, var(--blue, #1c80e0) 24%, transparent); }
+  50%      { box-shadow: 0 0 0 5px color-mix(in srgb, var(--blue, #1c80e0) 10%, transparent),
+                           0 0 22px color-mix(in srgb, var(--blue, #1c80e0) 40%, transparent); }
+}
+
+/* 按下瞬间：轻缩回弹 */
+select:active:not(:disabled) {
+  transform: translateY(0) scale(.985);
+  transition-duration: .08s;
+}
+
+/* 禁用态降透明 */
+select:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+/* ---------- 2. 自定义箭头：渐变 V 形 + 展开旋转 180° ---------- */
+select {
+  padding-right: 26px;               /* 给箭头留位（不影响已有 padding 的场合由最小值兜底） */
+  background-image:
+    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 3.4L9 1' fill='none' stroke='%236fa8ff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 10px 6px;
+}
+select.zf-sel-open {
+  background-position: right 9px center;
+  /* 展开时箭头翻转：用第二层背景做旋转态（background-image 无法 transition，换 transform 层不可行于原生 select，
+     故用「翻转后的箭头图」+ 透明度切换近似动画） */
+  background-image:
+    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 4.6L5 1.2 9 4.6' fill='none' stroke='%238fc0ff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* ---------- 3. 选项脉冲：change 时轻微彩虹闪光（JS 加 .zf-sel-pulse） ---------- */
+select.zf-sel-pulse {
+  animation: zfSelPulse .55s cubic-bezier(.4, 0, .2, 1);
+}
+@keyframes zfSelPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(64, 200, 255, .45); }
+  45%  { box-shadow: 0 0 0 6px rgba(64, 200, 255, .12),
+                     0 0 18px rgba(140, 90, 255, .30); }
+  100% { box-shadow: 0 0 0 0 rgba(64, 200, 255, 0); }
+}
+
+/* ---------- 4. 原生弹层 option（尽浏览器所能：暗色底/圆角/间距感） ---------- */
+select option {
+  background: var(--bg-card, #1e1e2e);
+  color: var(--text, #e8e8f0);
+  padding: 6px 10px;
+}
+select option:checked {
+  background: color-mix(in srgb, var(--blue, #1c80e0) 30%, var(--bg-card, #1e1e2e));
+  color: #fff;
+}
+
+/* ---------- 5. 档位型下拉标记（供 B线 彩色滑块组件识别；无 B线 时无害） ---------- */
+select[data-zf-tier] {
+  border-color: color-mix(in srgb, var(--blue, #1c80e0) 40%, var(--border, #333344));
+}
+
+/* ---------- 6. 亮色主题适配 ---------- */
+[data-theme="light"] select {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 3.4L9 1' fill='none' stroke='%233a6fd8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: 0 1px 2px rgba(30, 40, 70, .06);
+}
+[data-theme="light"] select:hover:not(:disabled) {
+  box-shadow: 0 3px 10px rgba(30, 40, 70, .14),
+              0 0 0 1px color-mix(in srgb, var(--blue, #1c80e0) 20%, transparent);
+}
+[data-theme="light"] select option { background: #fff; color: #1c2330; }
+[data-theme="light"] select option:checked { background: #dbe7ff; color: #12224a; }
+
+/* ---------- 7. 可访问性：减少动效偏好 → 全部动画归零 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  select,
+  select:hover:not(:disabled),
+  select:active:not(:disabled),
+  select.zf-sel-focus,
+  select.zf-sel-pulse {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ---------- 8. 边界保护：画布/对话流里极小 select 不抬升（防行高抖动） ---------- */
+#canvasContent select,
+.chatbox select {
+  transform: none;                    /* 画布内节点密集，禁 translateY 防挤压布局 */
+}
+#canvasContent select:hover:not(:disabled),
+.chatbox select:hover:not(:disabled) {
+  transform: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--blue, #1c80e0) 26%, transparent),
+              0 0 8px color-mix(in srgb, var(--blue, #1c80e0) 18%, transparent);
+}

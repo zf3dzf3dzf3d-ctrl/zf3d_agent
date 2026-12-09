@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>vclick-B3-E2E</title>
+<style>
+body{font-family:Segoe UI;margin:0;padding:40px;background:#f4f6f8}
+.btn{display:inline-block;padding:10px 22px;margin:8px;background:#1F4E79;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:15px}
+.btn:hover{background:#16395c}
+.panel{margin-top:30px;padding:20px;background:#fff;border:1px solid #ddd;border-radius:8px;max-width:560px}
+#status{margin-top:16px;font-size:18px;font-weight:bold;color:#0a7d32}
+</style></head>
+<body>
+<h2>vclick B3 E2E 测试页</h2>
+<button class="btn" id="b1" onclick="hit('B1')">按钮一 B1</button>
+<button class="btn" id="b2" onclick="hit('B2')">按钮二 B2</button>
+<button class="btn" id="b3" onclick="hit('B3')">按钮三 B3</button>
+<div class="panel">
+  <p>这是测试面板区域。语义候选收集应把上面三个 button 元素列为候选（tag=button, 含文本）。</p>
+  <a href="#" id="link1" onclick="hit('L1');return false;">示例链接 L1</a>
+</div>
+<div id="status"></div>
+<script>
+function hit(n){document.getElementById('status').textContent='HIT:'+n+' @'+new Date().toLocaleTimeString();}
+</script>
+</body></html>

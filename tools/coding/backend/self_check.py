@@ -37,6 +37,12 @@ _REG_MAX = 500   # 上限保护（2026-09-14：20 太小，多对话并发时会
 _REG_TTL = 7 * 24 * 3600   # 起点快照最长保留 7 天，过期视为丢失（防长期残留）
 _DETAIL_MAX_FILES = 15   # 明细最多列出多少个文件，超出折叠
 
+# 【2026-12-02 用户令】自验收文件点击查看 diff：finish 后保留 (起点,终点,文件清单)
+# 供前端点击表格文件名时按 chatId 查询该文件的 git diff（只看不同）。
+_LASTDIFF_FILE = 'self_check_lastdiff.json'
+_LASTDIFF_MAX = 40          # 只保留最近 40 个对话的快照对（防无限膨胀）
+_DIFF_MAX_LINES = 400       # 单文件 diff 最多返回行数（超出截断提示）
+
 _CREATE_FLAGS = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -81,10 +87,31 @@ def _save_registry(reg, err_out=None):
             err_out.append('_save_registry: ' + repr(e))
 
 
-def _git(path, args):
-    """执行 git 命令，返回 (exit_code, stdout, stderr)。带超时防卡死（2026-09-22）。"""
+def _snapshot_git_env(path=None):
+    """【2026-12-04 #98 补强】保护性快照提交的 env：ZF_SNAPSHOT_COMMIT=nonce。
+
+    惰性 import server/git_cmd_utils.snapshot_env（防 tools→server 顶层循环依赖）；
+    nonce 不可用时返回 None（继承环境，钩子退通道1 判断，快照不阻断）。"""
+    try:
+        import sys as _sys
+        _srv = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))), 'server')
+        if _srv not in _sys.path:
+            _sys.path.insert(0, _srv)
+        from git_cmd_utils import snapshot_env
+        return snapshot_env()
+    except Exception:
+        return None
+
+
+def _git(path, args, env=None):
+    """执行 git 命令，返回 (exit_code, stdout, stderr)。带超时防卡死（2026-09-22）。
+
+    env（可选，2026-12-04 #98 补强）：保护性快照提交携带
+    ZF_SNAPSHOT_COMMIT=nonce（server.git_cmd_utils.snapshot_env），钩子按
+    private/snapshot_nonce.txt 对账放行；None 时继承进程环境行为不变。"""
     cmd = ['git'] + list(args)
-    r = git_async.run(cmd, cwd=path)
+    r = git_async.run(cmd, cwd=path, env=env)
     return r.returncode, (r.stdout or '').strip(), (r.stderr or '').strip()
 
 
@@ -247,8 +274,7 @@ def _guard_hygiene(path):
             if is_new and _fprot is not None:
                 d = os.path.dirname(fp)
                 if os.path.abspath(d) == os.path.abspath(path):
-                    base_ok = os.path.basename(f).lower() in _fprot._ROOT_OK_NAMES \
-                        or os.path.splitext(f)[1].lower() in _fprot._ROOT_OK_EXTS
+                    base_ok = os.path.basename(f).lower() in _fprot._ROOT_OK_NAMES
                     if not base_ok:
                         with open(fp, 'rb') as fh:
                             _work = fh.read()
@@ -260,6 +286,58 @@ def _guard_hygiene(path):
                         continue
         except Exception as _ge:
             print('[guard-hygiene] [警告] guard 处理 %s 时异常：%r' % (f, _ge))
+    # 【P4 2026-12-04 bravo】五查收尾顺带清扫超龄隔离副本（48h → zf-trash）
+    _sweep_stale_quarantine(path)
+
+
+# 【P4 评分卡冲刺 2026-12-04 bravo】隔离副本保留窗口：48h 超龄自动转 zf-trash
+_QUARANTINE_MAX_AGE_SEC = 48 * 3600
+
+
+def _sweep_stale_quarantine(path) -> None:
+    """【P4 2026-12-04 bravo·评分卡组 collab_1796334101476_218d】超龄隔离副本清扫。
+
+    _quarantine_worktree 只进不出，private/rollback_quarantine/ 会持续堆积
+    （评分卡 P4「工作区卫生」实测：单次扫描见 180MB 级旧副本）。本函数在
+    _guard_hygiene 每次入库巡检时顺带执行：mtime 超过 48h 的隔离副本移入
+    zf-trash/quarantine_expired/（产品回收站，另有 30 天自动清兜底），
+    quarantine.log 留痕「超龄转移」——绝不静默删除，只转移。
+    只动顶层文件；子目录（人工整理的证据区）与 quarantine.log 不碰。
+    """
+    quarantine_dir = os.path.join(path, _QUARANTINE_DIR)
+    if not os.path.isdir(quarantine_dir):
+        return
+    cutoff = time.time() - _QUARANTINE_MAX_AGE_SEC
+    trash_dir = os.path.join(path, 'zf-trash', 'quarantine_expired')
+    n_moved = 0
+    try:
+        for qf in os.listdir(quarantine_dir):
+            if qf == 'quarantine.log':
+                continue
+            qp = os.path.join(quarantine_dir, qf)
+            if not os.path.isfile(qp):
+                continue  # 子目录不动
+            try:
+                if os.path.getmtime(qp) > cutoff:
+                    continue
+                os.makedirs(trash_dir, exist_ok=True)
+                dst = os.path.join(trash_dir, qf)
+                if os.path.exists(dst):
+                    dst = os.path.join(trash_dir,
+                                       time.strftime('%Y%m%d_%H%M%S') + '_' + qf)
+                os.rename(qp, dst)
+                n_moved += 1
+            except Exception as _se:
+                print('[guard-hygiene] [警告] 超龄清扫 %s 失败：%r' % (qf, _se))
+        if n_moved:
+            with open(os.path.join(quarantine_dir, 'quarantine.log'),
+                      'a', encoding='utf-8') as lf:
+                lf.write('%s | 超龄清扫 | %d 个 48h 前隔离副本 | 移入 zf-trash/quarantine_expired/\n'
+                         % (time.strftime('%Y-%m-%d %H:%M:%S'), n_moved))
+            print('[guard-hygiene] 超龄清扫: %d 个隔离副本(>48h)已移入 '
+                  'zf-trash/quarantine_expired/' % n_moved)
+    except Exception as _ge:
+        print('[guard-hygiene] [警告] 超龄清扫异常：%r' % _ge)
 
 
 # 兼容别名：旧调用点与文档沿用旧名
@@ -345,7 +423,7 @@ def _commit_selective(path, msg, names):
     if a_code != 0:
         return None
     _guard_hygiene(path)   # 【2026-11-22】选择性提交同样过入库卫生五查
-    c_code, c_out, c_err = _git(path, ['-c', 'zf.snapshot=1', 'commit', '-m', msg, '-q'])  # zf.snapshot=1 = 保护性快照：钩子的反模式硬拦截对其放行并留痕
+    c_code, c_out, c_err = _git(path, ['-c', 'zf.snapshot=1', 'commit', '-m', msg, '-q'], env=_snapshot_git_env())  # zf.snapshot=1 = 保护性快照留痕（钩子通道1），真防伪凭据 nonce 走 env【2026-12-04 #98 补强】
     if c_code != 0:
         # 【2026-11-22 复审修复】nothing to commit 输出在 stdout（原只查 stderr，
         # 永远匹配不上 → 被误判为失败 → 回退全量 add -A，恰好卷入他人在途改动）。
@@ -401,7 +479,7 @@ def _commit_with_heal(path, msg, err_out=None):
         # 【2026-11-22】入库卫生五查必须在 add -A 之后跑（此前挂在 add 之前
         # 会因暂存区为空而空转，等于没设防）。
         _guard_hygiene(path)
-        c_code, c_out, c_err = _git(path, ['-c', 'zf.snapshot=1', 'commit', '-m', msg, '--allow-empty', '-q'])  # 同上：保护性快照
+        c_code, c_out, c_err = _git(path, ['-c', 'zf.snapshot=1', 'commit', '-m', msg, '--allow-empty', '-q'], env=_snapshot_git_env())  # 同上：保护性快照，nonce 走 env【#98 补强】
         if c_code != 0:
             return c_code, c_out, c_err
         # 提交成功后校验：不允许残留已跟踪文件的未提交改动（?? 未跟踪不拦，
@@ -506,6 +584,39 @@ def _take_snapshot(path, pending_names=None, chat_id='', answer_text='', err_out
             if _head0 and h != _head0:
                 return _amend_msg_to_actual(path, h, msg)
             return h
+    # 【alpha 2026-11-28 抢入库根治】全量回退收紧：add -A 会把其他并发对话的在途
+    # 改动一并卷走（实锤：691eec3 起点[问]快照收走了 charlie 的 collab_channel.py
+    # 在途修复，人工提交时发现改动已被抢入库）。收紧为：本对话 pending 清单非空时
+    # 按【清单+未跟踪账外新文件】提交——未跟踪(??)文件不进任何对话的 pending 账本
+    # （write 工具只记 M 态已知文件），不补收会漏账；已跟踪的他人 M/D 态在途改动
+    # 一律不碰，留给归属会话自己提交。清单为空时才退回全量（fail-open 兜底）。
+    if pending_names and _SNAPSHOT_SELECTIVE:
+        try:
+            from tools.coding.backend.git_save_step import _pending_path
+            _pp = _pending_path(path, chat_id=chat_id)
+            _own = [n for n in pending_names if isinstance(n, str)]
+            if _own and os.path.isfile(_pp):
+                _own = list(dict.fromkeys(_own))  # 去重保序
+        except Exception:
+            _own = list(pending_names)
+        c0, out0, _ = _git(path, ['status', '--porcelain'])
+        if c0 == 0 and _own:
+            _tracked = [l[3:].strip().strip('"').replace(os.sep, '/')
+                        for l in (out0 or '').splitlines()
+                        if l.strip() and not l.startswith('??')]
+            _untracked = [l[3:].strip().strip('"').replace(os.sep, '/')
+                          for l in (out0 or '').splitlines()
+                          if l.strip() and l.startswith('??')]
+            _take = [n for n in _own if n in _tracked] + _untracked
+            if _take:
+                # 【echo 2026-12-03 补漏】此回退路径原先 commit 成功后不调 amend——
+                # 预拼 msg 的「（修改…）」清单同样可能含 gitignore 挡掉的文件，
+                # 与实际入库不符且永不修正；对齐主路径 L508-513 语义补齐。
+                _head1 = _head_short(path)
+                if _commit_selective(path, msg, _take):
+                    if _head1 and _head_short(path) != _head1:
+                        return _amend_msg_to_actual(path, _head_short(path), msg)
+                    return _head_short(path)
     h = _commit_with_heal(path, msg, err_out=err_out)
     if h:
         h = _amend_msg_to_actual(path, h, msg)
@@ -552,11 +663,26 @@ def _amend_msg_to_actual(path, h, orig_msg=''):  # 【2026-11-24 快照归因改
             _at = _head_txt.rfind(' @ ')
             if _at > 0:
                 _head_txt = _head_txt[:_at].strip()
+            # 【echo 2026-12-03 双清单矛盾修正】剥离旧 message 预拼的文件清单括注：
+            # _end_message 按 pending 账本拼的「（修改 X, Y 等5个）」可能含被 .gitignore
+            # 挡掉的临时件（实锤 cbf5ace8：前半列 5 个 temp/_tmp_*/debug_* 实际入库 0 个），
+            # 与下方「实际改动」真实清单并存即自相矛盾、误导审计归因，故只保留真实清单。
+            # 只剥形如「（修改 …, …/… 等 N 个）」或「（实际改动: …）」的尾部括注，防误伤自然语句。
+            while _head_txt.endswith('）'):
+                _l = _head_txt.rfind('（')
+                if _l <= 0:
+                    break
+                _paren = _head_txt[_l:]
+                _is_list = (('实际改动' in _paren)
+                            or (_paren.startswith('（修改') and (',' in _paren or '等' in _paren)))
+                if not _is_list:
+                    break
+                _head_txt = _head_txt[:_l].strip()
         if not _head_txt:
             _head_txt = 'chore: 快照'
         new_msg = ('[自动快照] %s（实际改动: %s） @ %s'
                    % (_head_txt, names, stamp))
-        a, _, _ = _git(path, ['-c', 'zf.snapshot=1', 'commit', '--amend', '-m', new_msg, '-q'])  # 同上：保护性快照
+        a, _, _ = _git(path, ['-c', 'zf.snapshot=1', 'commit', '--amend', '-m', new_msg, '-q'], env=_snapshot_git_env())  # 同上：保护性快照，nonce 走 env【#98 补强】
         if a == 0:
             c2, head2, _ = _git(path, ['rev-parse', '--short', 'HEAD'])
             if c2 == 0 and head2.strip():
@@ -658,6 +784,87 @@ def _fmt_detail(detail):
     return lines
 
 
+def _load_lastdiff():
+    """读 lastdiff 注册表 {chatId: {project, startCommit, endCommit, files{}}}。"""
+    p = os.path.join(_BASE, STATE_DIR, _LASTDIFF_FILE)
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_lastdiff(d):
+    try:
+        os.makedirs(os.path.join(_BASE, STATE_DIR), exist_ok=True)
+        p = os.path.join(_BASE, STATE_DIR, _LASTDIFF_FILE)
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(d, f, ensure_ascii=False)
+    except Exception:
+        pass  # 留痕失败不影响自验收主流程
+
+
+def _remember_lastdiff(chat_id, project_dir, start_commit, end_commit, detail):
+    """finish 成功后登记本对话快照对与文件清单（供 view-diff 白名单校验+取 diff）。"""
+    try:
+        ld = _load_lastdiff()
+        ld[str(chat_id or '_default')] = {
+            'project': project_dir,
+            'startCommit': start_commit,
+            'endCommit': end_commit,
+            'savedAt': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'files': {d['file']: {'ins': d['ins'], 'del': d['del'], 'status': d['status']}
+                      for d in (detail or [])[:60]},
+        }
+        keys = list(ld.keys())
+        if len(keys) > _LASTDIFF_MAX:
+            for k in keys[:-_LASTDIFF_MAX]:
+                ld.pop(k, None)
+        _save_lastdiff(ld)
+    except Exception:
+        pass
+
+
+def _view_diff_impl(chat_id, file, max_lines=_DIFF_MAX_LINES):
+    """取本对话自验收清单内某文件的 git diff（起点→终点，只看不同）。
+
+    安全：file 必须精确命中 finish 时登记的清单键，否则拒绝——
+    本接口不放行任意路径的 git 读取。
+    """
+    ld = _load_lastdiff()
+    entry = ld.get(str(chat_id or '')) or ld.get('_default')
+    if not entry:
+        return {'ok': False, 'error': '本对话无快照记录（可能服务重启或已被新对话覆盖），无法查看 diff'}
+    files = entry.get('files') or {}
+    fkey = str(file or '').replace('\\', '/').strip()
+    if fkey not in files:
+        return {'ok': False, 'error': '该文件不在本次自验收清单内，禁止查看'}
+    project_dir = entry.get('project') or _BASE
+    if not os.path.isdir(project_dir):
+        return {'ok': False, 'error': '项目目录不存在: ' + str(project_dir)}
+    _sc, _ec = entry.get('startCommit') or '', entry.get('endCommit') or ''
+    if not _sc or not _ec:
+        return {'ok': False, 'error': '快照记录不完整，无法对比'}
+    code, out, _err = _git(project_dir, ['diff', '--no-color', '--unified=3', _sc, _ec, '--', fkey])
+    if code != 0:
+        return {'ok': False, 'error': 'git diff 执行失败'}
+    lines = out.splitlines()
+    total = len(lines)
+    truncated = total > max_lines
+    body = '\n'.join(lines[:max_lines])
+    if truncated:
+        body += '\n…（diff 过长，仅显示前 %d/%d 行，完整差异请看文件本身）' % (max_lines, total)
+    if not body.strip():
+        body = '（无文本差异：可能是二进制文件或仅模式/权限变更）'
+    # 【2026-12-02 补全】从 diff 体统计增删行（排除 +++/--- 文件头），前端头部显示 +N -N
+    _ins = sum(1 for _l in lines if _l.startswith('+') and not _l.startswith('+++'))
+    _del = sum(1 for _l in lines if _l.startswith('-') and not _l.startswith('---'))
+    return {'ok': True, 'file': fkey, 'diff': body, 'truncated': truncated, 'total': total,
+            'insertions': _ins, 'deletions': _del,
+            'startCommit': _sc, 'endCommit': _ec}
+
+
 def _commit_count_between(path, c1, c2):
     code, out, _ = _git(path, ['rev-list', '--count', c1 + '..' + c2])
     if code == 0 and out.strip().isdigit():
@@ -719,10 +926,22 @@ def _start_impl(chat_id, project_dir, err_out=None, question_text=''):
                     _sc0 = _amend_msg_to_actual(project_dir, _sc0, _sm)
                 start_commit = _sc0
         if not start_commit:
-            # 清单为空/全在仓库外/选择性失败 → 回退全量（fail-open 旧行为）
-            start_commit = _commit_with_heal(project_dir, _sm, err_out=err_out)
-            if start_commit:
-                start_commit = _amend_msg_to_actual(project_dir, start_commit, _sm)
+            # 【alpha 2026-11-28 抢入库根治】清单为空/选择性失败时不再全量回退——
+            # 全量 add -A 会把其他并发对话的在途改动抢进本对话的 [session-start] 快照
+            # （实锤 691eec3：本对话起点快照收走 charlie 的 collab_channel.py 在途修复，
+            # 其人工语义提交时发现改动已被抢先入库）。收紧为：起点快照一律不打全量——
+            # 提问时刻本对话尚未产出任何文件，工作区的脏文件全属于他人/既往会话，
+            # 直接以当前 HEAD 为起点基线（在途改动留给归属会话自己提交，diff 归因更干净；
+            # ZF_SNAPSHOT_SELECTIVE=0 时维持旧全量行为，留逃生门）。
+            if _SNAPSHOT_SELECTIVE:
+                code_h, head_now, _ = _git(project_dir, ['rev-parse', '--short', 'HEAD'])
+                if code_h == 0 and head_now.strip():
+                    start_commit = head_now.strip()
+            if not start_commit:
+                # 关闭收紧开关（ZF_SNAPSHOT_SELECTIVE=0）或 HEAD 不可用 → 旧全量兜底
+                start_commit = _commit_with_heal(project_dir, _sm, err_out=err_out)
+                if start_commit:
+                    start_commit = _amend_msg_to_actual(project_dir, start_commit, _sm)
     if not start_commit:
         _why = '；'.join((err_out or [])[-2:]) if err_out else ''
         if err_out is not None:
@@ -839,6 +1058,10 @@ def _finish_impl(chat_id, fallback_project, answer_text=''):
                  % (nf, ins, dele, extra), '']
         lines += _fmt_detail(detail)
         msg = '\n'.join(lines)
+        # 【2026-12-02 用户令】无起点路径同样登记（起点=终点父提交），供 view-diff 使用
+        _remember_lastdiff(chat_id, project_dir,
+                           str(parent).strip() if (code_p == 0 and parent.strip()) else '',
+                           end_commit, detail)
         return {'ok': True, 'mode': 'no-start', 'changedFiles': nf, 'insertions': ins,
                 'deletions': dele,
                 'changedList': [d['file'] for d in detail[:30]],
@@ -850,6 +1073,10 @@ def _finish_impl(chat_id, fallback_project, answer_text=''):
     nd = len(detail)
     d_ins = sum(d['ins'] for d in detail)
     d_del = sum(d['del'] for d in detail)
+
+    # 【2026-12-02 用户令】登记本对话快照对与改动清单（供 /api/self-check/view-diff
+    # 白名单校验+取 diff：自验收表格文件名可点击 → 工作台打开该文件「只看不同」视图）
+    _remember_lastdiff(chat_id, project_dir, start_commit, end_commit, detail)
 
     if nd == 0:
         # 【空提交抑制】无 git 差距（纯问答/无文件交付）属正常，不产生任何用户可见输出，
@@ -877,7 +1104,7 @@ def _finish_impl(chat_id, fallback_project, answer_text=''):
 
 
 def handle(body, ctx):
-    """统一入口：body.action = 'start' | 'finish'（默认 finish）"""
+    """统一入口：body.action = 'start' | 'finish' | 'view-diff'（默认 finish）"""
     try:
         body = body or {}
         action = str(body.get('action') or 'finish').strip().lower()
@@ -891,6 +1118,9 @@ def handle(body, ctx):
             r = _start_impl(chat_id, project_dir, errs,
                             question_text=str(body.get('questionText') or ''))
             ctx.send_json(r)
+        elif action == 'view-diff':
+            # 【2026-12-02 用户令】自验收表格点文件名 → 查看该文件本对话 git diff（只看不同）
+            ctx.send_json(_view_diff_impl(chat_id, str(body.get('file') or '')))
         else:
             ctx.send_json(_finish_impl(chat_id, project_dir,
                                        answer_text=str(body.get('answerText') or '')))

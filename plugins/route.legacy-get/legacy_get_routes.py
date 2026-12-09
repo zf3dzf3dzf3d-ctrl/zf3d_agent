@@ -38,7 +38,7 @@ def _h_api_plaza_config_2(self, path, parsed):
     from config import BASE_DIR as _base
     import json as _json
     import os as _os
-    _ws_port = 8625  # 兜底默认与 6.2.0 端口段一致；真源 port.json 的 plaza_ws_port
+    _ws_port = 8635  # 兜底默认与 6.3.0 端口段一致；真源 port.json 的 plaza_ws_port
     _warn = None
     try:
         import os as _os
@@ -59,10 +59,10 @@ def _h_api_plaza_config_2(self, path, parsed):
 @route_get('/api/tts/config')
 def _h_api_tts_config_1(self, path, parsed):
     # 流式TTS端口下发（前端 tts_stream_client.js 连接前拉取，替代旧硬编码 8524——
-    # 6.2.0 端口段迁移后前端仍在拨 8524，导致流式TTS前端静默失联，本案收口）
+    # 6.3.0 端口段迁移后前端仍在拨 8524，导致流式TTS前端静默失联，本案收口）
     from config import BASE_DIR as _base
     import json as _json, os as _os
-    _port = 8622
+    _port = 8632
     _enabled = True
     try:
         _ts = _json.load(open(_os.path.join(_base, 'private', 'port.json'),

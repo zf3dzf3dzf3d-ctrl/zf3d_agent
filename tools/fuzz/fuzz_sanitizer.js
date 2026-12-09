@@ -39,7 +39,7 @@ var mdSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'md-render.js'), 'ut
 
 function load(opts) {
     var dom = new JSDOM('<!doctype html><html><head></head><body></body></html>',
-        { runScripts: 'outside-only', url: 'http://127.0.0.1:8620/index.html' });
+        { runScripts: 'outside-only', url: 'http://127.0.0.1:8630/index.html' });
     var w = dom.window;
     w.eval(markedSrc);
     if (!opts.marked) w.eval('window.marked = undefined;');

@@ -198,6 +198,7 @@
         // 关闭按钮固定在面板右上角（绝对定位，不受标题内容换行影响）
         var closeBtn = document.createElement('span');
         closeBtn.id = 'ccf-close';
+        closeBtn.setAttribute('role', 'button'); /* 【动画统一 bravo】span 伪装钮补 role，纳入 button-fancy 基座(:where(button,[role=button])，hover光晕/波纹生效) */
         closeBtn.textContent = '×';
         closeBtn.style.cssText = 'position:absolute;top:6px;right:12px;cursor:pointer;opacity:.6;font-size:18px;line-height:1;z-index:2;padding:2px 6px;';
         closeBtn.onmouseover = function(){ closeBtn.style.opacity = '1'; };
@@ -466,7 +467,7 @@
     }
 
     // 引擎切换后按钮悬停提示会即时重算，无需额外监听；定时扫描兜底（菜单被重建后自动补挂）
-    setInterval(scan, 1200);
+    setInterval(function () { if (!document.hidden) scan(); }, 2500); /* 【FPS攻坚 2026-12-05】后台停扫+1.2s→2.5s：菜单重建补挂延迟无感知，前台常驻开销大减 */
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
     else scan();
 })();

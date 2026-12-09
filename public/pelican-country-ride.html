@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>鹈鹕乡村骑行 · Pelican Country Ride</title>
+<style>
+  html,body{margin:0;padding:0;background:#180f20;height:100%;display:flex;align-items:center;justify-content:center;font-family:Georgia,'Times New Roman',serif;}
+  .frame{width:min(96vw,1600px);box-shadow:0 30px 80px rgba(0,0,0,.65);border:10px solid #3a2a1c;border-radius:6px;overflow:hidden;}
+  svg{display:block;width:100%;height:auto;}
+  .sunGlow{animation:pulse 6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:.85}50%{opacity:1}}
+  .cloud{animation:drift 70s linear infinite;}
+  .cloud.c2{animation-duration:95s;animation-delay:-35s;}
+  .cloud.c3{animation-duration:82s;animation-delay:-55s;}
+  @keyframes drift{from{transform:translateX(-350px)}to{transform:translateX(1950px)}}
+  .ride{animation:bob 1.15s ease-in-out infinite;}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+  .dust{animation:puff 1.7s ease-out infinite;}
+  .dust.d2{animation-delay:.55s}.dust.d3{animation-delay:1.1s;}
+  @keyframes puff{0%{opacity:.5;transform:scale(.4)}100%{opacity:0;transform:scale(1.7)}}
+  .bird{animation:fly 30s linear infinite;}
+  @keyframes fly{from{transform:translate(1750px,170px)}to{transform:translate(-250px,110px)}}
+  .caption{fill:#f7ecd7;font-family:Georgia,serif;letter-spacing:7px;}
+</style>
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
+</head>
+<body>
+<div class="frame">
+<svg viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="美式乡村日落下的鹈鹕骑自行车">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#31204d"/><stop offset=".35" stop-color="#7c3f5e"/>
+    <stop offset=".62" stop-color="#d96844"/><stop offset=".8" stop-color="#f2a25c"/><stop offset="1" stop-color="#ffd28a"/>
+  </linearGradient>
+  <radialGradient id="sunG" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#fff3c4"/><stop offset=".55" stop-color="#ffd98a"/><stop offset="1" stop-color="#ff9d5c" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="wheat" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#e0a83f"/><stop offset="1" stop-color="#a8762a"/>
+  </linearGradient>
+  <linearGradient id="roadG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#8a6248"/><stop offset="1" stop-color="#5e4230"/>
+  </linearGradient>
+  <radialGradient id="vig" cx=".5" cy=".5" r=".72">
+    <stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#1a0d08" stop-opacity=".5"/>
+  </radialGradient>
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .06 0"/>
+  </filter>
+</defs>
+
+<rect width="1600" height="900" fill="url(#sky)"/>
+
+<!-- 落日与光晕 -->
+<g class="sunGlow">
+  <circle cx="800" cy="505" r="330" fill="url(#sunG)" opacity=".75"/>
+  <circle cx="800" cy="505" r="185" fill="url(#sunG)"/>
+  <circle cx="800" cy="505" r="108" fill="#ffe9ad"/>
+  <g stroke="#ffe2a0" stroke-width="4" stroke-linecap="round" opacity=".4">
+    <line x1="800" y1="355" x2="800" y2="318"/>
+    <line x1="800" y1="655" x2="800" y2="692"/>
+    <line x1="650" y1="505" x2="613" y2="505"/>
+    <line x1="950" y1="505" x2="987" y2="505"/>
+    <line x1="694" y1="399" x2="668" y2="373"/>
+    <line x1="906" y1="399" x2="932" y2="373"/>
+    <line x1="694" y1="611" x2="668" y2="637"/>
+    <line x1="906" y1="611" x2="932" y2="637"/>
+  </g>
+</g>
+
+<!-- 远景云（缓慢漂移） -->
+<g class="cloud" fill="#f6d3ae" opacity=".85">
+  <ellipse cx="300" cy="190" rx="130" ry="26"/><ellipse cx="360" cy="170" rx="90" ry="20"/><ellipse cx="250" cy="172" rx="70" ry="16"/>
+</g>
+<g class="cloud c2" fill="#efc09a" opacity=".7">
+  <ellipse cx="1050" cy="250" rx="160" ry="24"/><ellipse cx="1120" cy="232" rx="100" ry="18"/><ellipse cx="990" cy="234" rx="80" ry="14"/>
+</g>
+<g class="cloud c3" fill="#f3cb9f" opacity=".6">
+  <ellipse cx="1450" cy="120" rx="110" ry="20"/><ellipse cx="1500" cy="106" rx="70" ry="14"/>
+</g>
+
+<!-- 远山剪影 -->
+<path d="M0,560 Q140,470 300,530 T620,545 Q760,495 900,540 T1220,548 Q1380,500 1600,552 L1600,620 L0,620 Z" fill="#5c3450" opacity=".9"/>
+<path d="M0,590 Q180,530 360,575 T740,585 Q920,545 1100,580 T1600,585 L1600,640 L0,640 Z" fill="#472843" opacity=".95"/>
+
+<!-- 天际树林剪影 -->
+<g fill="#3c2140">
+  <ellipse cx="120" cy="596" rx="90" ry="26"/><ellipse cx="420" cy="600" rx="70" ry="20"/>
+  <ellipse cx="700" cy="598" rx="110" ry="24"/><ellipse cx="1040" cy="602" rx="80" ry="20"/>
+  <ellipse cx="1330" cy="598" rx="120" ry="26"/><ellipse cx="1540" cy="600" rx="80" ry="22"/>
+</g>
+
+<!-- 麦田 -->
+<rect x="0" y="608" width="1600" height="150" fill="url(#wheat)"/>
+<g stroke="#c08a2e" stroke-width="3" opacity=".55" fill="none">
+  <path d="M0,632 Q400,624 800,632 T1600,630"/>
+  <path d="M0,656 Q400,648 800,656 T1600,654"/>
+  <path d="M0,680 Q400,672 800,680 T1600,678"/>
+  <path d="M0,704 Q400,696 800,704 T1600,702"/>
+</g>
+<g stroke="#f2c464" stroke-width="2" opacity=".5" fill="none">
+  <path d="M0,644 Q400,636 800,644 T1600,642"/>
+  <path d="M0,668 Q400,660 800,668 T1600,666"/>
+  <path d="M0,692 Q400,684 800,692 T1600,690"/>
+</g>
+
+<!-- 乡间土路 -->
+<path d="M0,742 L1600,742 L1600,900 L0,900 Z" fill="url(#roadG)"/>
+<path d="M760,742 L840,742 L980,900 L620,900 Z" fill="#a97c54" opacity=".35"/>
+<g stroke="#ecd3a0" stroke-width="7" stroke-dasharray="34 26" opacity=".8">
+  <line x1="800" y1="746" x2="800" y2="900"/>
+</g>
+<!-- 红色谷仓 -->
+<g>
+  <path d="M120,742 L120,640 L200,585 L280,640 L280,742 Z" fill="#a8332a"/>
+  <path d="M120,640 L200,585 L280,640 L280,656 L200,604 L120,656 Z" fill="#7e241e"/>
+  <rect x="160" y="668" width="80" height="74" rx="3" fill="#e8d9b8"/>
+  <path d="M160,668 L200,696 L240,668" fill="none" stroke="#7e241e" stroke-width="5"/>
+  <path d="M160,742 L200,706 L240,742" fill="none" stroke="#7e241e" stroke-width="5"/>
+  <line x1="200" y1="668" x2="200" y2="742" stroke="#7e241e" stroke-width="5"/>
+  <path d="M136,742 L136,648 L200,602 L264,648 L264,742" fill="none" stroke="#7e241e" stroke-width="6"/>
+  <rect x="196" y="612" width="8" height="30" fill="#f4ecd8"/>
+  <rect x="188" y="588" width="24" height="16" rx="2" fill="#5e4230"/>
+</g>
+
+<!-- 风车 -->
+<g>
+  <path d="M520,742 L534,560 L566,560 L580,742 Z" fill="#5e4230"/>
+  <g fill="#8a6248"><path d="M534,560 L566,560 L562,585 L538,585 Z"/></g>
+  <g transform="translate(550,548)">
+    <circle r="9" fill="#3a2a1c"/>
+    <g fill="#e8d9b8" stroke="#7e5a3e" stroke-width="1.5">
+      <path d="M0,0 L8,-6 L52,-42 L46,-52 Z"/>
+      <path d="M0,0 L44,8 L82,-8 L76,-20 Z" transform="rotate(45)"/>
+      <path d="M0,0 L-8,6 L-52,42 L-46,52 Z" transform="rotate(90)"/>
+      <path d="M0,0 L-44,-8 L-82,8 L-76,20 Z" transform="rotate(135)"/>
+    </g>
+    <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="14s" additive="sum" repeatCount="indefinite"/>
+  </g>
+</g>
+
+<!-- 干草垛两座 -->
+<g>
+  <ellipse cx="1350" cy="720" rx="86" ry="36" fill="#d9a94e"/>
+  <ellipse cx="1350" cy="700" rx="86" ry="26" fill="#e8bd63"/>
+  <path d="M1272,706 Q1350,650 1428,706" fill="none" stroke="#b9862f" stroke-width="4" opacity=".6"/>
+  <ellipse cx="1462" cy="728" rx="58" ry="26" fill="#cf9c40"/>
+  <ellipse cx="1462" cy="714" rx="58" ry="18" fill="#e0b458"/>
+</g>
+
+<!-- 木栅栏 -->
+<g stroke="#4a3527" stroke-width="3" fill="#b8906a">
+  <g><rect x="60" y="672" width="14" height="70" rx="3"/><rect x="96" y="676" width="14" height="66" rx="3"/><rect x="132" y="672" width="14" height="70" rx="3"/><rect x="168" y="676" width="14" height="66" rx="3"/><rect x="204" y="672" width="14" height="70" rx="3"/><rect x="52" y="686" width="176" height="12" rx="3"/><rect x="52" y="716" width="176" height="12" rx="3"/></g>
+  <g><rect x="330" y="678" width="12" height="64" rx="3"/><rect x="362" y="682" width="12" height="60" rx="3"/><rect x="394" y="678" width="12" height="64" rx="3"/><rect x="324" y="692" width="92" height="10" rx="3"/><rect x="324" y="718" width="92" height="10" rx="3"/></g>
+  <g><rect x="640" y="676" width="12" height="66" rx="3"/><rect x="672" y="680" width="12" height="62" rx="3"/><rect x="704" y="676" width="12" height="66" rx="3"/><rect x="634" y="690" width="92" height="10" rx="3"/><rect x="634" y="716" width="92" height="10" rx="3"/></g>
+  <g><rect x="900" y="676" width="12" height="66" rx="3"/><rect x="932" y="680" width="12" height="62" rx="3"/><rect x="964" y="676" width="12" height="66" rx="3"/><rect x="894" y="690" width="92" height="10" rx="3"/><rect x="894" y="716" width="92" height="10" rx="3"/></g>
+  <g><rect x="1150" y="676" width="12" height="66" rx="3"/><rect x="1182" y="680" width="12" height="62" rx="3"/><rect x="1214" y="676" width="12" height="66" rx="3"/><rect x="1144" y="690" width="92" height="10" rx="3"/><rect x="1144" y="716" width="92" height="10" rx="3"/></g>
+</g>
+
+<!-- 归鸟 -->
+<g class="bird" stroke="#2b1735" stroke-width="3.5" fill="none" stroke-linecap="round">
+  <path d="M0,0 Q10,-9 20,0 Q30,-9 40,0"/>
+  <path d="M56,10 Q63,4 70,10 Q77,4 84,10" opacity=".8"/>
+</g>
+<!-- ===== 主角：鹈鹕与自行车 ===== -->
+<g class="ride">
+  <!-- 地面阴影 -->
+  <ellipse cx="815" cy="846" rx="185" ry="14" fill="#000" opacity=".28"/>
+
+  <!-- 车轮·后 -->
+  <g>
+    <circle cx="700" cy="788" r="50" fill="none" stroke="#2b2018" stroke-width="10"/>
+    <circle cx="700" cy="788" r="43" fill="none" stroke="#c8a06a" stroke-width="4"/>
+    <g stroke="#d8c49a" stroke-width="2.5">
+      <line x1="700" y1="745" x2="700" y2="831"/><line x1="657" y1="788" x2="743" y2="788"/>
+      <line x1="669.7" y1="757.7" x2="730.3" y2="818.3"/><line x1="669.7" y1="818.3" x2="730.3" y2="757.7"/>
+      <line x1="682" y1="748" x2="718" y2="828"/><line x1="682" y1="828" x2="718" y2="748"/>
+      <animateTransform attributeName="transform" type="rotate" from="0 700 788" to="360 700 788" dur="1.15s" repeatCount="indefinite"/>
+    </g>
+    <circle cx="700" cy="788" r="7" fill="#3a2a1c"/>
+  </g>
+  <!-- 车轮·前 -->
+  <g>
+    <circle cx="920" cy="788" r="50" fill="none" stroke="#2b2018" stroke-width="10"/>
+    <circle cx="920" cy="788" r="43" fill="none" stroke="#c8a06a" stroke-width="4"/>
+    <g stroke="#d8c49a" stroke-width="2.5">
+      <line x1="920" y1="745" x2="920" y2="831"/><line x1="877" y1="788" x2="963" y2="788"/>
+      <line x1="889.7" y1="757.7" x2="950.3" y2="818.3"/><line x1="889.7" y1="818.3" x2="950.3" y2="757.7"/>
+      <line x1="902" y1="748" x2="938" y2="828"/><line x1="902" y1="828" x2="938" y2="748"/>
+      <animateTransform attributeName="transform" type="rotate" from="0 920 788" to="360 920 788" dur="1.15s" repeatCount="indefinite"/>
+    </g>
+    <circle cx="920" cy="788" r="7" fill="#3a2a1c"/>
+  </g>
+
+  <!-- 挡泥板 -->
+  <path d="M654,760 A50,50 0 0 1 700,736" fill="none" stroke="#e8d9b8" stroke-width="7" stroke-linecap="round"/>
+  <path d="M920,736 A50,50 0 0 1 963,752" fill="none" stroke="#e8d9b8" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- 车架 -->
+  <g stroke="#a8332a" stroke-width="9" stroke-linecap="round" fill="none">
+    <path d="M700,788 L795,788 L880,692"/>
+    <path d="M700,788 L752,700 L880,692"/>
+    <path d="M752,700 L795,788"/>
+    <path d="M880,692 L920,788"/>
+  </g>
+  <circle cx="795" cy="788" r="17" fill="#8a5a34" stroke="#5e4230" stroke-width="4"/>
+  <circle cx="700" cy="788" r="12" fill="#b8906a" stroke="#5e4230" stroke-width="3"/>
+  <!-- 链条 -->
+  <g stroke="#5e4230" stroke-width="3.5" stroke-dasharray="6 4" fill="none">
+    <path d="M795,771 L700,781"/>
+    <path d="M795,805 L700,795"/>
+  </g>
+  <!-- 曲柄与踏板 -->
+  <g stroke="#3a2a1c" stroke-width="7" stroke-linecap="round">
+    <line x1="795" y1="788" x2="822" y2="758"/>
+    <line x1="795" y1="788" x2="768" y2="818"/>
+  </g>
+  <rect x="812" y="754" width="22" height="9" rx="3" fill="#2b2018"/>
+  <rect x="756" y="814" width="22" height="9" rx="3" fill="#2b2018"/>
+  <!-- 车把与座椅 -->
+  <path d="M880,692 L874,668" stroke="#a8332a" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <path d="M874,668 Q874,660 890,660 L902,664" stroke="#3a2a1c" stroke-width="7" stroke-linecap="round" fill="none"/>
+  <path d="M752,700 L744,686" stroke="#5e4230" stroke-width="8" stroke-linecap="round"/>
+  <path d="M722,682 Q744,672 764,682 Q752,694 734,692 Q724,690 722,682 Z" fill="#5e4230" stroke="#3a2a1c" stroke-width="3"/>
+  <!-- 后货架与邮差包 -->
+  <g stroke="#5e4230" stroke-width="5" stroke-linecap="round">
+    <line x1="700" y1="788" x2="700" y2="742"/><line x1="700" y1="742" x2="748" y2="742"/>
+  </g>
+  <g>
+    <path d="M704,700 L746,700 L744,744 L706,744 Z" fill="#8a5a34" stroke="#5e4230" stroke-width="3.5"/>
+    <path d="M704,700 L725,688 L746,700" fill="#a06a40" stroke="#5e4230" stroke-width="3.5"/>
+    <rect x="719" y="716" width="12" height="10" rx="2" fill="#d9a94e" stroke="#5e4230" stroke-width="2"/>
+    <path d="M710,706 Q725,714 740,706" stroke="#d9a94e" stroke-width="2.5" fill="none" opacity=".8"/>
+  </g>
+  <!-- 车把挂着的鱼 -->
+  <g>
+    <line x1="898" y1="664" x2="906" y2="692" stroke="#5e4230" stroke-width="2.5"/>
+    <g transform="translate(906,700) rotate(18)">
+      <path d="M-16,0 Q0,-9 16,0 Q0,9 -16,0 Z" fill="#9fc4d8" stroke="#5b8aa0" stroke-width="2.5"/>
+      <path d="M-16,0 L-26,-8 L-24,0 L-26,8 Z" fill="#7ba8bd" stroke="#5b8aa0" stroke-width="2"/>
+      <circle cx="8" cy="-2" r="2" fill="#1d3038"/>
+    </g>
+  </g>
+
+  <!-- 鹈鹕后腿（踩下位踏板） -->
+  <path d="M752,668 L768,742 L770,810" fill="none" stroke="#d98a2e" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 鹈鹕前腿（踩上位踏板） -->
+  <path d="M758,662 L786,720 L818,754" fill="none" stroke="#f2a24c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M812,756 L828,758" stroke="#f2a24c" stroke-width="7" stroke-linecap="round"/>
+  <path d="M762,810 L778,812" stroke="#d98a2e" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- 尾羽 -->
+  <g stroke="#f8f1e2" stroke-width="9" stroke-linecap="round" fill="none">
+    <path d="M712,636 Q688,628 680,612"/>
+    <path d="M710,644 Q684,642 674,630"/>
+  </g>
+  <g stroke="#3a2a1c" stroke-width="2.5" fill="none" opacity=".5">
+    <path d="M712,636 Q688,628 680,612"/>
+    <path d="M710,644 Q684,642 674,630"/>
+  </g>
+
+  <!-- 身体 -->
+  <ellipse cx="768" cy="640" rx="60" ry="48" transform="rotate(-14 768 640)" fill="#f8f1e2" stroke="#3a2a1c" stroke-width="4"/>
+  <!-- 翅膀（伸向车把） -->
+  <path d="M780,616 Q835,640 878,674 Q856,686 820,678 Q786,668 762,652 Q768,630 780,616 Z" fill="#eee3cb" stroke="#3a2a1c" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M790,634 Q830,652 866,672" stroke="#c9b892" stroke-width="3" fill="none"/>
+  <path d="M782,644 Q820,662 852,676" stroke="#c9b892" stroke-width="3" fill="none"/>
+
+  <!-- 脖子（S形） -->
+  <path d="M796,614 C818,588 828,556 856,538" fill="none" stroke="#3a2a1c" stroke-width="29" stroke-linecap="round"/>
+  <path d="M796,614 C818,588 828,556 856,538" fill="none" stroke="#f8f1e2" stroke-width="23" stroke-linecap="round"/>
+  <!-- 红色领巾 -->
+  <path d="M790,616 L812,640 L780,640 Z" fill="#a8332a" stroke="#7e241e" stroke-width="2.5"/>
+
+  <!-- 头 -->
+  <circle cx="868" cy="526" r="25" fill="#f8f1e2" stroke="#3a2a1c" stroke-width="4"/>
+  <circle cx="876" cy="517" r="4" fill="#1d1410"/>
+  <circle cx="877.5" cy="515.5" r="1.3" fill="#fff"/>
+
+  <!-- 大喙与喉囊 -->
+  <path d="M888,522 Q935,528 966,538 L888,534 Z" fill="#f2a24c" stroke="#c97722" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M888,534 L966,538 Q956,576 922,574 Q898,568 886,538 Z" fill="#f4b56a" stroke="#c97722" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M896,542 Q924,556 946,566" stroke="#d99a52" stroke-width="2.5" fill="none" opacity=".8"/>
+
+  <!-- 草帽 -->
+  <ellipse cx="862" cy="504" rx="46" ry="11" fill="#d9a94e" stroke="#a8781e" stroke-width="3.5"/>
+  <path d="M836,504 Q838,478 862,476 Q886,478 888,504" fill="#e0b458" stroke="#a8781e" stroke-width="3.5"/>
+  <rect x="836" y="496" width="52" height="9" fill="#a8332a"/>
+  <path d="M826,504 Q862,494 898,504" stroke="#b9862f" stroke-width="2.5" fill="none" opacity=".7"/>
+</g>
+
+<!-- 车轮扬尘 -->
+<g fill="#d8b98a">
+  <circle class="dust" cx="640" cy="822" r="14"/>
+  <circle class="dust d2" cx="618" cy="830" r="18"/>
+  <circle class="dust d3" cx="604" cy="820" r="11"/>
+</g>
+
+<!-- 前景麦穗（近景压边） -->
+<g stroke="#f2c464" stroke-width="5" stroke-linecap="round" fill="none">
+  <path d="M40,900 Q52,840 44,800"/>
+  <path d="M95,900 Q88,850 100,812"/>
+  <path d="M1500,900 Q1512,844 1502,806"/>
+  <path d="M1560,900 Q1550,852 1566,818"/>
+</g>
+<g fill="#e8bd63">
+  <ellipse cx="44" cy="792" rx="7" ry="14" transform="rotate(-8 44 792)"/>
+  <ellipse cx="100" cy="804" rx="7" ry="14" transform="rotate(6 100 804)"/>
+  <ellipse cx="1502" cy="798" rx="7" ry="14" transform="rotate(-7 1502 798)"/>
+  <ellipse cx="1566" cy="810" rx="7" ry="14" transform="rotate(8 1566 810)"/>
+</g>
+
+<!-- 木质招牌 -->
+<g>
+  <rect x="1075" y="662" width="170" height="56" rx="6" fill="#7e5a3e" stroke="#3a2a1c" stroke-width="4"/>
+  <rect x="1130" y="718" width="10" height="26" fill="#5e4230"/>
+  <rect x="1180" y="718" width="10" height="26" fill="#5e4230"/>
+  <text x="1160" y="697" text-anchor="middle" font-family="Georgia,serif" font-size="21" fill="#f4ecd8" letter-spacing="2">COUNTRY RD</text>
+</g>
+
+<!-- 标题与颗粒质感 -->
+<text class="caption" x="800" y="64" text-anchor="middle" font-size="34">PELICAN COUNTRY RIDE</text>
+<text x="800" y="96" text-anchor="middle" font-family="Georgia,serif" font-size="16" fill="#f7ecd7" opacity=".85" letter-spacing="4">SUNSET ON ROUTE 66 · AMERICANA</text>
+<rect width="1600" height="900" fill="url(#vig)"/>
+<rect width="1600" height="900" filter="url(#grain)" opacity=".55" pointer-events="none"/>
+</svg>
+</div>
+</body>
+</html>

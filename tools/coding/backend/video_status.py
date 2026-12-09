@@ -5,6 +5,15 @@
 import os
 import sys
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'video_status handler',
+}
+
 TOOL_NAME = 'video_status'
 
 

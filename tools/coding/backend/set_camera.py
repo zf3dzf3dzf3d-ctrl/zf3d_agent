@@ -2,6 +2,15 @@
 # -*- coding: utf-8 -*-
 """set_camera - 画布视口定位"""
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'set_camera handler',
+}
+
 TOOL_NAME = 'set_camera'
 
 

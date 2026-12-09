@@ -1,0 +1,319 @@
+{
+  "_readme": [
+    "前端分组合包组定义（fix4 白屏税治理，对齐《改进清单》P2-1）。",
+    "每组 name=产物名（public/js/bundles/<name>.js），files=成员（拼接顺序按 index.html 文档序），",
+    "move=true 表示允许把成员标签移动到组锚点位置——仅当组内全部 defer 时允许（defer 按文档序执行，",
+    "移动 defer 标签不改变相对执行序）；含非 defer 成员的组必须本身在 index.html 中相邻。",
+    "新增组先 --plan 校验再 --apply，应用后立即 hash_assets --fix。",
+    "2026-12-05 架构攻坚 alpha 席追加 11 组（tools/chatbox/app/agent/panel-core-*）：同为前缀相邻的原位合并组（move=false），把 316 标签压缩到 241，见 script_budget_gate.py 棘轮门禁。",
+    "2026-12-07 架构攻坚 charlie 席追加 11 组（app-kernel-1001 等）：相邻全 defer 原位合并组（move=false），治理 239>238 棘轮超限并下压标签预算，见 script_budget_gate.py。"
+  ],
+  "groups": [
+    {
+      "name": "ui-fancy",
+      "move": true,
+      "defer": true,
+      "files": [
+        "zf-color-slider-select.js",
+        "select-fancy.js",
+        "button-fancy.js"
+      ],
+      "_why": "UI 增强三件套（彩色滑块/下拉微交互/按钮微交互）：全 defer、纯事件委托、零业务耦合、互为松耦合（select-fancy 打 data-zf-tier 标记，slider 运行期按标记接管——文档序保持 slider 在前即可）。窗口三键动画层（win-controls-fancy）目前只有 CSS，无 JS 可并。"
+    },
+    {
+      "name": "tools-core-458",
+      "move": false,
+      "defer": false,
+      "files": [
+        "tools-defs-core.js",
+        "tools-defs-agent.js",
+        "tools-defs-dev.js",
+        "tools-defs-media.js",
+        "tools-defs-writing.js",
+        "tools-defs-dcc.js",
+        "tools-00-category-state.js",
+        "tools-01-write-definitions.js",
+        "tools-02-category-switch.js",
+        "tools-03-system-prompt.js",
+        "tools-04-execute.js",
+        "tools-05-execute-api.js",
+        "tools-06-card-render.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "chatbox-core-527",
+      "move": false,
+      "defer": false,
+      "files": [
+        "chatbox-header-template.js",
+        "chatbox-header-more.js",
+        "chatbox-header-relocate.js",
+        "chatbox-menu-garble-guard.js",
+        "chatbox-link-stats.js",
+        "chatbox-skin.js",
+        "chatbox-panels-template.js",
+        "chatbox-input-spark.js",
+        "chatbox-font-zoom.js",
+        "chatbox-input-wheel-line.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "chatbox-core-635",
+      "move": false,
+      "defer": false,
+      "files": [
+        "chatbox-04-message-render.js",
+        "chatbox-wb-open.js",
+        "chatbox-05-message-edit.js",
+        "chatbox-06-chat-actions.js",
+        "chatbox-lazy-offscreen.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "app-core-690",
+      "move": false,
+      "defer": false,
+      "files": [
+        "app-logmaster.js",
+        "app-nightfixmaster.js",
+        "app-toolmaster.js",
+        "app-synthmaster.js",
+        "app-relaymaster.js",
+        "app-mastercluster.js",
+        "app-agentimportmaster.js",
+        "app-filemaster.js",
+        "app-incognito-master.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "agent-core-740",
+      "move": false,
+      "defer": false,
+      "files": [
+        "agent-01-project-memory.js",
+        "agent-01c-compress-ui.js",
+        "agent-01d-crew-spawn.js",
+        "agent-01e-explore.js",
+        "agent-01f-expand-roles.js",
+        "agent-01g-custom-thinker.js",
+        "agent-01h-loop-send.js",
+        "agent-01b-crew-actions.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "app-core-788",
+      "move": false,
+      "defer": false,
+      "files": [
+        "app-kiteportlink.js",
+        "app-kite-core.js",
+        "app-kite-panels.js",
+        "app-kite-vision.js",
+        "app-kite-nodes.js",
+        "app-kite-links.js",
+        "app-quick-note.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "chatbox-core-807",
+      "move": false,
+      "defer": false,
+      "files": [
+        "chatbox-verify-arrow.js",
+        "chatbox-thinker-arrow.js",
+        "chatbox-summarizer-arrow.js",
+        "chatbox-multi-arrow.js",
+        "chatbox-group-follow.js",
+        "chatbox-dispatch-ledger.js",
+        "chatbox-converge-arrow.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "panel-core-838",
+      "move": false,
+      "defer": false,
+      "files": [
+        "panel-settings-drag.js",
+        "panel-log-health.js",
+        "panel-copy.js",
+        "panel-image-channels.js",
+        "panel-models.js",
+        "panel-mail.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "app-core-885",
+      "move": false,
+      "defer": false,
+      "files": [
+        "app-canvas-engine-node.js",
+        "app-canvas-browser-node.js",
+        "app-canvas-presentation-node.js",
+        "app-canvas-more-menu.js",
+        "app-canvas-video-node.js",
+        "app-backup.js",
+        "app-undo.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "app-core-923",
+      "move": false,
+      "defer": false,
+      "files": [
+        "app-project.js",
+        "app-filetree.js",
+        "app-filetree-boot.js",
+        "app-project-panel.js",
+        "app-starmap.js",
+        "app-taskpanel.js",
+        "app-brain.js",
+        "app-butler.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "app-core-952",
+      "move": false,
+      "defer": false,
+      "files": [
+        "app-tableviewer.js",
+        "app-health.js",
+        "app-health-ui.js",
+        "app-health-countdown.js",
+        "app-monitor.js",
+        "app-zf3d.js"
+      ],
+      "_why": "架构攻坚 2026-12-05：同前缀相邻标签原位合并（move=false 保持文档位，执行时序零变化）"
+    },
+    {
+      "name": "app-kernel-1001",
+      "move": false,
+      "defer": true,
+      "files": [
+        "zf-newbie-village.js",
+        "app-ikernel.js",
+        "zf-app-trustee.js",
+        "zf-app-chess.js",
+        "zf-app-script.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），核心应用内核块"
+    },
+    {
+      "name": "chatbox-core-595",
+      "move": false,
+      "defer": true,
+      "files": [
+        "chatbox-00-toast.js",
+        "chatbox-display-modes.js",
+        "chatbox-status-machine.js",
+        "chatbox-11-lazy-history.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），chatbox 状态机块"
+    },
+    {
+      "name": "organize-core-718",
+      "move": false,
+      "defer": true,
+      "files": [
+        "app-batch-questions.js",
+        "app-minimap-organize.js",
+        "app-minimap-organize-dock.js",
+        "zf-organize-batch-entry.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），整理批处理块"
+    },
+    {
+      "name": "canvas-overview-545",
+      "move": false,
+      "defer": true,
+      "files": [
+        "app-canvas-overview.js",
+        "zf-overview-card-adaptive.js",
+        "app-canvas-groups.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），画布概览块"
+    },
+    {
+      "name": "panel-mounts-791",
+      "move": false,
+      "defer": true,
+      "files": [
+        "panel-plugins.js",
+        "sched-tasks-panel.js",
+        "zf-ui-mounts.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），面板挂载块"
+    },
+    {
+      "name": "dock-core-997",
+      "move": false,
+      "defer": true,
+      "files": [
+        "zf-applock.js",
+        "zf-dock-reset-on-version.js",
+        "zf-dock-defaultorder.js",
+        "zf-app-dock.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），dock 应用锁/排序块；【v43c 2026-12-09 echo】补入 zf-dock-reset-on-version.js——L299 注释声称已并入但实际缺席，版本锚重置此前从真实页面消失（P0）"
+    },
+    {
+      "name": "tools-defs-meta-439",
+      "move": false,
+      "defer": true,
+      "files": [
+        "tools-defs-registry.js",
+        "tools-defs-meta.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），工具注册表/元数据块"
+    },
+    {
+      "name": "wb-drawer-685",
+      "move": false,
+      "defer": true,
+      "files": [
+        "wb-3d-viewer.js",
+        "app-workbench-drawer.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），3D 查看器/工作台抽屉块"
+    },
+    {
+      "name": "agent-queue-708",
+      "move": false,
+      "defer": true,
+      "files": [
+        "agent-00-send-status.js",
+        "app-queue-drag.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），agent 发送状态/队列拖拽块"
+    },
+    {
+      "name": "zf-arrow-764",
+      "move": false,
+      "defer": true,
+      "files": [
+        "zf-arrow-core.js",
+        "zf-arrow-fx.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），箭头连线核心/特效块"
+    },
+    {
+      "name": "chatbox-queue-780",
+      "move": false,
+      "defer": true,
+      "files": [
+        "chatbox-right-queue.js",
+        "chatbox-relative-restore.js"
+      ],
+      "_why": "架构攻坚 2026-12-07 charlie 席：相邻全 defer 原位合并组（move=false），chatbox 队列/相对恢复块"
+    }
+  ]
+}

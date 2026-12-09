@@ -72,19 +72,19 @@ Object.assign(App, {
                 self.zf3dRefreshStatus();
                 // 【登录后立即同步官方模型】
                 try {
-                    fetch('/api/models/refresh', { method: 'POST' }).then(function(r) { return r.ok ? r.json() : null; }).then(function() {
+                    fetch('/api/models/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) }).then(function(r) { return r.ok ? r.json() : null; }).then(function() {
                         if (typeof Models !== 'undefined' && Models.load) Models.load();
                     }).catch(function() {});
                 } catch (e) {}
             } else {
                 if (resultDiv) {
-                    resultDiv.innerHTML = '<span style="color:var(--red);">? ' + (data.error || '登录失败') + '</span>';
+                    resultDiv.innerHTML = '<span style="color:var(--red);">? ' + _esc(data.error || '登录失败') + '</span>';
                 }
             }
         })
         .catch(function(err) {
             if (resultDiv) {
-                resultDiv.innerHTML = '<span style="color:var(--red);">? 网络错误：' + err.message + '</span>';
+                resultDiv.innerHTML = '<span style="color:var(--red);">? 网络错误：' + _esc(err && err.message ? err.message : String(err || '')) + '</span>';
             }
         });
     },
@@ -246,7 +246,7 @@ Object.assign(App, {
                 btn.textContent = '📅 每日签到';
             }
             if (resultDiv) {
-                resultDiv.innerHTML = '<span style="color:var(--red);">? 网络错误：' + err.message + '</span>';
+                resultDiv.innerHTML = '<span style="color:var(--red);">? 网络错误：' + _esc(err && err.message ? err.message : String(err || '')) + '</span>';
             }
             if (fromMenu) {
                 self.zf3dToast('网络错误：' + err.message, 'error');
@@ -1000,7 +1000,7 @@ zf3dTopbarShowLogin: function() {
                 // 【登录后立即同步官方模型】刷新本地模型列表与官网一致
                 try {
                     self.zf3dToast('✅ Token 已自动签发，现在可直接与大模型对话', 'success');
-                    fetch('/api/models/refresh', { method: 'POST' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(rd) {
+                    fetch('/api/models/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) }).then(function(r) { return r.ok ? r.json() : null; }).then(function(rd) {
                         if (typeof Models !== 'undefined' && Models.load) Models.load();
                     }).catch(function() {});
                 } catch (e) {}

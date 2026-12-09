@@ -250,6 +250,10 @@ window.registerToolDefs({
               "type": "integer",
               "description": "保留参数"
             },
+            "background": {
+              "type": "boolean",
+              "description": "true=后台执行：立即返回 job_id（state=queued/running），不阻塞会话。用 job_output 读输出流、job_wait 等完成、job_kill 终止；job 元数据落 private/db/jobs/ 持久化，服务器重启后 job_output/job_wait 仍可续接读取。适合长任务（构建/批量/训练）；仅 code 单段时生效"
+            },
             "codes": {
               "type": "array",
               "items": {
@@ -278,7 +282,7 @@ window.registerToolDefs({
       "type": "function",
       "function": {
         "name": "replace_text",
-        "description": "精确替换文件文本，自动备份 .bak。默认要求 old_text 仅匹配一处；多处替换必须显式传 all: true。支持单/多文件。",
+        "description": "精确替换文件文本，自动备份 .bak。默认要求 old_text 仅匹配一处；多处替换必须显式传 all: true。支持单/多文件。传 udiff 可用标准 unified diff(git diff) 宽容应用整块变更（exact→norm→窗口消歧→flex 四级锚定，任一 hunk 失败整体拒绝不落盘）。",
         "parameters": {
           "type": "object",
           "properties": {
@@ -301,6 +305,14 @@ window.registerToolDefs({
               "type": "string",
               "description": "替换后的新文本"
             },
+            "udiff": {
+              "type": "boolean",
+              "description": "（可选）true=启用 unified diff 通道：diff 文本放 diff 参数（或 udiff 传字符串），按 hunk 宽容应用。适合大块多处结构化变更，比多次 S/R 更原子。"
+            },
+            "diff": {
+              "type": "string",
+              "description": "（udiff=true 时必填）标准 unified diff / git diff 文本。@@ 行号仅作参考——上下文行精确锚定优先，行号漂移自动自愈。"
+            },
             "all": {
               "type": "boolean",
               "description": "是否替换所有匹配（默认 false）。old_text 匹配多处时必须显式传 true，否则不会修改文件。"
@@ -308,6 +320,14 @@ window.registerToolDefs({
             "backup": {
               "type": "boolean",
               "description": "是否备份原文件为 .bak（默认 true）"
+            },
+            "threshold": {
+              "type": "number",
+              "description": "（可选）flex 锚定的 context 行一致率阈值（0.50~0.99，默认 0.88）。"
+            },
+            "lint_policy": {
+              "type": "string",
+              "description": "（可选）编辑成功后的语法反思门策略：warn（默认，语法破损只告警不拦截）| auto_rollback（语法破损自动回滚本次编辑，文件恢复原字节）。语法门只检 py/js，其他类型永不拦截。"
             }
           },
           "required": [
@@ -718,6 +738,13 @@ window.registerToolDefs({
               "type": "integer",
               "description": "（update/delete 时）任务序号，如 1、2、3"
             },
+            "task_ids": {
+              "type": "array",
+              "description": "（update 批量时可选）任务序号数组，如 [1,2,3]——一次调用把多个任务标为同一状态，替代逐个 update，省步数；优先于 task_id",
+              "items": {
+                "type": "integer"
+              }
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -773,14 +800,14 @@ window.registerToolDefs({
       "type": "function",
       "function": {
         "name": "collab",
-        "description": "多路协作报话（👥协作师小组专用：组内多个 AI 窗互相播报进展，防止各干各的卡死；也是 AGI 失忆自救通道）。【协作文化·不死板】协作是流动的：早期/干活途中/结尾任何时刻都可以 say(to=) 定向邀请同伴「来看看」（围观不必等收尾）、note 便签召唤全组围观、发现同伴卡住就地 inject 插手帮忙、新人随时 join 入伙——插手不必等邀请函，围观不必等交卷。action 全集：say=报话播报（≤2000字只播结论不提问；每轮至多1条每分钟至多3条；to=代号定向单人；need_ack=false 通知类不要求回执；msg_type/severity 助排错）；ack=收到回执（要点复诵；标【需回执】的 say 和定向插话必须回，插话带 ref）；inject=定向插话（配合 to，强制唤醒对方并等真实回馈）；review=互审核（配合 target+verdict，fail 必附原因）——交付前同伴必须互审通过；done=完成上报（text=做到了什么+产物在哪，须同伴审过）；collect=拉全组done账本汇总（收口用）；set_ear=调整旁听挡位（level=0 关耳/1 提要）；status=查看小组现状（成员/挡位/回执实况/互审状态）；peek=轻量瞄一眼（成员状态行+便签+未回应插话数，动笔前先瞄）；note=公共便签（全组可见，他人 hear 顺便看到）；ack_ear=耳令牌per-lane回执（token 原样回传）；wakeup=唤醒（组停未完成时重组开闸；to=代号可只拉活该成员的对话窗）；groups=列出全部活组（失忆自查入口，team/codename 可空）；join=加入活组（自主扩员/身份重建：签发耳令牌+全组广播入组通告）；duties=只读查本人未清义务清单（任意时刻）；standby=收口后登记待命（done 保留、通道保持，同伴 inject 经 monitor 拉回场）。【失忆自救口诀·重启/上下文压缩后必读】协议头丢了别慌三步走：① collab(action=groups) 列出全部活组（无需 team/codename）→ ② 从 task 认出自己的组 → ③ collab(action=join, team=组id, codename=你的代号) 重签耳令牌重建身份（原代号=回归重生，新代号=新队友入伙）。纪律：say 只写「我做到了什么/我要转向什么」，不提问；team/codename 除 groups 外必须原样抄自协议头。",
+        "description": "多路协作报话（👥协作师小组专用：组内多个 AI 窗互相播报进展，防止各干各的卡死；也是 AGI 失忆自救通道）。【协作文化·不死板】协作是流动的：早期/干活途中/结尾任何时刻都可以 say(to=) 定向邀请同伴「来看看」（围观不必等收尾）、note 便签召唤全组围观、发现同伴卡住就地 inject 插手帮忙、新人随时 join 入伙——插手不必等邀请函，围观不必等交卷。action 全集：say=报话播报（≤2000字只播结论不提问；每轮至多1条每分钟至多3条；to=代号定向单人；need_ack=false 通知类不要求回执；msg_type/severity 助排错）；ack=收到回执（要点复诵；标【需回执】的 say 和定向插话必须回，插话带 ref）；inject=定向插话（配合 to，强制唤醒对方并等真实回馈）；review=互审核（配合 target+verdict，fail 必附原因）——有交付物时交付前同伴必须互审通过；done=完成上报（text=做到了什么+产物在哪，有交付物须同伴审过；组任务本身没有任何可审之物时——纯打招呼/在线报到/链路连通确认——不必发审票，直接 done，系统按组任务原文自动判定，无交付物即免审放行并留痕）；collect=拉全组done账本汇总（收口用）；set_ear=调整旁听挡位（level=0 关耳/1 提要）；status=查看小组现状（成员/挡位/回执实况/互审状态）；peek=轻量瞄一眼（成员状态行+便签+未回应插话数，动笔前先瞄）；note=公共便签（全组可见，他人 hear 顺便看到）；ack_ear=耳令牌per-lane回执（token 原样回传）；wakeup=唤醒（组停未完成时重组开闸；to=代号可只拉活该成员的对话窗）；groups=列出全部活组（失忆自查入口，team/codename 可空）；join=加入活组（自主扩员/身份重建：签发耳令牌+全组广播入组通告）；duties=只读查本人未清义务清单（任意时刻）；standby=收口后登记待命（done 保留、通道保持，同伴 inject 经 monitor 拉回场）。【失忆自救口诀·重启/上下文压缩后必读】协议头丢了别慌三步走：① collab(action=groups) 列出全部活组（无需 team/codename）→ ② 从 task 认出自己的组 → ③ collab(action=join, team=组id, codename=你的代号) 重签耳令牌重建身份（原代号=回归重生，新代号=新队友入伙）。纪律：say 只写「我做到了什么/我要转向什么」，不提问；team/codename 除 groups 外必须原样抄自协议头。",
         "parameters": {
           "type": "object",
           "properties": {
             "action": {
               "type": "string",
-              "enum": ["say", "ack", "inject", "review", "done", "status", "set_ear", "collect", "ack_ear", "wakeup", "note", "peek", "groups", "join", "duties", "standby"],
-              "description": "say=报话播报（可定向/可免回执/可带类型级别）；ack=收到回执（要点复诵，收到插话须带 ref）；inject=定向插话（配合 to，强制唤醒对方）；review=互审核（配合 target+verdict，交付前同伴必须互审通过）；done=完成任务后上报结论（配合 text，须同伴审过）；status=查看小组现状（含回执/互审实况）；set_ear=调整旁听挡位（配合 level）；collect=拉取全组 done 账本汇总（收口用）；note=公共便签（配合 text）；ack_ear=耳令牌回执（配合 token）；wakeup=唤醒重组/拉人上线（配合 peers 或 to）；peek=轻量瞄一眼全组状态（动笔前先瞄，全景细查用 status）；groups=列出全部活组（失忆自查：team/codename 可空）；join=加入活组/扩员/身份重建（配合 team+codename+note，自动签发耳令牌并全组广播）；duties=只读查本人未清义务（未回应插话/待命提醒，任意时刻可查）；standby=done 后登记待命不脱网（done 保留通道保持，返回未清义务清单，同伴 inject 经 monitor 拉回场）"
+              "enum": ["say", "ack", "inject", "review", "done", "status", "set_ear", "collect", "ack_ear", "wakeup", "note", "unpin", "peek", "groups", "join", "duties", "standby", "create", "history", "health", "gc", "task_add", "task_claim", "task_report", "task_review", "task_board", "spawn", "leave"],
+              "description": "say=报话播报（可定向/可免回执/可带类型级别）；ack=收到回执（要点复诵，收到插话须带 ref）；inject=定向插话（配合 to，强制唤醒对方）；review=互审核（配合 target+verdict，有交付物时交付前同伴必须互审通过）；done=完成任务后上报结论（配合 text；有交付物须同伴审过；纯打招呼/在线报到/链路连通确认这类无交付物任务直接 done，系统自动判定免审并留痕，不必发审票）；status=查看小组现状（含回执/互审实况）；set_ear=调整旁听挡位（配合 level）；collect=拉取全组 done 账本汇总（收口用）；note=公共便签（配合 text；pin=true 钉上黑板钉区）；unpin=挪钉解钉（配合 nid，任何在场成员可挪过时钉）；ack_ear=耳令牌回执（配合 token）；wakeup=唤醒重组/拉人上线（配合 peers 或 to）；peek=轻量瞄一眼全组状态（含黑板钉区 pins+每人最近交付 done_briefs，动笔前先瞄，全景细查用 status）；groups=列出全部活组（失忆自查：team/codename 可空）；join=加入活组/扩员/身份重建（配合 team+codename+note，自动签发耳令牌并全组广播）；duties=只读查本人未清义务（未回应插话/待命提醒，任意时刻可查）；standby=done 后登记待命不脱网（done 保留通道保持，返回未清义务清单，同伴 inject 经 monitor 拉回场）；create=对话内直接建组（task 必填，team/codename 可空自动生成，同 id 幂等）；history=读协作档案（team 给了读该组尾部 limit 行默认80钳10~400，team 空列全部档案组——新协作师上手第一入口）；health=协作通道体检（只读诊断）；gc=组档案清理（mode 缺省 ghost=清幽灵空壳组；mode=done 清已完结组须带 team_ids 点名；mode=lifecycle 清 TTL过期/全员终态超24h/working假死超2h组；confirm=true 才真删，false 只报告）；task_add/task_claim/task_report/task_review/task_board=组内任务五件套（加任务/认领/汇报/审核/看板）；spawn=活组扩员+n（返回新成员协议头 spawn_cmd，配合 n/codenames/note；自治规则：活多人手不够时任何在场成员可随时自动加人不必请示，单次≤10）；leave=交接退场-n（配合 target 点名队友，handoff=交接一句话广播全组；自治规则：自己没活时先 note 总结保存重要结论再 leave 退场关窗减员，加人+减人闭环）"
             },
             "team": {
               "type": "string",
@@ -788,7 +815,7 @@ window.registerToolDefs({
             },
             "codename": {
               "type": "string",
-              "description": "本窗在组内的代号——原样抄自协议头（alpha/bravo/charlie/delta 之一），填错等于替别人发言；groups 动作可空"
+              "description": "本窗在组内的代号——原样抄自协议头（北约音标池 alpha…zulu04 共 30 席之一），填错等于替别人发言；groups 动作可空"
             },
             "text": {
               "type": "string",
@@ -800,7 +827,7 @@ window.registerToolDefs({
             },
             "to": {
               "type": "string",
-              "description": "定向同伴代号（alpha/bravo/charlie/delta 之一）：say(to=bravo)=只有 bravo 听到；inject(to=bravo)=插话进 bravo 对话并强制唤醒他；wakeup(to=)=只拉活该成员；review(target=) 用 target 字段"
+              "description": "定向同伴代号（组内任一在场同伴代号）：say(to=bravo)=只有 bravo 听到；inject(to=bravo)=插话进 bravo 对话并强制唤醒他；wakeup(to=)=只拉活该成员；review(target=) 用 target 字段"
             },
             "need_ack": {
               "type": "boolean",
@@ -822,7 +849,7 @@ window.registerToolDefs({
             },
             "target": {
               "type": "string",
-              "description": "review 的被审同伴代号（alpha/bravo/charlie/delta 之一）"
+              "description": "review 的被审同伴代号（组内任一在场同伴代号）"
             },
             "verdict": {
               "type": "string",
@@ -831,8 +858,18 @@ window.registerToolDefs({
             },
             "token": { "type": "string", "description": "ack_ear 用：协议头「耳令牌」原样回传（per-lane 回执校验，勿修改）" },
             "peers": { "type": "array", "items": { "type": "string" }, "description": "（wakeup 自救重建用）同伴代号清单，不含自己——组档案被清档后带此参数+task 可按原组 id 重建组继续互唤" },
-            "task": { "type": "string", "description": "（wakeup 自救重建用）任务简述——重建组时登记任务目标，同伴 hear 恢复后知道继续干什么" },
-            "note": { "type": "string", "description": "join 用：入组留言（≤120字，随入组通告全组广播，可空）" }
+            "task": { "type": "string", "description": "（wakeup 自救重建用/create 建组必填）任务简述——重建组时登记任务目标，同伴 hear 恢复后知道继续干什么" },
+            "chat_id": { "type": "string", "description": "（join/merge 用）指定对话窗 id；join 时绑定回场窗，缺省用当前窗" },
+            "confirm": { "type": "boolean", "description": "（gc 用，默认 false）false=dry_run 只报告清单不动数据；true=确认真删并落盘（写操作）" },
+            "mode": { "type": "string", "description": "（gc 用，默认 ghost）ghost=清幽灵空壳组；done=清已完结组（须带 team_ids）；lifecycle=清 TTL过期/假死组" },
+            "team_ids": { "type": "array", "items": { "type": "string" }, "description": "（gc mode=done/lifecycle 用）显式点名的组 id 清单，防误删双保险" },
+            "size": { "type": "integer", "description": "（create 用）建组人数，默认 3" },
+            "n": { "type": "integer", "description": "（spawn 用）扩员人数，默认 1" },
+            "codenames": { "type": "array", "items": { "type": "string" }, "description": "（spawn 用）指定新队友代号清单（北约音标池），缺省自动顺延" },
+            "handoff": { "type": "string", "description": "（leave 用）交接一句话，广播全组后释放代号槽" },
+            "note": { "type": "string", "description": "join 用：入组留言（≤120字，随入组通告全组广播，可空）" },
+            "pin": { "type": "boolean", "description": "【v13.1 黑板钉区·note 专用】true=把这条便签钉上组黑板钉区（≤5条，全组 peek/feed 一眼可见；满了会拒绝并提示先挪钉）。只钉「当前最关键状态」：防撞车声明/谁在改哪个文件/组级结论，普通进度别钉" },
+            "nid": { "type": "string", "description": "【v13.1 黑板钉区·unpin 专用】要挪掉的钉 id（p1/p2…，见 peek 返回 pins 列表）——黑板是全组的，任何人可挪过时钉" }
           },
           "required": ["action"]
         }

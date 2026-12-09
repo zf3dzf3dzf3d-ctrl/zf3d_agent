@@ -62,7 +62,7 @@ def _load_token():
     return next(iter(toks)) if toks else ''
 
 PORT = _free_port()
-ws_plaza.PLAZA_PORT = PORT           # 隔离端口：不动线上 8625
+ws_plaza.PLAZA_PORT = PORT           # 隔离端口：不动线上 8635
 srv = ws_plaza.PlazaServer()
 threading.Thread(target=srv.serve, daemon=True).start()
 time.sleep(0.5)
@@ -109,11 +109,11 @@ ok, line = ws_handshake_with_origin('http://attacker-rebind.example')
 check('DNS 重绑定页 Origin 握手被拒', not ok and '403' in line)
 ok, line = ws_handshake_with_origin(None)
 check('无 Origin（本机脚本/bot）握手放行', ok)
-ok, line = ws_handshake_with_origin('http://127.0.0.1:8620')
+ok, line = ws_handshake_with_origin('http://127.0.0.1:8630')
 check('本机回环 Origin 跨端口（页面8600→WS）放行', ok)
-ok, line = ws_handshake_with_origin('http://LOCALHOST:8620')
+ok, line = ws_handshake_with_origin('http://LOCALHOST:8630')
 check('localhost Origin（大小写不敏感）放行', ok)
-ok, line = ws_handshake_with_origin('http://[::1]:8620')
+ok, line = ws_handshake_with_origin('http://[::1]:8630')
 check('IPv6 回环 Origin 放行', ok)
 
 # ---------- ② authticket Host 回环硬校验（DNS 重绑定防偷 token） ----------

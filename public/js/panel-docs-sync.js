@@ -20,7 +20,9 @@
     var DEFAULT_URLS = {
         intro: { zh: '/api/readme' },
         help: { zh: 'docs/使用帮助.md' },
-        version: { zh: 'docs/版本变化-6.2.0.md' }
+        // 【D8 版本统一】此路径仅为后端不可达时的兜底；后端 mixin_docs 扫描「版本变化*」自动覆盖
+        // （当前真源：docs/6.3版本变化.md）。升版本换文件名时须同步此兜底，避免后端不可达时「版本更新」面板空窗。
+        version: { zh: 'docs/6.3版本变化.md' }
     };
     // 当前生效路径：初始 = 兜底，ensureUrls() 成功后被后端结果覆盖
     var MD_URLS = {
@@ -77,9 +79,22 @@
         return urlsPromise;
     }
 
-    function mdRender(text) {
+    function mdRender(text, docUrl) {
+        // 【2026-12-08 图片修复】文档内相对路径图片（如 images/xxx.png）按文档自身目录补前缀：
+        // 面板页在根路径，md 写 images/... 会被浏览器解析成 /images/...（404）→ 只剩 alt 文字。
+        // 补成 docs/images/... 后走 /docs/ 受控静态分支（mixin_static 放行 png/jpg/gif/webp/svg）。
+        if (docUrl && !/^([a-z]+:|#|\/|data:)/i.test(docUrl)) docUrl = '/' + docUrl.replace(/^\.?\//, '');
+        var baseDir = docUrl ? docUrl.replace(/[^/]*$/, '') : '';
+        if (baseDir) {
+            text = String(text).replace(/(!\[[^\]]*\]\()\s*([^):]+?)\s*\)/g, function (m, pre, url) {
+                if (/^(https?:|data:|#|\/)/i.test(url)) return m; // 绝对/锚点/站点根路径不动
+                return pre + baseDir + url + ')';
+            });
+        }
         // 统一渲染层 ZFMD：表格空行修复/带圈序号拆行/### 标题修复/*** ** * 全套强调 + 内置兜底解析
-        if (typeof ZFMD !== 'undefined') return ZFMD.render(text, { wrap: 'zfmd' });
+        // 【2026-12-08 图片修复】tags:'rich' 放行 img 标签（否则 sanitize 白名单剥 src），
+        // media:true 让内置兜底解析器把 ![](...) 渲染成真图（否则退化成 alt 文字）
+        if (typeof ZFMD !== 'undefined') return ZFMD.render(text, { wrap: 'zfmd', tags: 'rich', media: true });
         try {
             // 【安全·issue#6 S1】兜底裸 marked.parse 输出必须过净化再交 innerHTML
             if (typeof marked !== 'undefined' && marked.parse) {
@@ -112,6 +127,8 @@
         });
     }
 
+    // 【2026-12-08 图片修复】记录各 group 实际取到内容的文档 URL（含回退），供 mdRender 推导相对图片基路径
+    var _fetchedUrl = {};
     // 动态路径指向的文件若 404（后端扫到了但静态服务取不到等异常），回退内置默认路径
     function fetchDoc(group, fallbackGroup) {
         var l = lang();
@@ -122,11 +139,11 @@
             return fetchText(url).catch(function (e) {
                 if (fbUrl && fbUrl !== url) {
                     console.warn('[DocsSync] ' + url + ' 加载失败，回退 ' + fbUrl, e);
-                    return fetchText(fbUrl);
+                    return fetchText(fbUrl).then(function (t) { _fetchedUrl[group] = fbUrl; return t; });
                 }
                 throw e;
             });
-        });
+        }).then(function (t) { if (!_fetchedUrl[group]) _fetchedUrl[group] = url; return t; });
     }
 
     /* ---------- 简介：01-介绍.md ---------- */
@@ -134,7 +151,7 @@
         var panel = document.getElementById('settingsPanel-intro');
         if (!panel) return;
         fetchDoc('intro').then(function (md) {
-            panel.innerHTML = '<div class="settings-doc-body guide-card guide-card--wide">' + mdRender(md) + '</div>';
+            panel.innerHTML = '<div class="settings-doc-body guide-card guide-card--wide">' + mdRender(md, _fetchedUrl.intro) + '</div>';
             loaded.intro = true;
         }).catch(function (e) {
             console.warn('[DocsSync] 简介加载失败，保留静态内容:', e);
@@ -186,7 +203,7 @@
         var panel = document.getElementById('settingsPanel-help');
         if (!panel) return;
         fetchDoc('help').then(function (md) {
-            panel.innerHTML = '<div class="settings-doc-body guide-card guide-card--wide" style="max-height:calc(80vh - 60px);overflow-y:auto;">' + mdRender(md) + '</div>';
+            panel.innerHTML = '<div class="settings-doc-body guide-card guide-card--wide" style="max-height:calc(80vh - 60px);overflow-y:auto;">' + mdRender(md, _fetchedUrl.help) + '</div>';
             var body = panel.querySelector('.settings-doc-body');
             if (body) enhanceHelpDoc(body);
             loaded.help = true;
@@ -200,7 +217,7 @@
         var body = document.getElementById('settingsVersionsBody');
         if (!body) return;
         fetchDoc('version').then(function (md) {
-            body.innerHTML = mdRender(md);
+            body.innerHTML = mdRender(md, _fetchedUrl.version);
             loaded.version = true;
         }).catch(function (e) {
             console.warn('[DocsSync] 版本更新面板加载失败:', e);
@@ -216,7 +233,7 @@
         var box = document.getElementById('settingsVersionBox');
         var render = function (md) {
             var html = '<div id="settingsVersionBox" class="settings-doc-body guide-card guide-card--wide" style="margin-bottom:20px;">'
-                + '<h3 style="margin-top:0;">🕓 版本更新</h3>' + mdRender(md) + '</div>';
+                + '<h3 style="margin-top:0;">🕓 版本更新</h3>' + mdRender(md, _fetchedUrl.version) + '</div>';
             var cur = document.getElementById('settingsVersionBox') || box;
             if (cur && cur.parentNode) {
                 cur.outerHTML = html;

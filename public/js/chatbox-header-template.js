@@ -156,9 +156,10 @@
             '<button class="hd-btn ctx-btn" data-act="ctxmode" data-keepopen="1" title="上下文处理档位">上下文</button>' +
             '<div class="hd-menu-sep"></div>' +
             '<div class="eng-picker-wrap hd-menu-fixed">' +
-            '<button class="eng-trigger" data-keepopen="1" title="引擎（对话处理管线）" style="background:none;border:none;box-shadow:none;padding:5px 8px;cursor:pointer;color:inherit;font-size:12px;font-family:inherit;display:flex;align-items:center;height:auto">' +
-            '<span class="hd-mi-ico"></span><span class="eng-name">引擎</span>' +
-            '<span class="eng-arrow">▾</span>' +
+            // 【v6.2 引擎唯一化】引擎唯一（朱峰底层）：不再提供切换下拉，
+            // 按钮即「引擎设置」，点击直接打开引擎参数 / 循环配置面板；eng-menu 保留空壳。
+            '<button class="eng-trigger" title="引擎设置（循环上下文 / 引擎参数）" style="background:none;border:none;box-shadow:none;padding:5px 8px;cursor:pointer;color:inherit;font-size:12px;font-family:inherit;display:flex;align-items:center;height:auto">' +
+            '<span class="hd-mi-ico"></span><span class="eng-name">引擎设置</span>' +
             '</button>' +
             '<div class="eng-menu" hidden></div>' +
             '</div>' +

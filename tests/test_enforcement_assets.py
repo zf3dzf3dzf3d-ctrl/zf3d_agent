@@ -201,7 +201,7 @@ tmp = tempfile.mkdtemp(prefix='zf_enf_')
 saved_path, saved_env = hr._config.PORT_JSON_PATH, os.environ.pop('ZF_HOT_RELOAD', None)
 try:
     no_flag = os.path.join(tmp, 'a.json')
-    open(no_flag, 'w').write(json.dumps({'api_port': 8620}))
+    open(no_flag, 'w').write(json.dumps({'api_port': 8630}))
     hr._config.PORT_JSON_PATH = no_flag
     check('C4 热重载默认关闭（没有显式开启就不开）', hr.hot_reload_enabled() is False)
     with_flag = os.path.join(tmp, 'b.json')

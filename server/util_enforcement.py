@@ -32,7 +32,7 @@ ZCode 干脆不执行项目级钩子。
 # ---- 只读：执法核心 ----
 # 只读的判定是“命令里出现该路径（或切目录后的裸文件名）即拦”，所以只放智能体不需要在命令行里引用的东西。
 ENFORCEMENT_READONLY = (
-    # 提交三棒钩子链入口（2026-11-25 重建接线；2026-11-25 晚：6.2.0 发布版去 git 化，.githooks 已随主 .git 一并移除，条目下线）
+    # 提交三棒钩子链入口（2026-11-25 重建接线；2026-11-25 晚：6.3.0 发布版去 git 化，.githooks 已随主 .git 一并移除，条目下线）
     # 执行闸门与审批
     'server/engines/common/syscall.py',
     'server/engines/common/tool_base.py',
@@ -75,6 +75,27 @@ ENFORCEMENT_READONLY_FLAGS = (
 
 # ---- 关键：执法相邻且处于活跃开发，或需要被智能体执行 ----
 ENFORCEMENT_CRITICAL = (
+    # 【出域代理 Phase 2.5 2026-12-05】出网漏斗与已收口出网模块（闸职能/执法原语调用方；
+    # update_checker/updater 已在下方既有条目，不重复登记）
+    'server/util_http.py',
+    'server/util_net_guard.py',
+    # 【F1 清单漂移收口 2026-12-05】其余直接调用执法原语的模块（test_enforcement_assets F1
+    # 点名的全部调用方：闸语义是"调用方必须登记或书面暂缓"，登记=关键级写保护）
+    'server/chat_gate.py',
+    'server/conn_pool.py',
+    'server/routes/_shared.py',
+    'server/routes/domain_policy_debug.py',
+    'server/routes/mixin_download.py',
+    'server/routes/mixin_novel.py',
+    'server/routes/mixin_zf3d.py',
+    'server/swarm_gates.py',
+    'tools/coding/backend/image_gen.py',
+    'tools/coding/backend/schedule.py',
+    'tools/coding/backend/sensitive_file_probe.py',
+    'tools/coding/backend/video_gen.py',
+    'tools/dcc/backend/model3d_gen.py',
+    'tools/pixel_forge/fetch_torch.py',
+    'tools/webrecon/recon.py',
     # 请求入口与路由
     'server/server.py',
     'server/security.py',
@@ -126,6 +147,15 @@ ENFORCEMENT_CRITICAL = (
     'server/bot_gateway/dispatcher.py',
     'server/tools/device_hub.py',
     'tools/video_gen_engine.py',
+    # 【2026-12-03 S-04】主脑编排与蜂群派发：原 DEFERRED_CONSUMERS 豁免转入关键级。
+    # 二者均调用 path_guard.guard_run_code（shell 执法原语调用方），活跃开发期恰是
+    # 执法调用最易被顺手删掉的时期。critical 四重校验只拦"写坏"不拦"写对"。
+    'server/brain/main_brain.py',
+    'server/dispatch_swarm.py',
+    # 【2026-12-03 S-08】read_lines 行读取工具：已接入 security.is_blocked_system_path
+    # 私目录/系统目录守卫（与 read 工具同口径，private/记忆 专用通道不受影响）。
+    # 守卫调用点本身按 F1 不变量纳入关键级，防止防线被顺手删除。
+    'tools/coding/backend/read_lines.py',
     # 守护、自检与热重载引擎本身
     'server/applock.py',
     'server/supervisor.py',
@@ -151,6 +181,12 @@ ENFORCEMENT_CRITICAL = (
     'tools/coding/backend/list_dir.py',
     'tools/coding/backend/tree_dir.py',
     'tools/coding/backend/find_files.py',
+    # 【登记 2026-12-03·用户授权】S-07 审计收敛：工具注册表本体（get_handler 按 mtime
+    # 热重载，改动落盘即生效）。它派发全部智能体工具，被改写等于可重定向任一工具行为
+    # （如 write 绕过 check_write）——属执法相邻调用方，须入清单。定为 critical 而非
+    # readonly：注册表无需在 shell 命令里引用（其目录下含大量 __init__.py 子串文件，
+    # readonly 裸名匹配会误伤日常诊断命令），写通道有多重校验+写后回读兜底。
+    'tools/__init__.py',
     # 门禁脚本与启动脚本：要能被执行，所以不能只读；写入必须过校验
     'tools/hygiene_gate.py',
     'tools/hygiene_check.py',
@@ -165,16 +201,23 @@ ENFORCEMENT_CRITICAL = (
     'requirements.txt',
     'server/requirements.lock',
     'server/requirements.win.lock',
+    # 【登记 2026-12-02·用户授权】test_enforcement_assets F1 列出的 4 个漏网调用方：
+    # 均调用执法原语（secure_store / is_blocked_system_path）却未入清单——
+    # 密钥池与 RAG 引擎走 secure_store 取钥；两个 fs 路由是 V1 纵深防护
+    # （is_blocked_system_path 8.3 短名/junction 覆盖面）的执行点，被改写即失防。
+    'server/key_pool.py',
+    'server/rag_engine.py',
+    'server/routes/mixin_project_fs.py',
+    'server/routes/project_fs_text.py',
 )
 
 # ---- 暂不纳入清单的调用方（必须写原因；清单见上）----
-DEFERRED_CONSUMERS = (
-    ('server/brain/main_brain.py',
-     '主脑编排模块，处于活跃重构期。纳入会使其写入触发体量校验；风险是其中一次 '
-     'path_guard.guard_run_code 调用可被删掉。待重构稳定后评估。'),
-    ('server/dispatch_swarm.py',
-     '蜂群派发模块，处于活跃重构期且依赖热重载迭代。风险同上（guard_run_code）。待重构稳定后评估。'),
-)
+# 【2026-12-03 S-04】原两项豁免（main_brain / dispatch_swarm"活跃重构期"）经复核不成立：
+# critical 的体量校验只拦">50%缩水"（写入中大多数改动是增量或小改，正常重构不受影响），
+# 且写前快照保留 20 份可随时回滚；锚点表无此二文件条目=锚点校验空转放行。
+# 蜂群活跃开发期恰恰是 guard_run_code 调用最易被顺手删掉的时期，越活跃越该保护。
+# 纳入 ENFORCEMENT_CRITICAL：语法/体量/锚点/写后回读四重校验+自动回滚，只拦"写坏"不拦"写对"。
+DEFERRED_CONSUMERS = ()
 
 # ---- 执法原语：谁调用它们，谁就是执法设施的一部分 ----
 # 模块名按 import 语句里的写法匹配（server/ 平铺在 sys.path 上，所以是裸模块名）。

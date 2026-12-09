@@ -1,0 +1,21 @@
+[
+  {"id": "rag-chunks-size-budget", "category": "retrieval", "desc": "RAG 切块尺寸预算（块数合理且不超长）",
+   "steps": [{"name": "cs", "module": "rag_engine", "func": "_split_chunks",
+              "args": ["标题甲\n\n蜂群调度支持并发派发子任务。蜂群调度支持并发派发子任务。蜂群调度支持并发派发子任务。蜂群调度支持并发派发子任务。", 300, 50]}],
+   "asserts": [{"path": "cs/$", "type": "len_gte", "value": 1},
+               {"path": "cs/$", "type": "len_lte", "value": 30}]},
+  {"id": "rag-bm25-relevance", "category": "retrieval", "desc": "BM25 相关性：只返回得分>0 的行号，两行文档仅命中行入选",
+   "steps": [{"name": "s", "module": "rag_engine", "func": "_bm25_scores",
+              "args": ["蜂群 调度", [{"content": "蜂群调度是并发派发子任务的模块"}, {"content": "RAG引擎负责向量检索"}]]}],
+   "asserts": [{"path": "s/$", "type": "type", "value": "dict"},
+               {"path": "s/$", "type": "len_gte", "value": 1},
+               {"path": "s/$", "type": "len_lte", "value": 1}]},
+  {"id": "rag-stats-offline", "category": "retrieval", "desc": "stats 离线可读不依赖外部 API（原 search 用例会打真实 embedding API 触发 429，已换）",
+   "steps": [{"name": "r", "module": "rag_engine", "func": "stats"}],
+   "asserts": [{"path": "r/$", "type": "truthy"}]},
+  {"id": "rag-bm25-perf", "category": "retrieval", "desc": "BM25 打分毫秒级预算",
+   "steps": [{"name": "s", "module": "rag_engine", "func": "_bm25_scores",
+              "args": ["蜂群", [{"content": "蜂群调度是并发派发子任务的模块"}]]}],
+   "asserts": [{"path": "s/$", "type": "truthy"}],
+   "perf": {"step": "s", "iterations": 100, "max_ms_per_op": 2.0}}
+]

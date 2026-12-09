@@ -23,8 +23,13 @@ from datetime import datetime
 # 项目根 = tools/coding/backend/ 上溯三级
 BASE_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
-_LOG_FILE = os.path.join(BASE_DIR, '变更日志.md')
-_INDEX_FILE = os.path.join(BASE_DIR, '文件变更索引.md')
+# 【fix3#107 2026-12-04 echo车道】落盘挪隐私目录 logs/（审计#107）：原写项目根
+# 变更日志.md/文件变更索引.md——不在根目录白名单（名单侧文件属只读保护无法硬改），
+# 反复被卫生检查标记且占根层 git 噪音。隐私目录在 git 与卫生检查面之外，
+# _append_file 自建目录，语义等价搬迁（实查无代码读者，仅人工复盘用）。
+_LOG_DIR = os.path.join(BASE_DIR, 'private', 'logs')
+_LOG_FILE = os.path.join(_LOG_DIR, '变更日志.md')
+_INDEX_FILE = os.path.join(_LOG_DIR, '文件变更索引.md')
 
 # chat_id -> {path: {'tool': str, 'backup': str, 'time': str}}
 _changes = {}
@@ -56,6 +61,7 @@ def flush_task(chat_id, message='', success=True):
     if not items:
         return 0
     try:
+        import sys as _sys
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         lines = [
             '',
@@ -77,7 +83,11 @@ def flush_task(chat_id, message='', success=True):
             idx_lines.append('- %s ｜ %s ｜ %s ｜ 会话 %s' % (
                 info['time'], p, info['tool'] or '未知工具', key))
         _append_file(_INDEX_FILE, '\n'.join(idx_lines) + '\n')
-    except Exception:
+    except Exception as _e:
+        # 【fix2#107 2026-12-04 delta车道】原 except 静默 return 0——变更日志写失败
+        # 完全不可见（审计#107）。改为 stderr 留痕后再返回 0（不阻断主流程，
+        # 但失败可排查）。
+        print('[_changelog] flush_task 落盘失败(已忽略): %r' % (_e,), file=_sys.stderr)
         return 0
     return len(items)
 

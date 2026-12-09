@@ -3,12 +3,18 @@
 // 继承当前活动对话的项目 + 模型；点击「批量开始」后：
 // 以最后一个对话框右侧 + GAP 为起点，严格横排创建一批对话并立即依次自动发送。
 // 多行框粘贴行为与主对话一致（textarea 原生粘贴即可，带图/卡片走主对话 paste 管线由 bindChatBox 接管）。
+// 【v6 人数chip·2026-12-16 用户令】每条问题框输入框下方有「👤 N」人数chip（chip左键=+1/右键=-1，1~10，默认 2,3,4…）：
+// 批量开始时每个问题框自动建一个协作组：POST /api/collab create 组壳(size=人数) →
+// 逐席建 AI 对话窗 + autobind 绑席（回填 _collabTeam/_collabCodename 协作协议）→ 同组各席发送同一问题。
+// 人数=1 时就是一人一组（无组壳，纯旧路径单窗）。复用 app-chatmgr.js chat_manage batch 的成熟管线。
 (function() {
     'use strict';
 
-    var GAP = 80;          // 横排对话框之间的间隙（px，留大一点的间隙）
+    var GAP = 140;         // 横排对话框之间的间隙（px，【v7 用户令 2026-12-17】加宽：80→140，窗间留出明显空隙）
     var MAX_Q = 20;        // 批量问题条数上限（单次批量提交条数；窗口总量防风暴上限见下方 100）
     var DEFAULT_N = 3;     // 默认 3 个多行框
+    var MAX_MEMBERS = 10;  // 【v5】每组（每条问题）人数上限（成员数=该组的协作师席位数）
+    var DEFAULT_MEMBERS = 2; // 【v5】每行默认人数基准（第1行默认2，之后逐行+1：2,3,4…封顶10）
 
     function activeChat() {
         try {
@@ -52,7 +58,7 @@
         // 【v3】支持传 {modelId:'xx'}（创建对话框面板中每条线路右侧的「📚 批量」入口，无需来源对话）
         if (srcChat && !srcChat.el && srcChat.modelId && !('history' in srcChat)) {
             var m = (window.Models && Models.list ? Models.list : []).find(function (x) { return x && x.id === srcChat.modelId; }) || null;
-            srcChat = { el: null, modelId: srcChat.modelId, _modelIdOverride: m ? (m.modelId || '') : '', projectId: (window.App && App._activeProjectId) || '' };
+            srcChat = { el: null, modelId: srcChat.modelId, _modelIdOverride: m ? (m.modelId || '') : '', projectId: '' /* 【圣旨令】 */ };
         }
         var src = srcChat || activeChat();
         // 【修复】createChatBox 的第 3 参语义是「模型条目/线路 ID」（内部 Models.get 后
@@ -60,7 +66,7 @@
         // 否则 Models.get 查不到会回落默认模型——这正是批量窗模型不对的根因。
         var srcModel = src ? (src.modelId || '') : '';
         var srcOverride = src ? (src._modelIdOverride || '') : '';
-        var srcProject = src ? (src.projectId || window.App && App._activeProjectId || '') : '';
+        var srcProject = src ? (src.projectId || '') : ''; /* 【圣旨令】 */
 
         var overlay = document.createElement('div');
         overlay.id = 'zfBatchQOverlay';
@@ -182,7 +188,19 @@
             row.style.cssText = 'position:relative;';
             var idx = document.createElement('div');
             idx.className = 'zf-bq-idx';
-            idx.style.cssText = 'font-size:11px;color:#8a8fa8;margin-bottom:4px';
+            idx.style.cssText = 'font-size:11px;color:#8a8fa8;margin-bottom:4px;display:flex;align-items:center;gap:8px;';
+            var idxTxt = document.createElement('span');
+            idx.appendChild(idxTxt);
+            // ===== 【v6 人数chip·2026-12-16 用户令】旧版头部「－ N ＋」+底部「建组人数 － N ＋」两套控件重复， =====
+            // ===== 合并为一套「👤 N」chip，置于输入框正下方；chip 左键=人数+1 / 右键=人数-1（1~10）。 =====
+            // numLab 保留 title="该问题建组人数"：start() 采集逻辑按此 title 定位数字，勿改。
+            var numVal = Math.min(MAX_MEMBERS, (function () {
+                var rows = list.children.length; // 当前已存在行数（0 起）
+                return DEFAULT_MEMBERS + rows;   // 第1行=2，第2行=3…逐行+1，封顶10
+            })());
+            var numLab = document.createElement('span');
+            numLab.textContent = String(numVal);
+            numLab.title = '该问题建组人数';
             var ta = document.createElement('textarea');
             ta.rows = 1;
             ta.placeholder = '输入问题…（支持粘贴文本/贴图/卡片内容）';
@@ -298,6 +316,28 @@
             };
             row.appendChild(idx);
             row.appendChild(ta);
+            // ===== 【v6】人数 chip：👤 N 贴在输入框正下方；左键 +1 / 右键 -1（1~10，右键系统菜单已吞）=====
+            var chip = document.createElement('span');
+            chip.style.cssText = 'display:inline-flex;align-items:center;gap:5px;width:max-content;margin-top:4px;padding:2px 9px;border-radius:9px;border:1px solid var(--border,rgba(255,255,255,.18));background:var(--card,rgba(255,255,255,.04));font-size:12px;cursor:pointer;user-select:none;-webkit-user-select:none;';
+            chip.title = '建组人数（1~' + MAX_MEMBERS + '，1=单人组）：左键 +1 / 右键 -1';
+            var chipIco = document.createElement('span');
+            chipIco.textContent = '👤';
+            chipIco.style.cssText = 'font-size:12px;line-height:1;flex:none;opacity:.9;';
+            numLab.style.cssText = 'min-width:14px;text-align:center;font-size:12px;font-weight:700;color:#cfd3ff;';
+            if (numVal >= MAX_MEMBERS) numLab.style.color = '#e8b34b'; // 到顶橙色提示（沿用旧版行为）
+            function stepMembers(delta) {
+                var v = (parseInt(numLab.textContent, 10) || 1) + delta;
+                v = Math.max(1, Math.min(MAX_MEMBERS, v));
+                numLab.textContent = String(v);
+                numLab.style.color = v >= MAX_MEMBERS ? '#e8b34b' : '#cfd3ff';
+            }
+            chip.addEventListener('mousedown', function (ev) {
+                if (ev.button === 0) { ev.preventDefault(); ev.stopPropagation(); stepMembers(1); }       // 左键加一人
+                else if (ev.button === 2) { ev.preventDefault(); ev.stopPropagation(); stepMembers(-1); } // 右键减一人
+            });
+            chip.addEventListener('contextmenu', function (ev) { ev.preventDefault(); ev.stopPropagation(); }); // 吞掉右键菜单，只留减一人
+            chip.appendChild(chipIco); chip.appendChild(numLab);
+            row.appendChild(chip);
             row.appendChild(del);
             if (text) ta.value = text;
             list.appendChild(row);
@@ -307,7 +347,10 @@
 
         function renumber() {
             Array.prototype.forEach.call(list.querySelectorAll('.zf-bq-idx'), function(el, i) {
-                el.textContent = '问题 ' + (i + 1);
+                var t = el.querySelector('.zf-bq-idx-txt') || el.firstChild;
+                // idx 内第一个 span 是「问题 N」文本（v5 结构：span 文本 + 人数控件）
+                var spans = el.querySelectorAll('span');
+                if (spans[0]) spans[0].textContent = '问题 ' + (i + 1);
             });
             addBtn.style.display = list.children.length >= MAX_Q ? 'none' : '';
         }
@@ -358,9 +401,18 @@
                 });
                 var fullText = txt;
                 if (textParts.length) fullText = (txt ? txt + '\n\n' : '') + textParts.join('\n\n');
-                if (fullText || realFiles.length) items.push({ text: fullText, files: realFiles });
+                var members = 2;
+                try {
+                    var rowEl = ta.closest ? ta.closest('div') : ta.parentNode;
+                    var lab = rowEl.querySelector('span[title="该问题建组人数"]');
+                    members = Math.max(1, Math.min(MAX_MEMBERS, parseInt(lab && lab.textContent, 10) || 2));
+                } catch (eM) {}
+                if (fullText || realFiles.length) items.push({ text: fullText, files: realFiles, members: members });
             });
             if (!items.length) { toast('请至少填写一个问题'); return; }
+            var totalWin = 0;
+            items.forEach(function (it) { totalWin += (it.members || 1); });
+            if (totalWin > 60) { toast('人数合计 ' + totalWin + ' 个窗口，超出单批 60 上限，请调低人数'); return; }
 
             // 起点：最后一个对话框右侧 + 间隙；没有对话则画布可视区右侧
             // 注意：createChatBox 用的是画布内容坐标系，须把屏幕坐标除以 scale 并减去 view 偏移换算
@@ -369,6 +421,17 @@
             function toWorld(sx, sy) { return { x: (sx - view.x) / scale, y: (sy - view.y) / scale }; }
             var last = (App.chatBoxes && App.chatBoxes.length) ? App.chatBoxes[App.chatBoxes.length - 1] : null;
             var startX, startY;
+            /* 【v7 间距修复 2026-12-17 用户报障】步进不能写死 380：对话窗真实宽度来自记忆尺寸
+               getLastBoxSize()（默认 550×520，可被用户拖到 ≤2000），旧步进 460px 时相邻窗
+               重叠 90px 以上——这就是「批量创建后每个对话框间隔太近」的根因。
+               修复：按真实窗宽动态算步进 slotW + GAP，保证任意窗宽下都有 GAP 的空隙。 */
+            var slotW = 380; // 横排步进基准宽（缺省估算值）
+            try {
+                if (window.App && typeof App.getLastBoxSize === 'function') {
+                    var _ls = App.getLastBoxSize();
+                    if (_ls && isFinite(_ls.w) && _ls.w > 0) slotW = _ls.w;
+                }
+            } catch (eLS) {}
             if (last && last.el) {
                 var r = last.el.getBoundingClientRect();
                 var w = toWorld(r.right + GAP, r.top);
@@ -382,27 +445,104 @@
                 startY = Math.round(w2.y);
             }
 
-            // 总量预检（防风暴上限 100）
+            // 总量预检（防风暴上限 100）：v5 按人数合计计窗
             var existCnt = document.querySelectorAll('.chatbox').length;
-            if (existCnt + items.length > 100) {
-                toast('窗口总量将超上限 100（现有 ' + existCnt + ' + 批量 ' + items.length + '），请先关闭部分对话');
+            if (existCnt + totalWin > 100) {
+                toast('窗口总量将超上限 100（现有 ' + existCnt + ' + 批量 ' + totalWin + '），请先关闭部分对话');
                 return;
             }
 
             close();
-            var created = [], failed = 0;
+            var created = [], failed = 0, xSeq = 0; // 【v5】横向槽位：每成功建一个窗右移一格（组=连续一排）
             // 逐个创建，每个之间间隔 500ms（createChatBox 内部异步初始化，
             // 同步瞬间批量创建会导致模型未绑定/防风暴误判，发送全部失败——参照 diverge.js 的成熟模式）
-            // 同步瞬间批量创建会导致模型未绑定/防风暴误判，发送全部失败——参照 diverge.js 的成熟模式）
+            // ===== 【v5 组队模式】人数>1 时先建协作组壳（POST /api/collab create）=====
+            // 组壳只造编制（席位数=size），成功后 autobind 逐席绑窗（复用 chatmgr batch 管线口径）
+            function createTeam(taskText, size, cb) {
+                try {
+                    var xr = new XMLHttpRequest();
+                    xr.open('POST', '/api/collab', true);
+                    xr.setRequestHeader('Content-Type', 'application/json');
+                    xr.onreadystatechange = function () {
+                        if (xr.readyState !== 4) return;
+                        var res = null;
+                        try { res = JSON.parse(xr.responseText); } catch (e) {}
+                        var tid = (res && (res.team_id || res.team)) || (res && res.data && (res.data.team_id || res.data.team)) || '';
+                        if (xr.status >= 200 && xr.status < 300 && tid) { cb(null, tid); return; }
+                        cb(new Error('组壳创建失败 HTTP ' + xr.status + ' ' + (res && res.error || '')));
+                    };
+                    xr.send(JSON.stringify({ action: 'create', task: taskText, size: size }));
+                } catch (eT) { cb(eT); }
+            }
+            // autobind 绑席：把一个 AI 对话窗绑到组内空席（idempotent），成功回填协作身份
+            function autobind(teamId, chatObj, cb) {
+                try {
+                    var xr2 = new XMLHttpRequest();
+                    xr2.open('POST', '/api/collab/autobind', true);
+                    xr2.setRequestHeader('Content-Type', 'application/json');
+                    xr2.onreadystatechange = function () {
+                        if (xr2.readyState !== 4) return;
+                        var res2 = null;
+                        try { res2 = JSON.parse(xr2.responseText); } catch (e) {}
+                        var ok2 = xr2.status >= 200 && xr2.status < 300 && res2 && res2.ok !== false;
+                        if (ok2) {
+                            chatObj._collabTeam = String(teamId);
+                            chatObj._collabCodename = String(res2.codename || '');
+                            try { chatObj.el.dataset.collabTeam = String(teamId); } catch (eD) {}
+                            try { chatObj.el.dataset.collabCodename = String(res2.codename || ''); } catch (eD2) {}
+                            try { chatObj.el._collabTeam = String(teamId); chatObj.el._collabCodename = String(res2.codename || ''); } catch (eD3) {} // 对齐 chatmgr batch 双挂口径
+                            try { if (typeof Store !== 'undefined' && Store.saveChatBox) Store.saveChatBox(chatObj); } catch (eS) {} /* 【修身份落库 2026-12-06】对齐默认入组路径(chatbox-00-toast.js L803)：身份回填后立即落库，防刷新/重启后 collabIdentity 缺失、批量窗变「不在组里」的散窗 */
+                            cb(null, res2); return;
+                        }
+                        cb(new Error('绑席失败 HTTP ' + xr2.status + ' ' + (res2 && res2.error || '')));
+                    };
+                    xr2.send(JSON.stringify({ team_id: teamId, chat_id: chatObj.id || '' })); /* 【修串组 2026-12-06】字段名 team→team_id：服务端 autobind_chat 只认 team_id，旧字段名被无视 → 全部窗走"自动选最近活跃组"挤进同一组（14人一组实锤） */
+                } catch (eB) { cb(eB); }
+            }
             function createOne(i) {
                 if (i >= items.length) { finish(); return; }
                 var item = items[i];
+                var members = item.members || 1;
+                if (members > 1) {
+                    // ===== 组队模式：建组壳 → 逐席建窗+绑席 → 全席就绪后发送并跳下一题 =====
+                    createTeam(item.text || '协作组：批量问题 #' + (i + 1), members, function (errT, teamId) {
+                        if (errT) { console.warn('[批量问题] 组壳失败（问题' + (i + 1) + '）:', errT.message); toast('问题 ' + (i + 1) + ' 建组失败，按人数降级为普通窗'); }
+                        var seats = new Array(members); // 【v5】无论组壳成败都按人数建窗：成败只决定是否有协作身份
+                        var doneSeats = 0, seatErrs = 0;
+                        var baseIdx = xSeq; // 本组席位从第 xSeq 格起横排
+                        function seatDone() {
+                            doneSeats++;
+                            if (doneSeats < seats.length) return;
+                            if (seatErrs) toast('问题 ' + (i + 1) + '：' + seatErrs + ' 个席位绑定失败');
+                            setTimeout(function () { createOne(i + 1); }, 500);
+                        }
+                        if (errT) { seats.forEach(function (_, s) { setTimeout(function () { makePlain(i, baseIdx + s, seatDone); }, s * 500); }); return; }
+                        for (var s = 0; s < members; s++) {
+                            (function (si) {
+                                setTimeout(function () {
+                                    makeTeamSeat(i, baseIdx + si, teamId, function (errS) {
+                                        if (errS) { seatErrs++; console.warn('[批量问题] 席位失败:', errS.message); }
+                                        seatDone();
+                                    });
+                                }, si * 500);
+                            })(s);
+                        }
+                    });
+                    return;
+                }
+                // ===== 单人窗（人数=1，走原路径）=====
+                makePlain(i, xSeq, function () { setTimeout(function () { createOne(i + 1); }, 500); });
+            }
+            // 单人窗：原 createOne 主体原样搬移（chat 创建 + 模型继承 + 发送链）
+            function makePlain(i, xIdx, onSeat) {
+                var item = items[i];
                 var chat = null;
                 try {
-                    chat = App.createChatBox(startX + i * (380 + GAP), startY, srcModel || undefined, true);
+                    chat = App.createChatBox(startX + xIdx * (slotW + GAP), startY, srcModel || undefined, true);
                 } catch (e) { console.error('[批量问题] 创建失败', e); }
-                if (!chat) { failed++; toast('第 ' + (i + 1) + ' 个对话创建失败（可能触发限流）'); setTimeout(function () { createOne(i + 1); }, 500); return; }
+                if (!chat) { failed++; toast('第 ' + (i + 1) + ' 个对话创建失败（可能触发限流）'); if (onSeat) onSeat(new Error('创建失败')); return; }
                 created.push(chat);
+                xSeq++;
 
                 // 继承模型/引擎/项目（对齐 cloneChatBox 的继承做法）
                 try {
@@ -452,8 +592,8 @@
                                     try { App.sendToModel(chat.el, chat); } catch (e) {}
                                 }
                             } catch (e) { console.error('[批量问题] 发送失败 #' + (i + 1), e); }
-                            // 发完本条，隔 500ms 再创建下一个
-                            setTimeout(function () { createOne(i + 1); }, 500);
+                            // 发完本席（v5）：推进由席位调度统一负责
+                            if (onSeat) onSeat(null);
                         }
                         // 图片走 FileReader 异步读取，必须等暂存图片就绪再发送（与主对话 waitForPendingImages 一致）
                         if (typeof App.waitForPendingImages === 'function') {
@@ -463,6 +603,59 @@
                         }
                     } catch (e) { console.error('[批量问题] 发送失败 #' + (i + 1), e); }
                 }, 500);
+            }
+
+            // 【v5】组队席位：建窗 → 继承模型/项目 → autobind 绑席 → 发送（绑席失败降级普通窗仍发送）
+            function makeTeamSeat(i, xIdx, teamId, onErr) {
+                var item = items[i];
+                var chat = null;
+                try {
+                    chat = App.createChatBox(startX + xIdx * (slotW + GAP), startY, srcModel || undefined, true);
+                } catch (e) { console.error('[批量问题] 席位窗创建失败', e); }
+                if (!chat) { failed++; if (onErr) onErr(new Error('席位窗创建失败')); return; }
+                created.push(chat);
+                xSeq++;
+                // 继承模型/引擎/项目（与 makePlain 同款）
+                try {
+                    if (srcModel || srcOverride) {
+                        if (srcOverride) chat._modelIdOverride = srcOverride;
+                        chat._engine = (src && src._engine) || '';
+                        if (typeof chat._refreshModelPickerBtn === 'function') chat._refreshModelPickerBtn();
+                    }
+                    if (srcProject) {
+                        chat.projectId = srcProject;
+                        if (typeof App._updateProjectBtn === 'function') App._updateProjectBtn(chat);
+                    }
+                    if (src && src._reasoningEffort) chat._reasoningEffort = src._reasoningEffort;
+                } catch (e) {}
+                autobind(teamId, chat, function (errB) {
+                    if (errB) toast('席位 ' + (xIdx + 1) + ' 绑席失败，降级为普通窗：' + errB.message);
+                    setTimeout(function () {
+                        try {
+                            function doSend() {
+                                try {
+                                    if (item.text) {
+                                        chat.history.push({ role: 'user', content: item.text });
+                                        Store.addLog('info', chat.id, 'send', '批量问题组队发送 #' + (i + 1) + ' 席位' + (xIdx + 1));
+                                        try { if (typeof App.updateChatTitle === 'function') App.updateChatTitle(chat.el, item.text); } catch (eT) {}
+                                        App.sendToModel(chat.el, chat);
+                                    } else if (item.files && item.files.length) {
+                                        try { App.sendToModel(chat.el, chat); } catch (e) {}
+                                    }
+                                } catch (e) { console.error('[批量问题] 组队发送失败 #' + (i + 1) + ' 席位' + (xIdx + 1), e); }
+                                if (onErr) onErr(errB || null);
+                            }
+                            if (item.files && item.files.length && typeof App._addPendingImages === 'function') {
+                                App._addPendingImages(chat.el, item.files);
+                            }
+                            if (typeof App.waitForPendingImages === 'function') {
+                                App.waitForPendingImages(chat.el, doSend);
+                            } else {
+                                doSend();
+                            }
+                        } catch (e) { console.error('[批量问题] 组队发送失败 #' + (i + 1) + ' 席位' + (xIdx + 1), e); if (onErr) onErr(errB || null); }
+                    }, 500);
+                });
             }
 
             function finish() {

@@ -4,6 +4,16 @@
 包含：/api/zf3d/relay-proxy 前端经本地服务端转发打 zf_models_relay
 （补 X-ZF-Key/X-ZF-User、429 限流退避、5xx/网络重试）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -102,8 +112,11 @@ class Zf3dRelayMixin(MixinBase):
             req = _ur.Request(relay_url, data=data, method='POST')
             for k, v in headers.items():
                 req.add_header(k, str(v))
+            # 【出域统一闸口 2026-12-04】中继转发收口到 gated_urlopen；text 传请求体摘要（≤4000 字）
+            _relay_text = (data.decode('utf-8', 'replace') if isinstance(data, (bytes, bytearray)) else str(data or ''))[:4000]
+            from util_net_guard import gated_urlopen as _gated_urlopen
             try:
-                with _ur.urlopen(req, timeout=120) as resp:  # 【2026-10-01 卡死治理】180→120，与 relay 接收超时对齐
+                with _gated_urlopen(req, timeout=120, text=_relay_text, actor='zf3d_relay.py') as resp:  # 【2026-10-01 卡死治理】180→120，与 relay 接收超时对齐
                     out = resp.read().decode('utf-8', 'replace')
                     # 【全局 tok/s】服务端转发的后台 LLM 调用也计入全局统计（取响应文本长度近似）
                     try:
@@ -113,8 +126,8 @@ class Zf3dRelayMixin(MixinBase):
                         _n2 = len(str(_m2.get('content') or '')) + len(str(_m2.get('reasoning_content') or ''))
                         if _n2 > 0:
                             _ts.record('relay:%s' % (model or 'unknown'), _n2)
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/zf3d_relay.py:L116", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     self.send_response(resp.status)
                     self.send_header('Content-Type', 'application/json; charset=utf-8')
                     self.send_header('Content-Length', str(len(out.encode('utf-8'))))
@@ -139,7 +152,7 @@ class Zf3dRelayMixin(MixinBase):
                             _wait = 2.0
                         _t.sleep(_wait)  # 首跳同样遵守 Retry-After（无则 2s），不再恒定 2s
                         try:
-                            with _ur.urlopen(req, timeout=180) as resp2:
+                            with _gated_urlopen(req, timeout=180, text=_relay_text, actor='zf3d_relay.py') as resp2:
                                 out2 = resp2.read().decode('utf-8', 'replace')
                                 self.send_response(resp2.status)
                                 self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -180,7 +193,7 @@ class Zf3dRelayMixin(MixinBase):
                     import time as _t
                     try:
                         _t.sleep(1.5)
-                        with _ur.urlopen(req, timeout=120) as resp3:
+                        with _gated_urlopen(req, timeout=120, text=_relay_text, actor='zf3d_relay.py') as resp3:
                             out = resp3.read().decode('utf-8', 'replace')
                             self.send_response(resp3.status)
                             self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -191,10 +204,10 @@ class Zf3dRelayMixin(MixinBase):
                     except _ur.HTTPError as he3:
                         try:
                             out = he3.read().decode('utf-8', 'replace')
-                        except Exception:
-                            pass
-                    except Exception:
-                        pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/zf3d_relay.py:L194", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/zf3d_relay.py:L196", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 self.send_response(he.code)
                 self.send_header('Content-Type', 'application/json; charset=utf-8')
                 self.send_header('Content-Length', str(len(out.encode('utf-8'))))
@@ -205,7 +218,7 @@ class Zf3dRelayMixin(MixinBase):
                 import time as _t
                 try:
                     _t.sleep(1.5)
-                    with _ur.urlopen(req, timeout=120) as resp:
+                    with _gated_urlopen(req, timeout=120, text=_relay_text, actor='zf3d_relay.py') as resp:
                         out = resp.read().decode('utf-8', 'replace')
                         self.send_response(resp.status)
                         self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -213,13 +226,13 @@ class Zf3dRelayMixin(MixinBase):
                         self.end_headers()
                         self.wfile.write(out.encode('utf-8'))
                         return
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/zf3d_relay.py:L216", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 self._send_json({'ok': False, 'error': 'relay-proxy 网络异常(已重试1次): %r' % _neterr}, code=502)
         except Exception as e:
             import traceback as _tb
             _tb.print_exc()
             try:
                 self._send_json({'ok': False, 'error': 'relay-proxy 异常: %r' % e})
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/zf3d_relay.py:L224", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】

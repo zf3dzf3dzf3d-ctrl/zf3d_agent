@@ -1,6 +1,8 @@
 
 /* 自研对话框 shim 已抽取至公共 zf-dialog-shim.js（S4 去重 2026-11-22），本文件不再重复注入 */
 
+    // 【fix3#234】文件内状态命名空间：3 个原 window.* 单文件名收拢，防全局名污染
+    var _cvState = { kiteProxyDragAt: 0, ovBkRaf: 0, qcSuppressUntil: 0 };
 ﻿// ========== app-canvas.js - 画布操作 + 右键菜单 ==========
 Object.assign(App, {
         // ===== 画布：中键平移 + 滚轮缩放（transform 统一驱动，GPU 加速） =====
@@ -29,6 +31,7 @@ Object.assign(App, {
                 if (target.closest('.video-node')) return false;     // AI 视频剪辑节点（禁止画布平移/框选抢事件）
                 if (target.closest('.kite-modal')) return false;       // 放大预览层
                 if (target.closest('.mo-canvas-dock')) return false;   // 【修复】缩小整理模式底部浮条按钮，不抢事件，保留选中集
+                if (target.closest('#zfOrgBar')) return false;         // 【修复 2026-11-30】缩小整理模式框选「总结/继续」操作条不算空白：总览态 mousedown 捕获层此前把它当空白 clearSel+框选接管，按钮点不到、选中被清
                 if (target.closest('.zf-crew-panel')) return false;    // 【修复】派出团队面板（含缩小整理 dock 弹出的浮层宿主内），双击/长按不误触发创建对话框面板
                 if (target.closest('#qcQuickBar')) return false;       // 【修复 2026-11-28】快速创建条（含模型下拉 select）不算空白：总览态捕获层此前对它 preventDefault+stopPropagation，导致模型下拉点不开、mousedown 被吞
                 if (target.closest('.quick-note')) return false;        // 【修复 2026-12-17】随手标题不算空白：总览态捕获层此前把它当空白 preventDefault+stopPropagation+框选接管，标题拖拽/双击编辑/删除在 i缩小整理模式全部失效
@@ -437,14 +440,14 @@ Object.assign(App, {
             area.addEventListener('mousedown', function(e) {
                 // 【平移卡死自愈】__kiteProxyDrag 残留 true 时禁止一切平移（历史 bug 源）。超 3 秒视为残留，自动解除
                 if (window.__kiteProxyDrag) {
-                    if (!window.__kiteProxyDragAt) { window.__kiteProxyDragAt = Date.now(); }
-                    if (Date.now() - window.__kiteProxyDragAt > 3000) { window.__kiteProxyDrag = false; window.__kiteProxyDragAt = 0; }
+                    if (!_cvState.kiteProxyDragAt) { _cvState.kiteProxyDragAt = Date.now(); }
+                    if (Date.now() - _cvState.kiteProxyDragAt > 3000) { window.__kiteProxyDrag = false; _cvState.kiteProxyDragAt = 0; }
                     else return;
-                } else { window.__kiteProxyDragAt = 0; }
+                } else { _cvState.kiteProxyDragAt = 0; }
                 window.__ovPanMoved = false; // 【策划案 20261123 #8】任何按键按下都先复位「已拖动」标志（旧写法只在右键分支复位）
                 if (e.button === 1) {
                     // 中键：直接平移
-                    if (window.__ovBkRaf) { cancelAnimationFrame(window.__ovBkRaf); window.__ovBkRaf = 0; } // 拖拽优先，掐掉总览回飞动画防竞争
+                    if (_cvState.ovBkRaf) { cancelAnimationFrame(_cvState.ovBkRaf); _cvState.ovBkRaf = 0; } // 拖拽优先，掐掉总览回飞动画防竞争
                     dragging = true;
                     sx = e.clientX; sy = e.clientY;
                     ox = view.x; oy = view.y;
@@ -452,7 +455,7 @@ Object.assign(App, {
                     e.preventDefault();
                 } else if (e.button === 2 && document.body.classList.contains('zf-overview-mode') && self._isCanvasBlankTarget(e.target)) {
                     // 【缩小整理模式】总览态右键空白处：平移画布（正常模式右键=创建对话框，互不影响）
-                    if (window.__ovBkRaf) { cancelAnimationFrame(window.__ovBkRaf); window.__ovBkRaf = 0; }
+                    if (_cvState.ovBkRaf) { cancelAnimationFrame(_cvState.ovBkRaf); _cvState.ovBkRaf = 0; }
                     // 【右键呼出创建条 v2】复位"本次右键是否发生拖动"标志：松开时未拖动 → quick-create 侧视为快速右键，呼出创建条
                     window.__ovPanMoved = false;
                     dragging = true;
@@ -467,7 +470,7 @@ Object.assign(App, {
                     startMarquee(e.ctrlKey ? 'add' : 'sub');
                 } else if (e.button === 0 && self._isCanvasBlankTarget(e.target)) {
                     // 左键：仅在画布空白区域平移（非对话框、非面板等）
-                    if (window.__ovBkRaf) { cancelAnimationFrame(window.__ovBkRaf); window.__ovBkRaf = 0; }
+                    if (_cvState.ovBkRaf) { cancelAnimationFrame(_cvState.ovBkRaf); _cvState.ovBkRaf = 0; }
                     dragging = true;
                     sx = e.clientX; sy = e.clientY;
                     ox = view.x; oy = view.y;
@@ -824,15 +827,23 @@ Object.assign(App, {
                 try {
                     KiteCanvas.openDualPanels(x, y);
                     // 打开「创建对话框」面板时触发一次官方模型同步（fire-and-forget，不阻塞面板弹出）
-                    fetch('/api/models/refresh', { cache: 'no-store' }).catch(function () {});
+                    // 【fix2#215 配套 2026-12-04 charlie】迁 POST+confirm（原 GET 已被 405 门禁拦截）
+                    fetch('/api/models/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) }).catch(function () {});
                 } catch (err) {
                     console.error('[创建面板] openDualPanels 执行抛异常：', err);
                 }
             }
 
+            // 【手势统一 v1·用户令 2026-11-29】画布空白双击/兜底双击/左键长按 = 快捷创建条（QuickCreate），
+            // 与总览态、i整理面板完全统一；QuickCreate 未加载时回落旧「创建对话框」双栏面板（openDualPanels）
+            function _qcShow(x, y, target) {
+                if (window.QuickCreate && typeof QuickCreate.show === 'function') { QuickCreate.show(); return; }
+                openCreatePanels(x, y, target);
+            }
+
             // 主通道：document 级 dblclick（不再绑在可能被子层覆盖/重建的 #canvasArea 上）
             document.addEventListener('dblclick', function(e) {
-                if (Date.now() < (window._qcSuppressUntil||0)) { return; } // 兜底已弹出，抑制紧随的 dblclick
+                if (Date.now() < (_cvState.qcSuppressUntil||0)) { return; } // 兜底已弹出，抑制紧随的 dblclick
                 _lastT = 0; // 消费兜底计数，防止重复触发
                 var inC = _inCanvas(e.target);
                 if (!inC) return;
@@ -842,21 +853,33 @@ Object.assign(App, {
                 if (e.target.closest && (e.target.closest('.zf-grp-head') || e.target.closest('.zf-grp-card'))) return;
                 // 【缩小整理模式】总览态双击=简洁输入对话框，不再弹「创建对话框」面板（重复）
                 if (document.body.classList.contains('zf-overview-mode')) { _lastT = 0; return; }
+                // 【修复 2026-11-29·用户令】主通道补空白判定：与兜底/长按通道对齐。
+                // 此前主通道只查 _inCanvas，而 QuickCreate.show() 不校验空白，导致对话框内（含右上角三点「更多」面板）双击/误触也弹快捷创建条。
+                var blank = true;
+                try { blank = typeof self._isCanvasBlankTarget === 'function' ? self._isCanvasBlankTarget(e.target) : true; }
+                catch (err) { blank = true; }
+                if (!blank) { _lastT = 0; return; }
                 e.preventDefault();
-                openCreatePanels(e.clientX, e.clientY, e.target);
+                _qcShow(e.clientX, e.clientY, e.target);
             });
 
             // 兜底通道：dblclick 被拖拽/指针捕获/自定义手势吞掉时，
             // 用两次快速且位移极小的 click 模拟双击（去抖：350ms 内、位移 <6px）
             var _lastT = 0, _lastX = 0, _lastY = 0, _lastTarget = null;
             document.addEventListener('click', function(e) {
-                if (Date.now() < (window._qcSuppressUntil||0)) { _lastT = 0; return; } // 长按/兜底刚弹出，抑制紧随的 click
+                if (Date.now() < (_cvState.qcSuppressUntil||0)) { _lastT = 0; return; } // 长按/兜底刚弹出，抑制紧随的 click
                 var inC = _inCanvas(e.target);
                 if (!inC) { _lastT = 0; return; }
                 // 【v7.4】随手标题上双击不弹创建面板（兜底通道同样排除）
                 if (e.target.closest && e.target.closest('.quick-note')) { _lastT = 0; return; }
                 /* 【用户令v3】分组头/折叠卡上快速双击不弹创建面板 */
                 if (e.target.closest && (e.target.closest('.zf-grp-head') || e.target.closest('.zf-grp-card'))) { _lastT = 0; return; }
+                // 【修复 2026-11-29·用户令】兜底通道补空白判定：三点「更多」面板(.hd-more-wrap/.hd-more-menu 等)在 chatbox 内，
+                // 面板项被快速点两下(detail>=2 或 350ms 内近距双击)此前会直接走 _qcShow 弹出快捷创建条，误弹根因之一。
+                var blankDd = true;
+                try { blankDd = typeof self._isCanvasBlankTarget === 'function' ? self._isCanvasBlankTarget(e.target) : true; }
+                catch (err) { blankDd = true; }
+                if (!blankDd) { _lastT = 0; return; }
                 // 【缩小整理模式】总览态双击=简洁输入对话框，兜底通道同样不弹「创建对话框」
                 if (document.body.classList.contains('zf-overview-mode')) { _lastT = 0; return; }
                 var now = Date.now();
@@ -866,8 +889,8 @@ Object.assign(App, {
                 if (e.detail >= 2 ||
                     (gap < 350 && gap >= 0 && dx < 6 && dy < 6)) {
                     _lastT = 0; // 消费掉，避免三连击触发两次
-                    window._qcSuppressUntil = Date.now() + (window.QC_SUPPRESS_MS||800); // 抑制紧随的 dblclick，避免双开
-                    openCreatePanels(e.clientX, e.clientY, _lastTarget || e.target);
+                    _cvState.qcSuppressUntil = Date.now() + (window.QC_SUPPRESS_MS||800); // 抑制紧随的 dblclick，避免双开
+                    _qcShow(e.clientX, e.clientY, _lastTarget || e.target);
                 } else {
                     _lastT = now; _lastX = e.clientX; _lastY = e.clientY; _lastTarget = e.target;
                 }
@@ -900,8 +923,8 @@ Object.assign(App, {
                 _lpTimer = setTimeout(function() {
                     _lpClear();
                     // 抑制松开后的 click/兜底双击通道，避免长按松开瞬间误弹两次
-                    window._qcSuppressUntil = Date.now() + (window.QC_SUPPRESS_MS||800);
-                    openCreatePanels(_lpX, _lpY, _lpTarget);
+                    _cvState.qcSuppressUntil = Date.now() + (window.QC_SUPPRESS_MS||800);
+                    _qcShow(_lpX, _lpY, _lpTarget);
                 }, 1500);
             });
 
@@ -940,7 +963,7 @@ Object.assign(App, {
                 _rpTimer = setTimeout(function() {
                     _rpClear();
                     // 抑制松开后的 click/兜底双击通道，避免误弹创建面板
-                    window._qcSuppressUntil = Date.now() + (window.QC_SUPPRESS_MS||800);
+                    _cvState.qcSuppressUntil = Date.now() + (window.QC_SUPPRESS_MS||800);
                     // 【恢复旧版 2026-11-19 用户拍板】右键长按恢复【真对话框缩小版】i缩小整理（canvasOverviewToggle：
                     //   摄像机把真窗口整体缩小铺满全屏 + 派出团队浮条），MinimapOrganize 渐变卡片版降级为兜底。
                     if (window.App && typeof window.App.canvasOverviewToggle === 'function') {

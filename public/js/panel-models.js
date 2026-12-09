@@ -347,7 +347,10 @@ Object.assign(App, {
                 if (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.prompt) {
                     return ConfirmDialog.prompt({ title: title, message: message, value: value || '' });
                 }
-                return Promise.resolve(window.prompt(message, value || ''));
+                if (typeof _dlgPrompt === 'function') {
+                    return _dlgPrompt(message, value || '');
+                }
+                return Promise.resolve(null);   /* 无弹窗组件时按取消处理，杜绝原生 prompt */
             }
             function _ensureLvList(m) {
                 if (!Array.isArray(m.reasoningLevels) || !m.reasoningLevels.length) {
@@ -489,14 +492,6 @@ Object.assign(App, {
                 return;
             }
             // 允许重复 API Key（用户要求：同一 API Key 可添加到多个模型），去掉重复校验
-            // var duplicate = Models.list.find(function(item) {
-            //     return item && item.key === key;
-            // });
-            // if (duplicate) {
-            //     document.getElementById('testResult').innerHTML = '<span class="err">已经有同样的 API Key 输入了，请换一个不同的 API Key。</span>';
-            //     Store.addLog('warn', '', 'model-add', '拒绝重复 API Key: ' + name + ' 与 ' + duplicate.name);
-            //     return;
-            // }
             var reasoningEl = document.getElementById('cfg-reasoning');
             var reasoningEffort = reasoningEl ? reasoningEl.value : 'medium';
             // 表单下拉的完整选项即该模型的档位表（含用 ⊕/⊖ 增删过的）

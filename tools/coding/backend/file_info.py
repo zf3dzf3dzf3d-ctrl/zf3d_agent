@@ -3,6 +3,15 @@
 """file_info - 获取文件/目录信息"""
 import os
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'file_info handler',
+}
+
 TOOL_NAME = 'file_info'
 
 

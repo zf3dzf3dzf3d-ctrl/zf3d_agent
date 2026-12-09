@@ -30,7 +30,7 @@ if (!window.Tools.allTools['run_code']) {
                     },
                     timeout: {
                         type: 'integer',
-                        description: '保留参数'
+                        description: '超时秒数（5~600，默认 120；低于 5 按 5 计、高于 600 按 600 计）。长命令（构建/测试/安装依赖）建议显式传大值如 300。超时先发优雅终止信号并给宽限期（约 3~10s）收割部分输出（partial_output），宽限内未退才强杀进程树；结果标记 timed_out:true + timeout_after_ms，宽限内退出另有 grace_hit:true'
                     },
                     codes: {
                         type: 'array',
@@ -43,7 +43,7 @@ if (!window.Tools.allTools['run_code']) {
                                 },
                                 timeout: {
                                     type: 'integer',
-                                    description: '保留参数'
+                                    description: '本条命令超时秒数（5~600，默认 120），优先于顶层 timeout；超时行为同顶层（优雅信号+宽限收割 partial_output，再强杀，标记 timed_out）'
                                 }
                             },
                             required: ['code']

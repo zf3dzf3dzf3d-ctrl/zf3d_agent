@@ -36,7 +36,8 @@ def find_comfy_processes():
     r = subprocess.run(
         ["wmic", "process", "where", "name like 'python%'", "get",
          "ProcessId,CommandLine", "/format:csv"],
-        capture_output=True, timeout=60
+        capture_output=True, timeout=60,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
     )
     out = r.stdout.decode("gbk", errors="replace")
     procs = []

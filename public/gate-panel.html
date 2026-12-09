@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <link rel="icon" href="/assets/favicon.png?v=2">
     <script src="/js/storage-guard.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>对话串行管理器 · ChatGate 面板</title>
+
 <style>
   :root{
     --bg:#0f1218; --card:#171c26; --card2:#1d2330; --line:#2a3245;
@@ -27,7 +29,7 @@
   .btn.danger{border-color:#6b2f38;color:var(--err)}
   .btn.ok{border-color:#2b5c47;color:var(--ok)}
   .btn:disabled{opacity:.5;cursor:default}
-  input[type=number]{background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:5px 8px;width:80px;font-size:13px}
+  input[type=number]{background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:5px 8px;width:80px;font-size:13px}
   section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
   section h2{font-size:14px;margin-bottom:10px;color:var(--tx)}
   table{width:100%;border-collapse:collapse;font-size:13px}
@@ -47,6 +49,21 @@
   .empty{color:var(--tx2);text-align:center;padding:16px 0}
   #err{color:var(--err);font-size:12px;min-height:18px;margin-bottom:6px}
 </style>
+<style id="v2-override">
+  /* v2黑白双主题：中性令牌重映射,语义色(--ok/--warn/--err)保留 */
+  :root, html[data-theme="dark"]{
+    --bg:#0a0a0a; --card:#141414; --card2:#1c1c1c; --line:#262626;
+    --tx:#f2f2f2; --tx2:#8a8a8a; --acc:#f2f2f2; --queue:#8a8a8a;
+  }
+  html[data-theme="light"]{
+    --bg:#fafafa; --card:#ffffff; --card2:#f0f0f0; --line:#e6e6e6;
+    --tx:#111112; --tx2:#767676; --acc:#111112; --queue:#767676;
+  }
+  .btn:hover{border-color:var(--tx2)}
+  .banner{background:var(--card);border:1px solid var(--line);color:var(--warn)}
+</style>
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
 </head>
 <body>
   <h1>对话串行管理器（ChatGate）</h1>

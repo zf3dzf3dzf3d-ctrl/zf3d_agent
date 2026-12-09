@@ -3,6 +3,15 @@
 """query_answers - 根据问题关键字查找问答对"""
 import re
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'query_answers handler',
+}
+
 TOOL_NAME = 'query_answers'
 
 

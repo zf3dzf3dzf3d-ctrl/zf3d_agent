@@ -15,9 +15,18 @@
      {"step": N, "time": ..., "message": ..., "commit": hash}
      撤销时按 step 号用 git 回退到该步之前的提交。
 """
-import os, json, time, shlex
+import os, json, time  # shlex 已移除：commit 构造走 git_async.build_commit（2026-12-03）
 
 from tools.coding.backend import git_async
+
+
+TOOL_META = {
+    'capability': ['fs', 'process'],
+    'risk': 'high',
+    'rw': 'w',
+    'idempotent': False,
+    'scope': '用户项目内 git commit+步骤日志（fail-closed 仓库校验）',
+}
 
 TOOL_NAME = 'step_save'
 
@@ -84,7 +93,13 @@ def handle(body, ctx):
 
         # 2. git commit
         commit_msg = 'step%d: %s' % (step_no, message)
-        code, out, err = _git(path, 'git commit -m ' + shlex.quote(commit_msg))
+        commit_cmd, fmsg = git_async.build_commit(commit_msg)
+        code, out, err = _git(path, commit_cmd)
+        if fmsg:
+            try:
+                os.remove(fmsg)
+            except OSError:
+                pass
         combined = (out + err).lower()
         nothing = code != 0 and ('nothing to commit' in combined or 'nothing added to commit' in combined)
         steps.append({'step': 'git commit', 'exit_code': code, 'stdout': out, 'stderr': err})

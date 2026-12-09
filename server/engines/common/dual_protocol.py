@@ -39,6 +39,7 @@ import os
 import json
 import sys
 import time
+import threading
 import urllib.request
 import urllib.error
 
@@ -50,7 +51,9 @@ PROBE_TIMEOUT = 8
 _CACHE_TTL = 60          # endpoint 探测缓存秒数
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
-_LOG_PATH = os.path.join(_DIR, '_dual_protocol.log')
+# 【fix2#199b 2026-12-04 charlie】日志迁 private/logs/（原裸写 server/engines/common 代码树）
+_PRIV_LOG_DIR = os.path.normpath(os.path.join(_DIR, '..', '..', '..', 'private', 'logs'))
+_LOG_PATH = os.path.join(_PRIV_LOG_DIR, '_dual_protocol.log')
 _CFG_PATH = os.path.join(_DIR, '..', '..', '..', 'private', 'agent_protocol.json')
 
 # 探测缓存：{base_url: {'protocol': str, 'ts': float}}
@@ -59,25 +62,50 @@ _cfg_cache = {'ts': 0.0, 'value': None}
 
 
 def _log(msg):
+    # 【fix3#199x 2026-12-05 charlie】有界追加：接 log_rotate.append_capped（2MB 轮转保尾 512KB），原裸 open 无上限
     try:
-        with open(_LOG_PATH, 'a', encoding='utf-8') as f:
-            f.write(time.strftime('%m-%d %H:%M:%S ') + str(msg) + '\n')
-    except OSError:
+        from log_rotate import append_capped  # 函数级导入：与 closure_gate/audio_recorder 同惯例
+        append_capped(_LOG_PATH, time.strftime('%m-%d %H:%M:%S ') + str(msg) + '\n')
+    except (OSError, ImportError):
         pass
-
 
 # ============================ 配置 ============================
 
-_PERCALL_OVERRIDE = None   # gateway per-call 策略覆盖：{'protocol':..., 'ctx_mode':...}
+# 【P0#63 修复 2026-12-04（echo 车道，审计 #63）】per-call 策略覆盖改为线程本地存储。
+# 旧实现：模块级全局 _PERCALL_OVERRIDE + gateway.py 用全进程 _PERCALL_LOCK 包住
+# 整个 call_upstream（含 120~300s 上游 HTTP）→ 所有 LLM 调用被串行化，
+# 蜂群「并发」完全失效，一个慢请求卡死全部智能体（审计 #63 实锤）。
+# 新实现：每线程独立覆盖，get_protocol_policy() 同线程读取，无锁无争用；
+# 换入/换出全部发生在调用线程内，天然隔离，上游调用恢复完全并发。
+_PERCALL_TLS = threading.local()
+
+# 兼容保留（已废弃）：历史上 gateway 经 `_dp._PERCALL_OVERRIDE` 读写全局；
+# 2026-12-04 起唯一写点改为 set_percall_override()，此变量恒为 None 仅防未知动态引用。
+_PERCALL_OVERRIDE = None
+
+
+def set_percall_override(value):
+    """设置【当前线程】的 per-call 策略覆盖（gateway.call_upstream 专用）。
+
+    锁审计（排查纪律第4条）：threading.local 按线程隔离，无共享可变状态，
+    无锁可重入问题；同线程 set→调用→finally set(prev) 严格配对。"""
+    _PERCALL_TLS.override = value
+
+
+def get_percall_override():
+    """读【当前线程】的 per-call 策略覆盖（None=无覆盖）。"""
+    return getattr(_PERCALL_TLS, 'override', None)
 
 
 def get_protocol_policy():
     """读挡位配置，带 5s 缓存。返回 {'protocol':..., 'ctx_mode':...}
 
-    gateway.call_upstream(ctx, payload, policy) 会在调用期间临时设置
-    _PERCALL_OVERRIDE，实现按调用灰度切换，不影响全局配置。"""
-    if _PERCALL_OVERRIDE:
-        return dict(_PERCALL_OVERRIDE)
+    gateway.call_upstream(ctx, payload, policy) 会在调用期间按线程临时设置
+    per-call 覆盖（P0#63 修复后为线程本地，见 set_percall_override），实现按调用
+    灰度切换，不影响全局配置与其他线程。"""
+    ov = get_percall_override()
+    if ov:
+        return dict(ov)
     now = time.time()
     if _cfg_cache['value'] is not None and now - _cfg_cache['ts'] < 5:
         return dict(_cfg_cache['value'])
@@ -129,6 +157,12 @@ def probe_endpoint(base_url, api_key=''):
     proto = 'chat'   # 兜底
     try:
         url = base + '/responses'
+        # 【出域代理 Phase 3 2026-12-05】模型出网前置闸（急停/策略/敏感扫描）。
+        # 传输保持原生 no-proxy opener（协议探测 + 上层流式语义不变），broker 化待流式代理协议。
+        import util_http as _uh
+        _why = _uh.gate(url, actor='dual_protocol', channel='llm')
+        if _why:
+            raise urllib.error.URLError('egress blocked: %s' % _why)
         req = urllib.request.Request(url, method='GET')
         if api_key:
             req.add_header('Authorization', 'Bearer ' + str(api_key))
@@ -389,7 +423,19 @@ def _call_upstream_impl(ctx, payload):
             _chars = sum(len(str(m.get('content', ''))) + len(str(m.get('tool_calls', '')))
                          for m in (payload.get('messages') or []) if isinstance(m, dict))
             _ratio = _chars / max(_win, 1)
-            ctx_mode = 'full' if _ratio < 0.3 else ('minimal' if _ratio <= 0.7 else 'truncate')
+            # 【C-03 修复 2026-12-03 bravo】危险区(>0.7)原选 truncate=全量重发不裁剪——
+            # 「上下文最危险时用最不节制的挡位」（协议差异被当成容量策略）。现危险区
+            # 也走 minimal（真裁剪）并清空思考提要；Responses reasoning 差异由各协议
+            # 适配层自理，不在此混用。
+            if _ratio < 0.3:
+                ctx_mode = 'full'
+            elif _ratio <= 0.7:
+                ctx_mode = 'minimal'
+            else:
+                ctx_mode = 'minimal'
+                for _dm in (payload.get('messages') or []):
+                    if isinstance(_dm, dict) and _dm.get('_reasoning_hint'):
+                        _dm['_reasoning_hint'] = ''
             _log('auto ctx_mode -> %s (占用 %.0f%%)' % (ctx_mode, _ratio * 100))
         except Exception as _e:
             ctx_mode = 'minimal'
@@ -416,8 +462,14 @@ def _call_upstream_impl(ctx, payload):
             _at = _gkf().tools.get('relay_auth_headers')
             if _at:
                 _ar = _at['exec']({'headers': headers, 'target_url': ctx.get('target_url')})
-                headers.clear(); headers.update(_ar['headers'])
-                _done = True
+                # 【P1#49 修复 2026-12-04 bravo】原 headers.clear(); headers.update(...)
+                # 两步非原子：update 抛错/插件返回缺 headers 时，原 Authorization 已被
+                # 清空且 fallback 不再补 = 插件头注入异常时凭据静默丢失（审计 #49）。
+                # 改为构建完整新 dict 后一次性换绑，无中间半清空态。
+                _ar_h = (_ar or {}).get('headers')
+                if _ar_h:
+                    headers = dict(_ar_h)
+                    _done = True
         except Exception as _ke:
             _log('relay header plugin track failed: %r' % _ke)
         if not _done:
@@ -441,15 +493,34 @@ def _call_upstream_impl(ctx, payload):
     data = json.dumps(payload, ensure_ascii=True).encode('utf-8')
 
     def _post(url, body):
-        req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=True).encode('utf-8'), method='POST')
-        for k, v in headers.items():
-            try:
-                req.add_header(k, str(v))
-            except Exception:
-                pass
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=UPSTREAM_TIMEOUT) as resp:
-            return json.loads(resp.read().decode('utf-8', errors='replace'))
+        # 【出域代理 Phase 3+4 2026-12-05】共享主干：前置闸 + broker 传输（no_proxy 直连
+        # 语义保留——broker 与回退路径都忽略系统代理，与原 no-proxy opener 一致）。
+        # 本入口覆盖 dual_protocol 全部上层调用者（agent_loop 层1 / mega_task / 设置页）。
+        # broker 不可用（required）→ URLError(OSError)，与 urlopen 网络失败同族可接。
+        _data = json.dumps(body, ensure_ascii=True).encode('utf-8')
+        _hdrs = {k: str(v) for k, v in headers.items()}
+        try:
+            import util_egress_broker as _broker
+            _r = _broker.fetch_via_broker(url, data=_data, headers=_hdrs,
+                                          timeout=UPSTREAM_TIMEOUT, actor='dual_protocol',
+                                          channel='llm', no_proxy=True)
+            return json.loads(_r['resp'].read().decode('utf-8', errors='replace'))
+        except ValueError as _bv:
+            # 闸拦截（漏斗 ValueError 语义）→ URLError（本入口既有异常口径）
+            raise urllib.error.URLError('egress blocked: %s' % _bv)
+        except (urllib.error.URLError, OSError):
+            raise
+        except ImportError:
+            # 漏斗模块缺失（不该发生）：退回原生 no-proxy 传输，行为不变
+            req = urllib.request.Request(url, data=_data, method='POST')
+            for k, v in headers.items():
+                try:
+                    req.add_header(k, str(v))
+                except Exception:
+                    pass
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=UPSTREAM_TIMEOUT) as resp:
+                return json.loads(resp.read().decode('utf-8', errors='replace'))
 
     # 【v5.1.3】Anthropic 协议线路（apiFormat 指定或 URL 自动识别）：整条走适配器
     try:
@@ -468,12 +539,23 @@ def _call_upstream_impl(ctx, payload):
             _k = _mk0.get('apiKey') or _mk0.get('key') or ctx.get('api_key') or ''
             _ap = dict(payload or {})
             _ap.pop('api_format', None)
-            _ap = _to_anth(_ap)
+            # 【第8组·M1 2026-12-06 alpha】透传 ctx：agent_loop 视觉闸 pending 图队列按序挂 tool_result
+            _ap = _to_anth(_ap, ctx if isinstance(ctx, dict) else None)
             _hd = _anth_hdrs(_k)
             if str(_k).startswith('eyJ'):
                 _hd['Authorization'] = 'Bearer ' + str(_k)
             _data = json.dumps(_ap, ensure_ascii=True).encode('utf-8')
             _req = urllib.request.Request(_u, data=_data, method='POST')
+            # 【出域代理 Phase 3】Anthropic 原生线路同样前置闸
+            try:
+                import util_http as _uh2
+                _why2 = _uh2.gate(_u, actor='dual_protocol', channel='llm')
+                if _why2:
+                    raise urllib.error.URLError('egress blocked: %s' % _why2)
+            except urllib.error.URLError:
+                raise
+            except ImportError:
+                pass
             for _hk, _hv in _hd.items():
                 try:
                     _req.add_header(_hk, str(_hv))

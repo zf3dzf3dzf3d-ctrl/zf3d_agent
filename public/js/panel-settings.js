@@ -121,6 +121,11 @@ Object.assign(App, {
                 if (typeof window.PluginManagerPanel !== 'undefined' && typeof window.PluginManagerPanel.init === 'function') {
                     window.PluginManagerPanel.init();
                 }
+            } else if (tab === 'sched') {
+                // 🗓️ 计划任务：本软件自建的 Windows 计划任务查询/启停（独立文件 sched-tasks-panel.js）
+                if (typeof window.SchedTasksPanel !== 'undefined' && typeof window.SchedTasksPanel.render === 'function') {
+                    window.SchedTasksPanel.render();
+                }
 } else if (tab === 'health') {
                 this.loadHealthConfig();
             } else if (tab === 'tools') {

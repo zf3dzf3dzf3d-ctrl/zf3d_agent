@@ -1,0 +1,37 @@
+{
+  "id": "ui.dockapps-gameasset",
+  "name": "Dock 程序·i游戏素材",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "ui",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "ui_dockapps_gameasset",
+  "depends": [],
+  "description": "i游戏素材 Dock 程序：游戏2D素材画廊+生成台（本地sd-turbo草稿轨/云端i模型生成精绘轨/ComfyUI跳转）。薄壳启动器照 ui.dockapps-basic 模式，懒加载 js/zf-app-gameasset.js；配套后端插件 route.gameasset。disable 后图标消失",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:2a49ba7680be94965c653fd8993191a2a4f507d7c55c7fc3919061fb0913ff34",
+    "sig": "8dWrWJQzF3OdTElNE37+UG7/MqLRTivWhDhW0orsSHYczKhPP0auQX4qx+8gQ//TVnJ3kSlNx4OfDl+xBg4iBw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
+}

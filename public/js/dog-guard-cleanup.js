@@ -47,9 +47,33 @@
     } else {
         cleanup();
     }
-    // 兜底：按钮/面板被其它脚本重建时自动再清
-    setInterval(cleanup, 3000);
+    /* ===== 【FPS攻坚 P0 2026-12-05】旧实现两大烧点治理：
+       ① MO 挂 documentElement+subtree，流式输出每个 token 追加都同步跑 cleanup()，
+          而 cleanup 内有全页 querySelectorAll('.dog-guard-panel,...')——窗口越多/消息越多烧得越狠；
+       ② setInterval(cleanup,3000) 常驻全页扫描，页面隐藏时也在跑。
+       治理：MO 回调加 addedNodes 特征预筛（新增节点 id/class 含 dog-guard 特征才 cleanup，
+       绝大多数变更 0 成本跳过）+ 200ms 合帧节流；兜底轮询 3s→15s 且 document.hidden 跳过。
+       漏网场景（残留面板藏在大容器内整体挂载）由 15s 兜底轮询覆盖，功能无感知差异。 */
+    function scheduleCleanup() {
+        if (scheduleCleanup._t) return;
+        scheduleCleanup._t = setTimeout(function () {
+            scheduleCleanup._t = null;
+            if (!document.hidden) cleanup();
+        }, 200);
+    }
+    setInterval(function () { if (!document.hidden) cleanup(); }, 15000);
     try {
-        new MutationObserver(function () { cleanup(); }).observe(document.documentElement, { childList: true, subtree: true });
+        new MutationObserver(function (muts) {
+            for (var i = 0; i < muts.length; i++) {
+                var added = muts[i].addedNodes;
+                if (!added || !added.length) continue;
+                for (var j = 0; j < added.length; j++) {
+                    var n = added[j];
+                    if (n.nodeType !== 1) continue;
+                    var sig = (n.id || '') + ' ' + (typeof n.className === 'string' ? n.className : '');
+                    if (/dog-?guard|dogChat/i.test(sig)) { scheduleCleanup(); return; }
+                }
+            }
+        }).observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) { }
 })();

@@ -44,13 +44,17 @@ from config import PORT, VERSION
 # 双击两次启动脚本/旧托盘未退净时会同时出现两个一模一样的图标。
 # 与 quick_ask_tray.py 同款方案：绑定固定锁端口，抢不到说明已有托盘实例，直接退出。
 # 【多版本并存】锁端口按版本派生：58700 + (主端口 % 1000)，
-# 6.2.0(8620)→59320，5.8.0(8580)→59280，各版本互不误判。
+# 6.3.0(8630)→59320，5.8.0(8580)→59280，各版本互不误判。
 # 端口登记：58766=quick_ask_tray 锁；58790=global_hotkey 锁；托盘锁范围 58700-58999+。
-TRAY_LOCK_PORT = 58700 + (PORT % 1000)  # 托盘单实例锁端口（只 bind 不 listen）
+# 【v44 修复 2026-12-09 echo】锁端口固定化（不再按版本派生）：旧版 58700+(PORT%1000)
+# 导致覆盖升级后新旧版本托盘锁端口不同、互不知情 → 双图标并存；点新版「关闭」杀掉
+# 服务后旧托盘监督线程发现端口空了又自动补拉 → 表现为「关了又活、按三次才关」。
+# 固定锁 + 启动时接管式清理旧托盘（见 main() 抢锁段）后，全机永远只活一个托盘。
+TRAY_LOCK_PORT = 58700  # 托盘单实例锁端口（只 bind 不 listen；端口登记 58700-58999 段）
 
 # ---- 子进程托管 server.py 所需常量 ----
 SERVER_PY = os.path.join(_HERE, 'server.py')
-SERVER_LOG = os.path.join(_HERE, '.tray_child_server.log')  # 子进程 stdout/stderr 落盘
+SERVER_LOG = os.path.join(_HERE, 'logs', 'tray_child_server.log')  # 子进程 stdout/stderr 落盘（治理20261206：统一入 logs/）
 RESTART_LOCK = os.path.join(_HERE, '.restart_lock')  # restart_server.py 的并发锁文件
 
 # 托管状态（main() 内赋值，监督线程/回调读取）
@@ -235,6 +239,10 @@ def _graceful_stop_exit(icon):
     留下一个死图标——右下角出现两个图标，点一下才被 explorer 清掉。
     修复：stop 后给消息循环 0.6 秒完成图标注销，再退出。"""
     try:
+        icon.remove_notification()  # 【2026-12-07】撤掉屏上残留气泡（如重启提示），退出后不再滞留数秒
+    except Exception:
+        pass
+    try:
         icon.stop()
     except Exception:
         pass
@@ -242,6 +250,83 @@ def _graceful_stop_exit(icon):
     # 图标、鼠标划过才消一个"即此幽灵图标）。加长到 1.2s 给 NIM_DELETE 更多完成时间。
     time.sleep(1.2)
     os._exit(0)
+
+
+def _find_family_pids():
+    """【退出清扫 2026-12-07】只读枚举「项目同族」进程：可执行文件路径位于项目
+    目录内的进程。本程序自带解释器（python\\朱峰智能体无限.exe / python\\python.exe），
+    server 子进程、主界面窗口（webview_client）、快速提问托盘、全局热键监听等全部
+    以项目内解释器运行——按 exe 路径前缀精确匹配，绝不误伤系统其他 python 进程。
+    返回值不含「排除自身」过滤（由 _kill_family_processes 负责），只做发现不做杀。
+    psutil 优先；不可用时退化 wmic 查询（Win11 移除 wmic 则跳过清扫，不影响主退出
+    流程——端口强杀兜底已在 _on_quit 前面步骤完成）。"""
+    root = os.path.normcase(os.path.normpath(_PROJECT_ROOT))
+    pids = []
+
+    def _match(exe, pid):
+        try:
+            if not exe:
+                return
+            if os.path.normcase(os.path.normpath(str(exe))).startswith(root):
+                pids.append(int(pid))
+        except (TypeError, ValueError):
+            pass
+
+    try:
+        import psutil
+        for p in psutil.process_iter(['pid', 'exe']):
+            try:
+                _match(p.info.get('exe'), p.info.get('pid'))
+            except Exception:
+                continue
+        return pids
+    except ImportError:
+        pass
+    except Exception as e:
+        print('[Tray] psutil 枚举失败，退化 wmic:', e)
+    try:
+        import subprocess as _sp
+        out = _sp.run(['wmic', 'process', 'get', 'ProcessId,ExecutablePath'],
+                      capture_output=True, text=True, timeout=15,
+                      creationflags=getattr(_sp, 'CREATE_NO_WINDOW', 0)).stdout
+        for line in out.splitlines():
+            parts = line.strip().rsplit(None, 1)
+            if len(parts) == 2 and parts[1].isdigit():
+                _match(parts[0], parts[1])
+    except Exception as e:
+        print('[Tray] 同族进程枚举不可用（跳过清扫）:', e)
+    return pids
+
+
+def _terminate_pid(pid):
+    """TerminateProcess 精确结束进程（与 main._kill_pid 同逻辑，提为模块级便于测试复用）。"""
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        PROCESS_TERMINATE = 0x0001
+        h = kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
+        if h:
+            kernel32.TerminateProcess(h, 0)
+            kernel32.CloseHandle(h)
+            return True
+    except Exception as e:
+        print('[Tray] 结束进程 %s 失败:' % pid, e)
+    return False
+
+
+def _kill_family_processes():
+    """【退出清扫 2026-12-07】结束项目内所有残留同族进程（用户实报：关闭程序后
+    任务管理器仍有 朱峰智能体无限.exe 后台残留）。跳过托盘自身——退出流程最后由
+    _graceful_stop_exit 的 os._exit 收尾。返回实际杀掉的 PID 列表。"""
+    me = os.getpid()
+    killed = []
+    for pid in _find_family_pids():
+        if pid == me:
+            continue
+        if _terminate_pid(pid):
+            killed.append(pid)
+            print('[Tray] 已清理残留同族进程 PID=%s' % pid)
+    return killed
 
 
 def _async(fn):
@@ -257,141 +342,8 @@ def _async(fn):
     return wrapper
 
 
-def _confirm_box(title, text, warn=True):
-    """自研 tkinter 模态确认框（C2，用于退出这类不可逆操作二次确认）。
-    返回 True=确认，False=取消。
-    【弃用 MessageBoxW 2026-11】部分 Windows 版本下后台线程弹的系统消息框
-    不置顶、抢不到焦点，按钮点不动；且系统框样式不可控。改为自研 tkinter
-    对话框：显式 attributes('-topmost', True) 置顶 + focus_force() 抢焦点 +
-    lift()/激活，跨 Windows 版本表现一致。tkinter 随 Python 自带，无新依赖。
-    失败时放行返回 True：宁可少一次二次确认，也不能让程序关不掉。
-    【视觉低调化 2026-11-22】去掉顶部亮蓝品牌条与亮蓝大按钮；对齐 Web 端
-    _confirmDialog（app-backup.js）的观感：暗色卡片 #1e222d、正文柔和灰、
-    按钮右对齐（取消=暗色描边次按钮，确定=暗红主按钮，危险操作语义色），
-    悬停微亮。全低饱和配色，安静不抢眼。"""
-    try:
-        import tkinter  # noqa: F401  先探测：项目内嵌 Python 可能不带 tkinter
-        import tkinter as tk
-        result = {'ok': False}
-
-        box = tk.Tk()
-        box.title(title)
-        box.resizable(False, False)
-        box.attributes('-topmost', True)
-        try:
-            box.attributes('-toolwindow', True)  # 隐藏最大化/最小化按钮，像系统对话框
-        except Exception:
-            pass
-        # 【视觉低调化 2026-11-22】配色取自 Web 端 _confirmDialog（app-backup.js）：
-        # 卡片 #1e222d / 分隔线 #2e323e / 正文 #b8bcc8 / 确定按钮暗红 #a8383d。
-        # 不再有 #0984e3 亮蓝。
-        C_BG, C_LINE, C_TEXT, C_TEXT2 = '#1e222d', '#2e323e', '#f0f0f2', '#b8bcc8'
-        C_BTN, C_BTN_HOVER = '#262a35', '#2e3340'
-        C_BTN_BORDER, C_BTN_TEXT = '#3a3f4d', '#c8ccd8'
-        C_OK, C_OK_HOVER = '#a8383d', '#b84246'
-        box.configure(bg=C_BG)
-
-        # 【标题栏暗色 2026-11】tkinter 标题栏由系统渲染，用 DWM API 涂成暗色：
-        # DWMWA_USE_IMMERSIVE_DARK_MODE(20)=启用暗色标题栏；DWMWA_CAPTION_COLOR(35)
-        # 直接指定标题栏颜色（Win11 22000+ 支持）。Win10 无 35 号属性会静默失败，
-        # 但 20 号在 Win10 1809+ 生效，两层兜底；再旧系统保持系统默认色，不影响功能。
-        def _apply_dark_titlebar():
-            """【标题栏暗色 2026-11】tkinter 标题栏由系统渲染，用 DWM API 涂成暗色。
-            DWMWA_USE_IMMERSIVE_DARK_MODE(20)=启用暗色标题栏；DWMWA_CAPTION_COLOR(35)
-            直接指定标题栏颜色（Win11 22000+ 支持）。Win10 无 35 号属性会静默失败，
-            但 20 号在 Win10 1809+ 生效，两层兜底；再旧系统保持系统默认色，不影响功能。
-            【白标题栏修复】DWM 属性必须在窗口实际映射显示后才生效——
-            旧版在 Tk() 创建后立即调用，窗口还没显示，属性被系统重置 → 白色。
-            现在封装成函数，窗口映射前后各涂一次（after 兜底），确保生效。"""
-            try:
-                import ctypes
-                hwnd = box.winfo_id()
-                # 注意：winfo_id 是客户区子窗口，真正的顶层窗口句柄要取父级
-                top = ctypes.windll.user32.GetParent(hwnd) or hwnd
-                for attr, val in ((20, 1), (35, 0x002D221E)):  # COLORREF 是 0x00BBGGRR → #1e222d
-                    ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                        top, attr, ctypes.byref(ctypes.c_int(val)), 4)
-            except Exception:
-                pass
-        _apply_dark_titlebar()
-
-        # 【视觉低调化 2026-11-22】不再有顶部蓝色品牌条；内容区 = 标题 + 正文，
-        # wraplength 兜底未来单行长文案自动换行。
-        frm = tk.Frame(box, bg=C_BG)
-        frm.pack(padx=26, pady=(22, 8), fill='x')
-        tk.Label(frm, text=title, bg=C_BG, fg=C_TEXT,
-                 font=('Microsoft YaHei UI', 11, 'bold'), justify='left').pack(anchor='w')
-        tk.Label(frm, text=text, bg=C_BG, fg=C_TEXT2,
-                 font=('Microsoft YaHei UI', 10), justify='left',
-                 wraplength=340).pack(anchor='w', pady=(8, 0))
-
-        def _ok():
-            result['ok'] = True
-            box.destroy()
-
-        def _cancel():
-            box.destroy()
-
-        # 按钮区：上方一条极淡分隔线压住层次，按钮右对齐（取消左、确定右），
-        # 与 Web 端 _confirmDialog 同一排布；hover 用 Enter/Leave 微调底色。
-        tk.Frame(box, bg=C_LINE, height=1).pack(fill='x')
-        btns = tk.Frame(box, bg=C_BG)
-        btns.pack(fill='x', padx=20, pady=(12, 16))
-
-        def _mkbtn(label, primary):
-            bg0 = C_OK if primary else C_BTN
-            hover = C_OK_HOVER if primary else C_BTN_HOVER
-            b = tk.Button(btns, text=label, width=8,
-                          command=_ok if primary else _cancel,
-                          font=('Microsoft YaHei UI', 9, 'bold' if primary else 'normal'),
-                          bg=bg0, fg='#ffffff' if primary else C_BTN_TEXT,
-                          activebackground=hover,
-                          activeforeground='#ffffff' if primary else C_TEXT,
-                          bd=0, relief='flat', cursor='hand2',
-                          highlightthickness=0 if primary else 1,
-                          highlightbackground=C_BTN_BORDER, highlightcolor=C_BTN_BORDER)
-            b.bind('<Enter>', lambda e, w=b, c=hover: w.configure(bg=c))
-            b.bind('<Leave>', lambda e, w=b, c=bg0: w.configure(bg=c))
-            b.pack(side='right', padx=(8, 0), ipady=4)
-
-        _mkbtn('确定', True)
-        _mkbtn('取消', False)
-        box.protocol('WM_DELETE_WINDOW', _cancel)
-        box.bind('<Escape>', lambda e: _cancel())
-
-        # 居中显示
-        box.update_idletasks()
-        w, h = box.winfo_width(), box.winfo_height()
-        sw, sh = box.winfo_screenwidth(), box.winfo_screenheight()
-        box.geometry(f'+{(sw - w) // 2}+{(sh - h) // 2}')
-
-        # 【白标题栏修复】窗口映射显示后立即补涂一次 DWM 暗色属性（此时才真正生效）
-        _apply_dark_titlebar()
-
-        # 置顶 + 抢焦点（跨版本兼容关键动作）
-        box.lift()
-        box.focus_force()
-        box.after(200, lambda: (box.lift(), box.focus_force()))
-
-        box.mainloop()
-        return result['ok']
-    except Exception as e:
-        # tkinter 不可用（嵌入式 Python 常不带 tkinter）或弹框失败时的兜底：
-        # 先尝试带置顶标志的系统 MessageBoxW；连它也失败则放行退出。
-        # 原则：宁可少一次二次确认，也不能让程序关不掉。
-        print('[Tray] 自研确认框不可用，回退系统框:', e)
-        try:
-            import ctypes
-            rc = ctypes.windll.user32.MessageBoxW(
-                0, text, title,
-                0x1 | 0x40000 | 0x10000 | 0x1000)  # 【去图标 2026-11】去掉 0x30/0x40 警告/信息图标位，提示更精简
-            if rc == 0:
-                print('[Tray] 系统确认框返回0（调用失败），跳过二次确认直接继续')
-                return True
-            return rc == 1
-        except Exception as e2:
-            print('[Tray] 系统确认框也失败，跳过二次确认直接继续:', e2)
-            return True
+# 【移除 _confirm_box 2026-12-04】用户要求托盘「关闭」免确认直接退出，
+# 原自研 tkinter 二次确认框（135 行）随唯一调用点一并删除。git 历史可考。
 
 
 def main():
@@ -405,12 +357,66 @@ def main():
     # 【托盘单实例】抢锁失败说明已有托盘在跑（无论其处于托管还是附加模式），直接退出，
     # 不再进附加模式重复画图标。锁在进程存活期间一直持有，托盘退出即释放。
     global _tray_lock_sock
+    _tray_lock_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        _tray_lock_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         _tray_lock_sock.bind(('127.0.0.1', TRAY_LOCK_PORT))
     except OSError:
-        print('[Tray] 已有托盘实例在跑（锁端口 %d 被占），本实例退出' % TRAY_LOCK_PORT)
-        return
+        # 【v44 接管式清旧 2026-12-09 echo】锁被占 = 有旧托盘在跑（多半是覆盖升级
+        # 前的旧版本残留）。旧策略「本实例退出」会把托盘永久让给老代码（无 _async
+        # 异步回调、退出无反馈窗），正是用户实报「点关闭特慢、要按好几次」的根源。
+        # 新策略：确认占用者是本项目同族托盘后精确接管（终止旧托盘进程），
+        # 旧托盘图标随进程死亡由 explorer 短暂残留后消失，本实例继续接管托盘。
+        _taken_over = False
+        try:
+            import subprocess as _sp, ctypes as _ct
+            _out = _sp.run(['netstat', '-ano', '-p', 'tcp'], capture_output=True,
+                           text=True, timeout=10,
+                           creationflags=getattr(_sp, 'CREATE_NO_WINDOW', 0)).stdout
+            for _line in _out.splitlines():
+                _parts = _line.split()
+                if len(_parts) >= 5 and _parts[3].upper() == 'LISTENING' \
+                        and _parts[1].endswith(':%d' % TRAY_LOCK_PORT):
+                    try:
+                        _old_pid = int(_parts[4])
+                    except ValueError:
+                        continue
+                    if _old_pid == os.getpid():
+                        continue
+                    # 同族校验：进程可执行路径须含「朱峰智能体」字样（本产品各版本
+                    # 安装目录均含此名），防止误杀无关程序
+                    _exe = ''
+                    try:
+                        import ctypes.wintypes as _wt
+                        _h = _ct.windll.kernel32.OpenProcess(0x0400, False, _old_pid)
+                        if _h:
+                            _buf = _ct.create_unicode_buffer(1024)
+                            _sz = _wt.DWORD(1024)
+                            if _ct.windll.psapi.GetModuleFileNameExW(_h, None, _buf, 1024):
+                                _exe = _buf.value
+                            _ct.windll.kernel32.CloseHandle(_h)
+                    except Exception:
+                        pass
+                    if '朱峰智能体' not in _exe:
+                        print('[Tray] 锁端口被非本族进程占用 PID=%s exe=%r，本实例退出'
+                              % (_old_pid, _exe[:80]))
+                        return
+                    _h2 = _ct.windll.kernel32.OpenProcess(0x0001, False, _old_pid)
+                    if _h2:
+                        _ct.windll.kernel32.TerminateProcess(_h2, 0)
+                        _ct.windll.kernel32.CloseHandle(_h2)
+                        print('[Tray] 已接管：终止旧托盘 PID=%s' % _old_pid)
+                        _taken_over = True
+            if _taken_over:
+                time.sleep(1.0)  # 等旧进程死透、锁释放
+                _tray_lock_sock.close()
+                _tray_lock_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                _tray_lock_sock.bind(('127.0.0.1', TRAY_LOCK_PORT))
+            else:
+                print('[Tray] 已有托盘实例在跑（锁端口 %d 被占），本实例退出' % TRAY_LOCK_PORT)
+                return
+        except Exception as _e:
+            print('[Tray] 接管旧托盘失败，保守退出:', _e)
+            return
 
     # 已有实例在跑则先等它退出（重启场景，最多等 10 秒）
     for _ in range(20):
@@ -526,14 +532,12 @@ def main():
         return False
 
     def _on_quit(icon, item):
-        # 【C2 危险操作二次确认】退出会停服/丢界面，属不可逆操作。
+        # 【免确认直接退出 2026-12-04】用户要求：点「关闭」直接退出，不再弹确认框
+        # （原 C2 二次确认框连同 _confirm_box 一并移除）。
         # 【统一退出流程 2026-11-22】不再区分附加/托管两套退出路径：
         # 先优雅停后台（/api/app/quit → 停热更新→记忆库git快照→shutdown→退出），
         # 等端口释放，残留才按端口精确强杀（永不碰托盘进程自身），
         # 最后注销图标 → os._exit。顺序保证：图标一定经 NIM_DELETE 注销，不留死图标。
-        if not _confirm_box('退出系统',
-                            '确定退出朱峰智能体？\n将保存记忆库快照并关停后台服务，界面随后关闭。'):
-            return
         _quit_flag.set()  # 停监督补拉：防止退出过程中服务又被自动拉起
         # 【P1 退出×重启复活拦截 2026-11-23】落盘退出旗标（时间戳）：
         # idle_auto_restart / network_guard 等后台触发源会在退出后拉起 restart_server，
@@ -546,7 +550,34 @@ def main():
                 _f.write(str(time.time()))
         except Exception as _e:
             print('[Tray] 写退出旗标失败(不影响退出):', _e)
-        _notify(icon, '朱峰智能体', '正在保存记忆库并优雅退出…')
+        # 【v45 2026-12-09 用户反馈#3】删掉退出气泡（icon.notify）：v44 用户实测出现两个弹窗
+        # （右下角气泡+中间 tkinter 进度窗），用户要求保留中间进度窗、去掉右下角气泡。
+        # 即时反馈职责已由 tkinter 进度窗完全承担，勿扰模式吞气泡问题不复存在。
+        # 【v44 退出进度窗 2026-12-09 echo】气泡通知会被 Windows 勿扰/焦点助手静默
+        # 吞掉（用户实报「看不到对话框后特么慢才关闭」），改用 tkinter 置顶无边框
+        # 小窗做退出反馈：不经过通知中心必显示；进程 os._exit 时随进程消失，
+        # 另配 6 秒自毁兜底防僵留。非模态、不阻塞退出流程。
+        def _quit_progress_window():
+            try:
+                import tkinter as _tk
+                _w = _tk.Tk()
+                _w.title('朱峰智能体')
+                _w.attributes('-topmost', True)
+                _w.overrideredirect(True)
+                _sw = _w.winfo_screenwidth()
+                _sh = _w.winfo_screenheight()
+                _ww, _wh = 340, 96
+                _w.geometry('%dx%d+%d+%d' % (_ww, _wh, (_sw-_ww)//2, (_sh-_wh)//2))
+                _w.configure(bg='#1e2430')
+                _tk.Label(_w, text='正在退出朱峰智能体…', fg='#ffffff', bg='#1e2430',
+                          font=('Microsoft YaHei', 12, 'bold')).pack(pady=(18, 4))
+                _tk.Label(_w, text='正在保存记忆库，窗口即将自动关闭', fg='#9aa4b5',
+                          bg='#1e2430', font=('Microsoft YaHei', 9)).pack()
+                _w.after(6000, _w.destroy)  # 兜底自毁
+                _w.mainloop()
+            except Exception:
+                pass
+        threading.Thread(target=_quit_progress_window, name='zf-quit-ui', daemon=True).start()
         # 1) 请求后台优雅关停（裸 server 进程的停机看门狗完成快照后自行退出）
         try:
             import urllib.request
@@ -563,8 +594,11 @@ def main():
         for pid in _find_port_pids(PORT):
             if pid != me:
                 _kill_pid(pid)
-        # 3) 关掉主界面窗口进程；图标注销完成后才允许进程退出
+        # 3) 关掉主界面窗口进程 + 清扫项目内全部残留同族进程（朱峰智能体无限.exe/
+        #    python.exe 后台残留，如快速提问托盘、全局热键监听等），
+        #    图标注销完成后才允许进程退出
         _kill_ui_process()
+        _kill_family_processes()
         _graceful_stop_exit(icon)
 
     if attach_mode:

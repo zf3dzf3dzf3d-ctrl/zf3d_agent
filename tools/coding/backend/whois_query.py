@@ -5,6 +5,15 @@
 import socket
 import re
 
+
+TOOL_META = {
+    'capability': ['network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': True,
+    'scope': 'whois_query handler',
+}
+
 TOOL_NAME = 'whois_query'
 
 # 常见 TLD 的 whois 服务器

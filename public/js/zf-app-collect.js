@@ -60,13 +60,19 @@
     return { ok: true, auto: true };
   }
 
-  /* 结果面板：实时镜像最新 AI 回复 */
+  /* 结果面板：实时镜像最新 AI 回复（【2026-11-30 泄漏修复】原为首次打开即永续 800ms 轮询，
+     关窗/切后台/采集结束后都不停 → 改为可重启 startMirror：
+     ① 页面隐藏或窗口最小化(.zf-min)时跳过 ② 面板 DOM 被移除自动自停
+     ③ 回复完成且连续 10 拍(约8秒)无变化自动停止 ④ 再次发起采集自动重启镜像 */
+  var _mirrorTimer = null;
   function bindMirror(body, outEl, stateEl) {
-    if (body.dataset.zfcMirror) return;
+    if (_mirrorTimer) { clearInterval(_mirrorTimer); _mirrorTimer = null; }
     body.dataset.zfcMirror = '1';
-    var lastLen = 0;
+    var lastLen = 0, stable = 0;
     function tick() {
       try {
+        if (document.hidden || (outEl.closest && outEl.closest('.zf-min'))) return;
+        if (!document.contains(outEl)) { clearInterval(_mirrorTimer); _mirrorTimer = null; return; }
         var ctx = getChatCtx();
         if (!ctx.ok) return;
         var hist = ctx.chat.history || [];
@@ -75,15 +81,17 @@
         var txt = String(last.content || '');
         // 发送中：最新 assistant 还在流式增长
         if (ctx.chat.isSending) {
+          stable = 0;
           stateEl.textContent = '⏳ AI 采集中…（实时更新）';
           if (txt && txt.length !== lastLen) { outEl.textContent = txt; lastLen = txt.length; outEl.scrollTop = outEl.scrollHeight; }
         } else if (txt) {
-          stateEl.textContent = '✅ 采集完成';
-          if (txt.length !== lastLen) { outEl.textContent = txt; lastLen = txt.length; outEl.scrollTop = outEl.scrollHeight; }
+          stateEl.textContent = '✅ 采集完成' + (stable >= 10 ? '（镜像已停止）' : '');
+          if (txt.length !== lastLen) { outEl.textContent = txt; lastLen = txt.length; outEl.scrollTop = outEl.scrollHeight; stable = 0; }
+          else if (++stable >= 10) { clearInterval(_mirrorTimer); _mirrorTimer = null; }
         }
       } catch (e) {}
     }
-    setInterval(tick, 800);
+    _mirrorTimer = setInterval(tick, 800);
     tick();
   }
 

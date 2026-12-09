@@ -227,8 +227,19 @@
     }
 
     // 动态新建/恢复的对话框：MutationObserver 兜底注入
+    // 【FPS攻坚·二批 2026-12-05 alpha】原版无去抖：流式吐字期每条消息变更都直接全量 injectAll
+    // （全文档 querySelectorAll ×N），为 bravo 归因 11.5% 忙时占比的最大单点。
+    // 改：500ms 尾沿去抖 + 页面隐藏时跳过——DOM 风暴期从每秒上百次全量扫描 → ≤2 次/秒。
     try {
-        var mo = new MutationObserver(function () { injectAll(); });
+        var mo = new MutationObserver(function () {
+            if (document.hidden) return;
+            if (window.__zfMcMoPending) return;
+            window.__zfMcMoPending = true;
+            setTimeout(function () {
+                window.__zfMcMoPending = false;
+                try { injectAll(); } catch (e2) {}
+            }, 500);
+        });
         var root = document.getElementById('canvasContent') || document.getElementById('canvasArea') || document.body;
         mo.observe(root, { childList: true, subtree: true });
     } catch (e) {}

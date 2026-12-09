@@ -26,6 +26,7 @@ import urllib.request
 from util_log import get_logger
 
 zf_log = get_logger('backup_version')
+from log_rotate import append_capped as _append_capped  # 【fix2#120 2026-12-04】日志有界追加
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 本版本根目录
 PARENT_DIR = os.path.dirname(BASE_DIR)
 CFG_PATH = os.path.join(BASE_DIR, 'private', 'backup_version.json')
@@ -38,11 +39,7 @@ def log(msg):
     ts = time.strftime('%Y-%m-%d %H:%M:%S')
     line = '[%s][BackupVersion] %s' % (ts, msg)
     zf_log.info(line)
-    try:
-        with open(LOG_FILE, 'a', encoding='utf-8') as f:
-            f.write(line + '\n')
-    except Exception:
-        pass
+    _append_capped(LOG_FILE, line + '\n')
 
 
 def load_cfg():
@@ -63,10 +60,64 @@ def _get_port_of(base):
         return None
 
 
+def _is_token(s):
+    """【fix3#132】32hex 随机 token 形态判定"""
+    return len(s) == 32 and all(c in '0123456789abcdef' for c in s)
+
+
+def _marker_token_ok(path):
+    """【fix3#132】兄弟仓库 marker 内容必须是 32hex token。
+    token 仅由合法仓库跑本代码时写入（private/backup_version.json 持根，private
+    不入 git 攻击者无基线可得）；比对「形态」而非比对「同值」——刻意伪造随机
+    32hex 属定向模拟，超出「摸空 marker」低成本伪造面，在此声明防护边界。"""
+    try:
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            return _is_token(f.read().strip())
+    except Exception:
+        return False
+
+
+def _ensure_origin_token():
+    """【fix3#132 2026-12-05】保证本仓库 .zf-origin-marker 为随机 token 形态。
+    token 首次生成持久化在 private/backup_version.json 的 origin_marker_token；
+    marker 缺失（含本仓库 6.3.0 实测缺失场景）/内容非 token 形态 → 自愈重写。"""
+    try:
+        cfg = load_cfg()
+        tok = str(cfg.get('origin_marker_token') or '')
+        if not _is_token(tok):
+            import secrets
+            tok = secrets.token_hex(16)
+            try:
+                merged = dict(cfg)
+                merged['origin_marker_token'] = tok
+                os.makedirs(os.path.dirname(CFG_PATH), exist_ok=True)
+                tmp = CFG_PATH + '.tmp'
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    json.dump(merged, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, CFG_PATH)
+            except Exception as e:
+                zf_log.warning('origin token persist fail: %s', e)
+                return
+        mp = os.path.join(BASE_DIR, '.zf-origin-marker')
+        cur = ''
+        try:
+            with open(mp, 'r', encoding='utf-8-sig') as f:
+                cur = f.read().strip()
+        except Exception:
+            cur = ''
+        if cur != tok:
+            with open(mp, 'w', encoding='utf-8') as f:
+                f.write(tok)
+            zf_log.info('origin marker (re)written as 32hex token')
+    except Exception as e:
+        zf_log.warning('origin token ensure fail: %s', e)
+
+
 def find_backup_versions():
     """返回可用的备用版本列表 [{dir, name, port, py}]，按名字倒序（新版本优先）"""
     cfg = load_cfg()
-    my_port = _get_port_of(BASE_DIR) or 8620  # 兜底默认与 6.2.0 端口段一致
+    _ensure_origin_token()  # 【fix3#132】扫描比对前自愈/写入本仓库 marker token
+    my_port = _get_port_of(BASE_DIR) or 8630  # 兜底默认与 6.3.0 端口段一致
 
     candidates = []
     manual = cfg.get('manual_backup_dir', '')
@@ -76,6 +127,16 @@ def find_backup_versions():
     for d in sorted(glob.glob(os.path.join(PARENT_DIR, SIBLING_PATTERN)), reverse=True):
         d = os.path.normpath(d)
         if os.path.normcase(d) == os.path.normcase(BASE_DIR):
+            continue
+        # 【fix2#132 2026-12-04】同源校验：兄弟目录必须含本仓库标记文件 .zf-origin-marker
+        # （缺失=陌生目录，glob 通配不再无差别信任「朱峰智能体无限_*」命名——防同形异码/
+        # 伪装目录被 Popen 拉起执行任意 python.exe 的供应链投毒面）。manual_backup_dir
+        # 为用户手工指定，不受此限。
+        # 【fix3#132 2026-12-05】内容签名比对：marker 必须含 32hex 随机 token
+        # （各合法仓库运行 _ensure_origin_token 时自愈写入）；空 marker/固定文本
+        # 伪造（「建同名目录+摸个空 marker」绕 fix2 isfile 检查）过不了本闸。
+        # 旧格式 marker 兄弟版本在自身以新代码拉起自愈前会被跳过（口径收紧声明）。
+        if not _marker_token_ok(os.path.join(d, '.zf-origin-marker')):
             continue
         if d not in candidates and os.path.isdir(os.path.join(d, 'server')):
             candidates.append(d)

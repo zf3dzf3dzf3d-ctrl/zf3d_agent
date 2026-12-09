@@ -39,6 +39,20 @@ body.zf-focus .zf-topbar, body.zf-focus #winControls { visibility: hidden !impor
    含时钟 #zf3dClockWeather——在专注模式下从未被隐藏。按真实类名补一条兜底；
    body.zf-focus 前缀保证退出专注模式后自动恢复显示，无需 JS 参与显隐切换。 */
 body.zf-focus .topbar { visibility: hidden !important; }
+/* 【2026-12-31 用户令：专注模式隐藏左上角标题（用户反馈：标题透过专注层，遮挡左栏各条目）】
+   真因：style-canvas-clean.css「TOPBAR-BRAND-真源规则块」以 (0,2,1)+!important 把
+   span[data-i18n=brand] 品牌文字与 .topbar-logo 强制 visibility:visible；
+   visibility 允许被子元素重新点亮，上方整条 hidden 规则对这两个后代无效，
+   标题隔专注层半透明背景隐约透出，形成遮挡观感。此处挂 body.zf-focus 前缀提权重到 (0,3,1)
+   并对 .topbar-title 容器改用 display:none（display:none 的元素整棵子树不渲染，
+   子级任何高权重规则都无法复活，彻底杜绝点亮路径）；
+   退出专注模式后本块自动失效，正常界面标题不受影响。 */
+body.zf-focus .topbar-title,
+body.zf-focus .topbar-title span[data-i18n="brand"],
+body.zf-focus .topbar-title .topbar-logo {
+  display: none !important;
+  visibility: hidden !important;
+}
 body.zf-focus #zfFocusRoot { visibility: visible; }
 
 /* 左栏=会话列表（最左侧，边框朝右） */
@@ -50,8 +64,11 @@ body.zf-focus #zfFocusRoot { visibility: visible; }
    body:not(.zf-focus) 前缀，与专注模式互斥，不会被压回。 */
 body.zf-focus .zf-side {
   /* 2026-12-17 修复：回退链补入主题真源 --bg（theme.js 大师纸白/墨黑等注入的就是 --bg，
-     原链只查 --zf-bg/--bg-panel 永远落深色兜底 #1c1c24，导致纸白下左栏不跟随变白） */
-  background: color-mix(in srgb, var(--bg, var(--zf-bg, var(--bg-panel, #1c1c24))) calc(var(--chatboxBgOpacity, .18) * 100%), transparent) !important;
+     原链只查 --zf-bg/--bg-panel 永远落深色兜底 #1c1c24，导致纸白下左栏不跟随变白）
+     【2026-12-31 大师墨黑提亮·用户令】左栏原跟随对话框 18% 透明（透出轮动壁纸），
+     壁纸偏浅/花时把亮字衬成灰字。按大师墨黑方式改为左栏专用固化系数
+     --zf-side-opacity 默认 .88（近实底墨黑面板，仍留一丝壁纸呼吸感），不再吃 --chatboxBgOpacity */
+  background: color-mix(in srgb, var(--bg, var(--zf-bg, var(--bg-panel, #1c1c24))) calc(var(--zf-side-opacity, .88) * 100%), transparent) !important;
 }
 #zfFocusRoot.side-collapsed { grid-template-columns: 0px 0px 1fr 0px 0px; }
 #zfFocusRoot.side-collapsed .zf-side { display: none; }
@@ -80,7 +97,12 @@ body.zf-focus .zf-side {
 .zf-sess-item.active::before { background: var(--accent, #7aa2ff); }
 .zf-sess-dot { width: 8px; height: 8px; border-radius: 50%; background: #4caf78; flex: none; }
 .zf-sess-dot.sending { background: #ffb84d; animation: zfPulse 1s infinite; }
-.zf-sess-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zf-sess-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* 【2026-12-31 大师墨黑提亮·用户令】标题显式吃墨黑文字体系（theme.js --text 大师墨黑=#F2F2F0、
+     纸白=#1C1C1E；无主题时兜底亮白），不再纯继承 —— 老的暗色 #e8e8ee 继承链在浅壁纸上发灰 */
+  color: var(--text, #f2f2f0); }
+/* 浅色模式（data-mode=light，非主题皮肤）标题恢复墨字，与 L397 行浅色覆盖同向 */
+html[data-mode='light'] body.zf-focus .zf-side .zf-sess-title { color: var(--text, #1c1c1e); }
 @keyframes zfPulse { 50% { opacity: .3; } }
 
 /* 顶部条 + 对话区 */
@@ -282,6 +304,18 @@ body.zf-focus .zf-topbar .topbar-icon:not(.topbar-win) { visibility: visible !im
    专注模式不需要看到任何箭头，含派出团队箭头。原 v3 曾把箭头提级强制可见，现撤销）。 */
 body.zf-focus #toast-stack-container { visibility: visible !important; z-index: 99998 !important; }
 body.zf-focus .zf-arrow-core { display: none !important; }
+
+/* ========== 2026-12-02 修复：专注模式下 i无限面板被协作对话流(专注层)盖住（用户令：协作对话流应比 i无限面板 z 轴低） ==========
+   问题：i无限面板 #zfDockMorePanel 原 z-index:9501（2026-12-05 抬到 9598，见 zf-app-dock.js）、dock 本体 #zfAppDock z-index:9500，
+   均低于专注遮罩 #zfFocusRoot(99990)——协作对话流 #zfCollabView 就挂在专注层舞台内，
+   观感上协作流压住 i无限面板。
+   修复：沿用 2026-10-10 弹层白名单模式，专注模式下把面板与 dock 提到专注层之上(99995)，
+   保证 i无限面板(99995) > 专注舞台/协作对话流(99990)，层级关系恒成立。 */
+body.zf-focus #zfDockMorePanel,
+body.zf-focus #zfAppDock {
+  visibility: visible !important;
+  z-index: 99995 !important;
+}
 
 
 /* ========== 2026-10-14 修复：专注模式隐藏右下角浮动入口栏（对话数量按钮 chatStatusBtn + 更多按钮 tpFabMoreBtn 整组） ==========

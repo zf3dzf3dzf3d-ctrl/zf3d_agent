@@ -300,10 +300,14 @@
           try { if (window.ZFRelativeRestore && ZFRelativeRestore.endMigration) ZFRelativeRestore.endMigration(); } catch (err) {}
         }, 300);
       } else {
-        // 未移动＝点选：按下时已直选（见 startNodeDrag），此处仅处理 Ctrl 追加/移除
+        /* 未移动＝点选：按下时已直选（见 startNodeDrag），此处仅处理 Ctrl 追加/移除 */
         if (e.ctrlKey) {
           if (sel.indexOf(first) >= 0) setSel(sel.filter(function (n) { return n !== first; }));
           else setSel(sel.concat([first]));
+        }
+        /* 【用户令 2026-12-06·对话查看窗口】单击对话节点（不拖拽、无 Ctrl）→ 右侧查看窗口开/关 */
+        else if (window.ZFOvViewer && typeof ZFOvViewer.openForEl === 'function') {
+          ZFOvViewer.openForEl(first);
         }
       }
     }
@@ -351,6 +355,8 @@
   document.addEventListener('wheel', function (e) {
     if (!on) return;
     var t = e.target;
+    /* 【v2 放行 2026-12】滚轮在查看窗口（#ovViewer）上：放行默认滚动（滚消息区），不缩放摄像机 */
+    if (t && window.ZFOvViewer && window.ZFOvViewer.contains(t)) return;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
     /* 【派出团队面板放行 2026-11-20】滚轮在 .zf-crew-panel（派出团队面板，含缩小整理
        dock 弹出的浮层宿主内）上：放行默认滚动（滚对话框），不缩放摄像机、不抛离区域 */
@@ -370,6 +376,8 @@
   /* ---------- 事件接管（捕获阶段，抢在画布平移/退出总览之前） ---------- */
   document.addEventListener('mousedown', function (e) {
     if (!on || e.button !== 0) return;
+    /* 【用户令 2026-12-06·对话查看窗口】查看窗口内的按下绝不接管（打字/选中/滚动全原生） */
+    if (window.ZFOvViewer && ZFOvViewer.contains(e.target)) return;
     var node = isNode(e.target) ? e.target.closest(NODE_SEL) : null;
     // 输入控件绝不接管（保粘贴/右键/编辑）
     var t = e.target;
@@ -418,13 +426,17 @@
       e.preventDefault();
       e.stopPropagation();
       startNodeDrag(e, node);
-    } else if (t && t.closest && (t.closest('#zfGrpToolbar') || t.closest('.mo-canvas-dock'))) {
+    } else if (t && t.closest && (t.closest('#zfGrpToolbar') || t.closest('.mo-canvas-dock') || t.closest('#zfOrgBar'))) {
+      /* 【修复 2026-11-30】缩小整理模式框选「总结/继续」操作条（zfOrgBar）同 dock/工具栏放行：
+         不放行会被下方空白判定 clearSel+startMarquee 接管 → 点按钮时选中被清空、操作条消失 */
       /* 【建分组修复】总览建分组工具栏 / 缩小整理模式底部浮条不放行到空白判定：
          否则捕获阶段先 clearSel() 清空选中，click 到达「建分组」时 selected() 已为空 → 建组永远无效 */
       return;
     } else if (window.App && typeof window.App._isCanvasBlankTarget === 'function' && window.App._isCanvasBlankTarget(t)) {
       e.preventDefault();
       e.stopPropagation();
+      /* 【用户令 2026-12·查看窗口】点空白处＝关掉对话查看窗口（与右上角×等价的手势）；viewer 内部点击已被上方 mousedown 守卫放行，不会误关 */
+      if (window.ZFOvViewer && typeof ZFOvViewer.isOpen === 'function' && ZFOvViewer.isOpen()) ZFOvViewer.close();
       if (!e.shiftKey) clearSel();
       startMarquee(e);
     }
@@ -435,6 +447,8 @@
      输入框/按钮/可编辑区放行，不影响正常控件。 ---------- */
   document.addEventListener('click', function (e) {
     if (!on) return;
+    /* 【用户令 2026-12-06·对话查看窗口】查看窗口内的点击原生生效（按钮/输入/滚动条） */
+    if (window.ZFOvViewer && ZFOvViewer.contains(e.target)) return;
     var t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))) return;
     if (t && t.closest && t.closest('button,input,textarea,select,[contenteditable="true"]')) return;
@@ -452,6 +466,14 @@
     var ae = document.activeElement;
     if (ae && (ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) return;
     if (e.isComposing) return;
+    /* 【用户令 2026-12-06·对话查看窗口】viewer 开着时 Esc 先关查看窗口（再按一次才退出总览）；
+       viewer 输入框焦点时上面 ae 守卫已放行，此处兜非输入焦点场景 */
+    if (e.key === 'Escape' && window.ZFOvViewer && ZFOvViewer.isOpen()) {
+      ZFOvViewer.close();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.key === 'Escape') {
       // 【M2】右下角总览按钮已移除，退出直接调用总览开关函数
       if (window.App && typeof window.App.canvasOverviewToggle === 'function') {

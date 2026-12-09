@@ -12,6 +12,16 @@
 设计约束（用户定规矩）：小狗守卫/风筝与池解耦——本 mixin 不依赖、不通知它们；
 浏览器断开订阅只影响订阅本身，池内 worker 照常收上游（断点续读的意义所在）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -27,8 +37,8 @@ class MixinChatPool(MixinBase):
             if len(parts) >= 6 and parts[1] == 'api' and parts[2] == 'chat-pool' \
                     and parts[3] == 'slot' and parts[5] == suffix:
                 return parts[4]
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_chat_pool.py:L30", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return ''
 
     def _handle_chat_pool_chat(self):
@@ -74,8 +84,8 @@ class MixinChatPool(MixinBase):
                 parts.append('EXC=%r' % exc)
                 parts.append(_tb.format_exc()[-400:])
             log.info(' | '.join(parts))
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_chat_pool.py:L77", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_chat_pool_cancel(self):
         """POST /api/chat-pool/slot/<id>/cancel：停止一轮 Turn。"""
@@ -142,8 +152,8 @@ class MixinChatPool(MixinBase):
         # 60s 足够宽容，又能保证对端死连接（手机切后台）最终释放线程
         try:
             self.connection.settimeout(60.0)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_chat_pool.py:L145", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
         try:
             from config import SSE_HEARTBEAT_SEC
@@ -178,8 +188,8 @@ class MixinChatPool(MixinBase):
                         # 必须调已持锁版本 flush_coalesce_locked()。
                         try:
                             slot.flush_coalesce_locked()
-                        except Exception:
-                            pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_chat_pool.py:L181", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                         batch = [e for e in slot.events if e['seq'] > last]
                         if not batch:
                             slot.cond.wait(hb)
@@ -211,8 +221,8 @@ class MixinChatPool(MixinBase):
                     break
                 if not batch:
                     _write(b': hb\n\n')
-        except sock_errs:
-            pass   # 浏览器断开：订阅结束，池内 worker 照常收上游（断点续读补齐）
+        except sock_errs as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_chat_pool.py:L214", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         except Exception as e:
             log.error('[ChatPool] events 订阅异常: %s' % e)
 

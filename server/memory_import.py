@@ -64,16 +64,12 @@ def _probe_dir(cand_root, out):
 
 
 def _search_roots():
-    """全盘智能扫描的搜索根：同级目录 + 各盘符根 + 常见安装位置"""
+    """智能扫描的搜索根【fix2#55 2026-12-04 收窄】：同级目录 + 用户目录。
+    原实现枚举 A-Z 全部盘符根 + Program Files = 外部 .md 导入提示注入通道；
+    收窄到"项目同级 + 用户主目录/Desktop"后扫描面收敛为相邻老版本目录。"""
     root = _project_root()
     roots = [os.path.dirname(root)]
-    import string
-    for letter in string.ascii_uppercase:
-        drv = letter + ':\\'
-        if os.path.isdir(drv):
-            roots.append(drv)
-    roots += [os.path.expanduser('~'), os.path.expanduser('~\\Desktop'),
-              os.environ.get('ProgramFiles', 'C:\\Program Files')]
+    roots += [os.path.expanduser('~'), os.path.expanduser('~\\Desktop')]
     seen, uniq = set(), []
     for r in roots:
         rr = os.path.realpath(r)
@@ -147,6 +143,13 @@ def scan_import(src_root):
             s = os.path.join(src_md, f)
             if not os.path.isfile(s):
                 continue
+            # 【fix2#55 2026-12-04】单文件 20MB 上限：超限一律 skip（防巨文件导入拖垮 IO/磁盘）
+            try:
+                if os.path.getsize(s) > 20 * 1024 * 1024:
+                    skip.append(f + ' (>20MB 超限跳过)')
+                    continue
+            except OSError:
+                pass
             if f in existing:
                 tag = os.path.basename(src_root.rstrip('\\/'))
                 base, ext = os.path.splitext(f)
@@ -196,8 +199,17 @@ def run_import(src_root):
         return {'ok': False, 'err': str(e)}
 
 
-def auto_collect():
-    """⚡ 一键自动收集：全盘扫描所有老版本记忆库 → 汇总差异 → 一次性保守导入（永不覆盖/删除）"""
+def auto_collect(confirm=False):
+    """⚡ 一键自动收集：全盘扫描所有老版本记忆库 → 汇总差异 → 一次性保守导入（永不覆盖/删除）
+
+    【fix2#55 2026-12-04】加人工确认门：confirm 非 true 只回预览统计、不落盘——
+    原"无用户确认直接拷盘"按审计红线补齐（copy2 巨文件上限见 scan_import）。
+    """
+    if str(confirm).strip().lower() not in ('true', '1', 'yes'):
+        _c = list_candidates()
+        _n = len(_c.get('candidates') or []) if _c.get('ok') else 0
+        return {'ok': False, 'need_confirm': True,
+                'err': '全盘自动收集需人工确认：请带 confirm=true 重发（当前候选 %d 个）' % _n}
     cands = list_candidates()
     if not cands.get('ok'):
         return cands

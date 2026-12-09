@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """routes_manager — 对话线路多实例管理器（S2 2026-11-12 / S4 自动伸缩 2026-11-28）。
 
-用途：在主线实例(8620)之外管理附属线路实例（独立进程、独立 API 端口），
+用途：在主线实例(8630)之外管理附属线路实例（独立进程、独立 API 端口），
 实现"多端口对话线路"。端口通过环境变量 API_PORT/WS_PORT 覆盖（config.py S1 支持），
 不回写 port.json、不绑定任何附属端口（TTS/AI proxy/广场WS 只挂主线）。
 
 S4 自动伸缩（本版新增）：
-- 固定保底线路 route2/route3（8628/8629）始终存在，行为与旧版完全一致。
+- 固定保底线路 route2/route3（8638/8639）始终存在，行为与旧版完全一致。
 - 动态线路：负载高时自动从端口池 8631~8638（ws=api+10）拉起，最多总计 30 条线路
   （"自动适应"上限封顶 30 条；端口池可扩 DYN_PORT_POOL 常量，非物理硬限）。
   负载双触发：主线 /api/health 延迟 > 800ms 或 主线并发连接 > 8。
@@ -53,7 +53,7 @@ _BASE = os.path.dirname(_HERE)
 _PY = os.path.join(_BASE, 'python', 'python.exe')
 SERVER_PY = os.path.join(_BASE, 'server', 'server.py')
 STATE_PATH = os.path.join(_BASE, 'private', 'routes_state.json')
-MAIN_PORT = 8620  # 主线 API 端口（负载探测目标）
+MAIN_PORT = 8630  # 主线 API 端口（负载探测目标）
 
 # ===== S4 伸缩参数 =====
 MAX_TOTAL_ROUTES = 30      # 线路总数上限（含保底，不含主线）
@@ -63,14 +63,14 @@ CONN_SCALE_UP = 8          # 主线并发连接超此 → 触发扩容
 CONN_SCALE_DOWN = 2        # 并发低于此视为空闲
 SCALE_DOWN_STREAK = 3      # 连续 N 轮空闲才缩容
 
-# 固定保底线路：api 与 ws 解耦，避开 switch_port 的 ws=api+1 冲突区（8621/8629 区）
+# 固定保底线路：api 与 ws 解耦，避开 switch_port 的 ws=api+1 冲突区（8631/8639 区）
 FIXED_ROUTES = [
-    {'route_id': 'route2', 'api_port': 8628, 'ws_port': 8638},
-    {'route_id': 'route3', 'api_port': 8629, 'ws_port': 8639},
+    {'route_id': 'route2', 'api_port': 8638, 'ws_port': 8638},
+    {'route_id': 'route3', 'api_port': 8639, 'ws_port': 8639},
 ]
 
-# 动态线路端口池：8631~8638（ws=api+10 → 8621~8648），均在 6.0.0 约定段外延且不与
-# port.json（8620-8626）及其他版本段（858x/857x/855x）冲突
+# 动态线路端口池：8631~8638（ws=api+10 → 8631~8648），均在 6.0.0 约定段外延且不与
+# port.json（8630-8636）及其他版本段（858x/857x/855x）冲突
 DYN_PORT_POOL = list(range(8631, 8659))
 
 # 动态线路运行时表：route_id -> {'api_port', 'ws_port', 'started_ts'}
@@ -670,7 +670,7 @@ def ensure_routes(max_fail=5, base_backoff=10):
 
 
 def _ensure_main_alive(max_fail=3, base_backoff=30):
-    """探活主线 8620，挂了用 restart_server.py --auto 拉起（2026-11-16 盲区补齐：
+    """探活主线 8630，挂了用 restart_server.py --auto 拉起（2026-11-16 盲区补齐：
     11-16 主线因 db 锁宕机一整夜无人发现——本看门狗只管附属线路，主线死了全绿）。
     不用 _spawn 直拉主线（主线非 --route 实例，须走 restart_server 的优雅关停+托盘链路）。
     返回动作描述 dict。"""
@@ -714,7 +714,7 @@ def heal_loop(interval=60):
     try:
         while True:
             try:
-                # 【2026-11-16 盲区补齐】先探主线 8620（死了拉 restart_server --auto），再自愈附属线路
+                # 【2026-11-16 盲区补齐】先探主线 8630（死了拉 restart_server --auto），再自愈附属线路
                 m = _ensure_main_alive()
                 if m.get('heal') != 'alive':
                     zf_log.info('[routes_manager] main: %s' % json.dumps(m, ensure_ascii=False))

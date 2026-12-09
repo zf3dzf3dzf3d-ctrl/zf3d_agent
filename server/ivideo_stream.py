@@ -2,7 +2,7 @@
 """i视频 独立端口流媒体代理（v2 提速版）
 
 目标：
-1. 与主服务不同端口（默认 8626，配置在 server/config/i-video-sites.json 的 proxy_port），
+1. 与主服务不同端口（默认 8636，配置在 server/config/i-video-sites.json 的 proxy_port），
    主服务繁忙/重启时不影响播放；浏览器端 ts 请求直连该端口，绕开主服务请求队列。
 2. ts 分片磁盘 LRU 缓存（默认 2GB，在 server/data/ivideo_cache/）：
    缓存命中不再回源站，网络断开/慢速时继续播放（缓冲保连通）。
@@ -23,9 +23,33 @@ if not os.path.exists(_SITES_PATH):
 _CACHE_DIR = os.path.join(_BASE, 'data', 'ivideo_cache')
 CACHE_LIMIT_BYTES = 2 * 1024 * 1024 * 1024  # 2GB LRU 上限
 
+# 【fix3#145】默认开启 TLS 证书校验（原全局 CERT_NONE 可被中间人劫持出站流量）；
+# 确需自签豁免的站点配置 private/config/tls_insecure_whitelist.json
+# {"tls_insecure_all": false, "hosts": ["example.com"]}，仅白名单回退不校验。
 _IV_CTX = ssl.create_default_context()
-_IV_CTX.check_hostname = False
-_IV_CTX.verify_mode = ssl.CERT_NONE  # 公开资源站证书不正规，单机自用已知妥协（同 mixin_video 豁免说明）
+_TLS_WL_PATH = os.path.normpath(os.path.join(_BASE, '..', 'private', 'config', 'tls_insecure_whitelist.json'))
+
+def _tls_wl():
+    try:
+        with open(_TLS_WL_PATH, 'r', encoding='utf-8-sig') as f:
+            d = json.load(f) or {}
+            return bool(d.get('tls_insecure_all')), set(d.get('hosts') or [])
+    except Exception:
+        return False, set()
+
+def _iv_ctx_for(url):
+    """【fix3#145】按 host 决定 TLS context：默认校验，仅白名单豁免。"""
+    try:
+        all_insecure, hosts = _tls_wl()
+        h = (urllib.parse.urlsplit(url).hostname or '').lower()
+        if all_insecure or h in hosts:
+            c = ssl.create_default_context()
+            c.check_hostname = False
+            c.verify_mode = ssl.CERT_NONE
+            return c
+    except Exception:
+        pass
+    return _IV_CTX
 _IV_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36'
 _IV_MAX_BYTES = 32 * 1024 * 1024
 
@@ -36,9 +60,9 @@ _m3u8_mem = {}  # url -> (ts, bytes) 短 TTL 内存缓存
 def _load_port():
     try:
         with open(_SITES_PATH, 'r', encoding='utf-8-sig') as f:
-            return int(json.load(f).get('proxy_port', 8626))
+            return int(json.load(f).get('proxy_port', 8636))
     except Exception:
-        return 8626
+        return 8636
 
 
 def _is_private_host(hostname):
@@ -72,7 +96,11 @@ def _fetch(url):
     if not host or _is_private_host(host):
         raise ValueError('blocked host')
     req = urllib.request.Request(url, headers={'User-Agent': _IV_UA})
-    with urllib.request.urlopen(req, timeout=12, context=_IV_CTX) as resp:
+    # 【出域代理 Phase 2.5 2026-12-05】走唯一漏斗：私有 host 校验之上再过统一闸；
+    # 自定义 SSL context 走进程内分支（漏斗闸仍生效），broker 化待漏斗支持 context 透传
+    import util_http
+    resp = util_http.gate_and_open(req, timeout=12, context=_iv_ctx_for(url), actor='ivideo_stream')
+    with resp:  # fix3#145
         data = resp.read(_IV_MAX_BYTES + 1)
     if len(data) > _IV_MAX_BYTES:
         raise ValueError('response too large')

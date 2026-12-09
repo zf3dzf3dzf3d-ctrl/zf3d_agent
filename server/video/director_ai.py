@@ -103,7 +103,10 @@ def _llm_chat(system, user, temperature=0.8, timeout=120):
         data=json.dumps(payload).encode('utf-8'),
         headers={'Content-Type': 'application/json',
                  'Authorization': 'Bearer ' + key})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    # 【出域统一闸口 2026-12-04】对话体 POST，text 传对话体摘要（≤4000 字）
+    from util_net_guard import gated_urlopen
+    _conv_text = json.dumps(payload, ensure_ascii=False)[:4000]
+    with gated_urlopen(req, timeout=timeout, text=_conv_text, actor='director_ai.py') as resp:
         data = json.loads(resp.read().decode('utf-8'))
     text = (((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '').strip()
     if not text:
@@ -263,7 +266,8 @@ def generate_shots(name, only_ids=None, size='832x480', key='', scope=''):
             try:
                 if re.match(r'^https?://', src, re.I):
                     req = urllib.request.Request(src, headers={'User-Agent': 'Mozilla/5.0'})
-                    with urllib.request.urlopen(req, timeout=120) as resp, \
+                    from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+                    with gated_urlopen(req, timeout=120, text='', actor='director_ai.py') as resp, \
                             open(out, 'wb') as f:
                         shutil.copyfileobj(resp, f)
                 elif os.path.abspath(src) != os.path.abspath(out):

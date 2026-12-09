@@ -129,15 +129,15 @@ def try_spawn():
 
 
 def _detect_port():
-    """从 private/port.json 读当前实例端口；读不到回退 8620 默认值。"""
+    """从 private/port.json 读当前实例端口；读不到回退 8630 默认值。"""
     try:
         import json as _json
         pj = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__)))), 'private', 'port.json')
         with open(pj, 'r', encoding='utf-8-sig') as f:
-            return int(_json.load(f).get('port') or 8620)
+            return int(_json.load(f).get('port') or 8630)
     except Exception:
-        return 8620
+        return 8630
 
 
 results = {

@@ -25,6 +25,7 @@ import sys
 import json
 import random
 import socket
+import time
 import threading
 import urllib.request
 import urllib.parse
@@ -59,6 +60,10 @@ DEFAULT_URL = 'https://www.zf3d.com/api/agent_chat.asp'
 POLL_INTERVAL = 3.0        # 秒；轮询周期（消息时延 ≈ 一个周期）
 POLL_JITTER = 0.4          # ±抖动，防多实例同步踩点
 BACKOFF_MAX = 30.0         # 连续失败退避上限
+
+# 【2026-11-30 日志体检】云桥 err 状态日志节流窗口（秒）：同文本 err 期内只落一条，
+# 防云中继不稳时 err↔on 快速震荡刷屏（实测同一句超时文本两天刷了 362 条）。
+_ERR_LOG_THROTTLE = 300
 MAX_TEXT = 500             # 与云端硬限一致
 HTTP_TIMEOUT = 10
 
@@ -170,6 +175,8 @@ class CloudBridge:
         self.enabled = False
         self.state = 'off'                       # off / on / err
         self.state_err = ''
+        self._last_err_log = ''                  # err 日志节流：上次已落的 err 文本
+        self._last_err_ts = 0.0                  # err 日志节流：上次落日志时间戳
         self.users = []                          # [{'machine','name'}]
         self._stop = threading.Event()
         self._thread = None
@@ -227,6 +234,17 @@ class CloudBridge:
         req = urllib.request.Request(self.url, data=data, method='POST')
         req.add_header('Content-Type', 'application/x-www-form-urlencoded')
         req.add_header('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+        # 【出域代理 Phase 2.5 2026-12-05】出网前过闸。保留 no-proxy opener（广场云桥直连
+        # 语义）；broker 化待漏斗支持代理策略参数后迁移（Phase 3）。
+        try:
+            import util_http
+            _why = util_http.gate(self.url, actor='plaza_cloud_bridge')
+            if _why:
+                raise urllib.error.URLError('egress blocked: %s' % _why)
+        except urllib.error.URLError:
+            raise
+        except ImportError:
+            pass
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(req, timeout=HTTP_TIMEOUT) as resp:
             return json.loads(resp.read().decode('utf-8', errors='replace'))
@@ -239,6 +257,17 @@ class CloudBridge:
         self.state_err = err
         self._inject({'t': 'cloud_status', 'state': st, 'err': err,
                       'machine': self.machine, 'name': self.name})
+        # 【2026-11-30 日志体检】err 状态日志节流：同文本 5 分钟内只落一条。
+        # 防云中继不稳时 err↔on 快速震荡刷屏；WS cloud_status 广播不受影响（UI 实时性保留）。
+        if st == 'err' and err:
+            now = time.time()
+            if self._last_err_log == err and (now - self._last_err_ts) < _ERR_LOG_THROTTLE:
+                return
+            self._last_err_log = err
+            self._last_err_ts = now
+        else:
+            self._last_err_log = ''
+            self._last_err_ts = 0.0
         _log('状态 → %s%s' % (st, ('（%s）' % err) if err else ''))
 
     def _inject(self, obj):

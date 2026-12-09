@@ -3,6 +3,15 @@
 """chat_context - 直接读写聊天记录"""
 import time
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'chat_context handler',
+}
+
 TOOL_NAME = 'chat_context'
 
 

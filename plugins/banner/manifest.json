@@ -1,28 +1,69 @@
-﻿{
-    "spec":  1,
-    "id":  "tool.banner",
-    "name":  "启动横幅",
-    "version":  "1.0.0",
-    "zfVersion":  "\u003e=5.8.0",
-    "type":  "tool",
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "depends":  [
-
-                ],
-    "capabilities":  [
-                         "tool.register",
-                         "event.use"
-                     ],
-    "mounts":  {
-                   "toolCategory":  "系统"
-               },
-    "config":  {
-                   "enabled":  {
-                                   "default":  true,
-                                   "desc":  "是否输出启动横幅"
-                               }
-               },
-    "description":  "启动横幅：服务启动时在界面顶部显示系统横幅提示，纯展示无副作用，禁用后启动更安静。"
+{
+  "spec": 3,
+  "id": "tool.banner",
+  "name": "启动横幅",
+  "version": "1.0.0",
+  "zfVersion": ">=5.8.0",
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "mounts": {
+    "toolCategory": "系统"
+  },
+  "config": {
+    "enabled": {
+      "default": true,
+      "desc": "是否输出启动横幅"
+    }
+  },
+  "description": "启动横幅：服务启动时在界面顶部显示系统横幅提示，纯展示无副作用，禁用后启动更安静。",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "listens-events",
+      "registers-tools"
+    ],
+    "reasons": [
+      "注册可执行工具（有行为面）",
+      "订阅内核事件"
+    ]
+  },
+  "tools": [
+    {
+      "name": "banner_print",
+      "description": ""
+    }
+  ],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/banner/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:f05d66e2ccec97aa7a25b17a69872334021c64114a5f7c28d742aa9b62a98e91",
+    "sig": "q2uzlGRNEk1Bii6r2htjIt+mXeS5rJ/q4EQ1B7KaX2umWAFXFqsHYWGSW5b7IMDG0csgBfVh2Z4b28vsaF1iDg==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "event.use"
+  ],
+  "exposes": {
+    "tools": [
+      {
+        "name": "banner_print",
+        "exposure": "internal"
+      }
+    ],
+    "routes": [
+      "/toolCategory"
+    ]
+  }
 }

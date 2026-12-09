@@ -10,6 +10,27 @@ import urllib.request
 import urllib.error
 
 
+def _gated_urlopen(req, timeout=15, text=''):
+    """出域统一闸口薄壳：确保 server/ 在 sys.path 后委托 util_net_guard.gated_urlopen（红线6/2a）。"""
+    import os as _os, sys as _sys, urllib.error as _ue
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    _root = _here
+    for _ in range(4):
+        if _os.path.isdir(_os.path.join(_root, 'server')):
+            break
+        _root = _os.path.dirname(_root)
+    _srv = _os.path.join(_root, 'server')
+    for _p in (_root, _srv):
+        if _p not in _sys.path:
+            _sys.path.insert(0, _p)
+    try:
+        from util_net_guard import gated_urlopen as _g
+    except Exception as _e:
+        # fail-closed：闸组件不可用时不允许裸连（本请求带 Authorization+全文 prompt，更须过闸）
+        raise _ue.URLError('[egress] 闸不可用，fail-closed 拒绝: %r' % (_e,))
+    return _g(req, timeout=timeout, text=text or '', actor='_base')
+
+
 def handle_writing(body, ctx, tool_name, sys_prompt, temperature, build_prompt):
     """写作工具统一处理逻辑。"""
     # 1. 获取文本
@@ -55,7 +76,8 @@ def handle_writing(body, ctx, tool_name, sys_prompt, temperature, build_prompt):
         req.add_header('Content-Type', 'application/json')
         req.add_header('Authorization', 'Bearer ' + api_key)
 
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        # 出域统一闸口：POST body 含全文 prompt 与 Authorization 头，text 必须带 prompt 摘要（≤4000 字）
+        with _gated_urlopen(req, timeout=120, text=user_msg[:4000]) as resp:
             result = json.loads(resp.read().decode('utf-8'))
 
         reply = ''

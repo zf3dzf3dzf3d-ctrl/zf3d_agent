@@ -502,6 +502,8 @@
   function startDlProgress(bar) {
     if (_dlTimer) clearInterval(_dlTimer);
     var tick = function () {
+      /* 【2026-11-30 泄漏修复】进度条 DOM 被重渲染/关窗移除后自动停表，防 1s 轮询永续空转 */
+      if (!document.contains(bar)) { clearInterval(_dlTimer); _dlTimer = null; return; }
       fetch('/api/comics/download/status', { credentials: 'same-origin' })
         .then(function (r2) { return r2.json(); })
         .then(function (d) {
@@ -934,6 +936,7 @@
       if (state.reader && state.reader._keyHandler) document.removeEventListener('keydown', state.reader._keyHandler);
       reportProgress(true);   // 关窗立即落盘进度
       clearTimeout(state.reportTimer);
+      if (_dlTimer) { clearInterval(_dlTimer); _dlTimer = null; }   /* 【2026-11-30】关窗同步停下载进度轮询 */
     },
     onResize: function () {
       // 全屏/还原尺寸变化后：竖滚模式触发一次滚动校准当前页码。

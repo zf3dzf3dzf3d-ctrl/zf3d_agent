@@ -1,0 +1,41 @@
+# 朱峰智能体无限 · 容器编排（alpha 席·跨平台与部署攻坚 2026-12-05）
+#
+# 与 Dockerfile 配套：
+# - 宿主 8630 → 容器 8630（port.json api_port 默认值；PORT 环境变量优先级低于 port.json，改端口走 port.json）
+#   ——alpha 备注：API_PORT 环境变量覆盖端口（config.py:187 支持线路实例覆盖，未启用时用默认 8630）。
+# - 数据卷 ./zf-data → /app/server/data：对话/DB/蜂群运行时持久化，镜像升级零丢失；
+# - 无 secrets 内联：模型密钥走宿主环境注入（compose 不落盘密钥）。
+services:
+  zf-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zf-agent:6.3.0
+    container_name: zf-agent
+    restart: unless-stopped
+    # init: true（bravo 2026-12-06）——tini 作 1 号进程转发 SIGTERM：docker stop / compose down
+    # 的信号直达 python 而非被僵尸子进程吞掉，10s 优雅退出窗口真正生效
+    init: true
+    ports:
+      # 宿主端口可配（bravo 2026-12-06）：ZF_HOST_PORT=9090 docker compose up -d 即换口，零改文件
+      - "${ZF_HOST_PORT:-8630}:8630"
+    environment:
+      HOST_OVERRIDE: "0.0.0.0"
+      ZF_EGRESS_BROKER: "required"
+      # 模型密钥注入（宿主 shell/.env 传入，不写死）：
+      # OPENAI_API_KEY / ANTHROPIC_API_KEY / GLM_API_KEY 等，按需追加：
+      # OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./zf-data:/app/server/data
+      # 日志卷（bravo 2026-12-06）：server/logs 出容器持久化，诊断留痕不随容器销毁
+      - ./zf-logs:/app/server/logs
+    # 日志驱动：json-file 默认 + 滚动上限（防长跑磁盘膨胀）
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    # 平台注记（bravo 2026-12-06 更新）：镜像设计目标 linux/amd64（CI 持续构建冒烟）。
+    # arm64：CI docker-multiarch job（QEMU 探索档）持续探明构建可达性——绿了说明 pip wheel/chromium
+    # arm64 可装，Apple Silicon 可 `docker build --platform linux/arm64 -t zf-agent:arm64 .` 自建试跑；
+    # 正式多架构发布等 arm64 运行时实测通过后放开。

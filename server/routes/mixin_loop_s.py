@@ -35,17 +35,43 @@ class MixinLoopS(MixinBase):
         if action not in ('approve', 'reject'):
             self._send_json({'ok': False, 'err': "action must be 'approve' or 'reject'"}, 400)
             return
-        ok, a = loop_s.resolve_approval(req_id, action, str(body.get('reason') or ''))
+        # 【票据强化 2026-12-06 bravo】决议入口接线：凭证 ticket + 绑定声明 bind
+        # 直通 resolve_approval（票据模块在 loop_s 侧内置闸门：不符即拒+审计落链）。
+        # legacy 兼容：不带 ticket 的旧客户端仍可决议（票据模块未启用/未签发票据时）；
+        # 票据在位但凭证不符 -> 403（与"不存在/已决议"的 404 语义区分）。
+        _bind = None
+        if isinstance(body.get('bind'), dict):
+            # v2 透传四字段：run_id/tool + args_hash（TOCTOU 防换包复核）+
+            # scope（作用域复核防降级重批）；票据模块按声明复核，不符即拒。
+            _bind = {'run_id': str(body['bind'].get('run_id') or ''),
+                     'tool': str(body['bind'].get('tool') or ''),
+                     'args_hash': str(body['bind'].get('args_hash') or ''),
+                     'scope': str(body['bind'].get('scope') or '')}
+        ok, a = loop_s.resolve_approval(
+            req_id, action, str(body.get('reason') or ''),
+            ticket=str(body.get('ticket') or ''),
+            bind=_bind)
         if not ok:
-            self._send_json({'ok': False, 'err': 'req not found or already resolved'}, 404)
+            # 【票据强化】区分 404（不存在/已决议）与 403（凭证/绑定不符）
+            _tk_err = None
+            try:
+                _at = loop_s.__dict__.get('_ticket_mod')
+                if _at is not None and _at.peek(req_id) is None:
+                    _tk_err = 'consumed-or-unknown'
+            except (AttributeError, OSError) as _e:
+                loop_s._log.debug('票据状态探查失败 req=%s: %s', req_id, _e)
+            self._send_json({'ok': False, 'err': 'req not found, resolved, '
+                             'bad ticket/bind or expired',
+                             'ticket_state': _tk_err}, 403 if _tk_err == 'consumed-or-unknown' else 404)
             return
-        self._send_json({'ok': True, 'req_id': req_id, 'status': a['status']})
+        self._send_json({'ok': True, 'req_id': req_id, 'status': a['status'],
+                         **({'ticket': a['ticket_consumed']} if a.get('ticket_consumed') else {})})
 
     def _handle_approval_list(self):
         try:
             qs = parse_qs(urlparse(self.path).query or '')
             status = (qs.get('status') or [''])[0] or None
-        except Exception:
+        except (ValueError, KeyError):
             status = None
         self._send_json({'ok': True, 'items': loop_s.list_approvals(status)})
 
@@ -81,6 +107,23 @@ class MixinLoopS(MixinBase):
                            body.get('approval_whitelist') or
                            ['read_file', 'search_in_files', 'find_files', 'file_info',
                             'tree_dir', 'read_lines', 'list_dir'])
+        # 【会话意图级执行档 gz01 alpha 2026-12-06】body.exec_tier: plan|build|full
+        # 白名单单源 = loop_s.session_tier_whitelist 纯函数；未知档 fail-closed 400 拒绝
+        # （绝不静默降级放行），并在 ctx 落 _exec_tier 供审批闸档位豁免判定（双闸并联）。
+        # 保留键净化：body.ctx 直塞 _exec_tier/_approval_whitelist 属保留键污染
+        # （伪档位会污染审计语义），一律先剥除，档位态只能经 body.exec_tier 这个门。
+        ctx.pop('_exec_tier', None)
+        if str(body.get('exec_tier') or '').strip().lower():
+            ctx.pop('_approval_whitelist', None)
+        _tier = str(body.get('exec_tier') or '').strip().lower()
+        if _tier:
+            try:
+                ctx['_approval_whitelist'] = loop_s.session_tier_whitelist(_tier)
+            except ValueError:
+                self._send_json({'ok': False,
+                                 'err': "exec_tier must be one of: plan, build, full"}, 400)
+                return
+            ctx['_exec_tier'] = _tier
         rid = loop_s.start_async(engine_mod, messages, ctx, model_call=model_call)
         self._send_json({'ok': True, 'run_id': rid})
 
@@ -93,12 +136,30 @@ class MixinLoopS(MixinBase):
             cursor = 0
         run = loop_s.get_run(rid)
         if run is None:
-            self._send_json({'ok': False, 'err': 'run not found'}, 404)
+            # ===== L13 SSE 历史回放兜底（alpha 2026-12-06 组 collab_1796559924270_f5f0）=====
+            # 内存 run 已被 TTL 清扫/进程重启蒸发 → 从落盘 journal 回放全程事件再收流，
+            # SSE 历史回放从「不可能」变为可行。journal 无记录才报 404。
+            try:
+                import run_journal as _rj
+                _hist = _rj.replay(rid, after_seq=cursor - 1)
+            except Exception:
+                _hist = []
+            if not _hist:
+                self._send_json({'ok': False, 'err': 'run not found (no journal history)'}, 404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+            self.send_header('Cache-Control', 'no-cache')
+            self.end_headers()
+            for ev in _hist:
+                self.wfile.write(('event: %s\ndata: %s\n\n' % (
+                    ev.get('kind'), json.dumps(ev, ensure_ascii=False))).encode('utf-8'))
+            self.wfile.write(('event: done\ndata: %s\n\n' % json.dumps(
+                {'seq': _hist[-1].get('seq'), 'state': _hist[-1].get('kind') == 'run_finished' and 'replayed' or 'unknown',
+                 'replayed': True, 'trace_id': _hist[-1].get('trace_id') or ''})).encode('utf-8'))
+            self.wfile.flush()
+            self.close_connection = True
             return
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
-        self.send_header('Cache-Control', 'no-cache')
-        self.end_headers()
 
         def _write(b):
             self.wfile.write(b)
@@ -140,7 +201,8 @@ class MixinLoopS(MixinBase):
         with run['lock']:
             self._send_json({'ok': True, 'run_id': rid, 'state': run['state'],
                              'seq': run['seq'], 'events': len(run['events']),
-                             'result': (run['result'] or '')[:2000]})
+                             'result': (run['result'] or '')[:2000],
+                             'trace_id': run.get('trace_id') or ''})
 
     def _handle_loop_s_stop(self):
         """A10 停止通道：POST {run_id}，置 stop_flag 下一轮检查后终止。"""

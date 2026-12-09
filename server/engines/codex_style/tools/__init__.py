@@ -22,6 +22,12 @@ from engines.common.tool_base import (
 from engines.common.safety_wall import (
     backup_before_write, check_shell_command, check_code, core_file_warning,
 )
+try:
+    # 【C7 密钥出口闸 2026-12-06 bravo·组3】public/ 写出防泄密（critical 拒 / high 警告）
+    from secret_guard import check_write, warn_suffix
+except Exception:  # 引擎独立进程 sys.path 不可达时降级：闸门缺席不瘫痪工具
+    check_write = None
+    warn_suffix = lambda _r: ''  # noqa: E731
 from engines.common.shell_exec import run_shell
 
 registry = Registry('codex_style')
@@ -169,9 +175,15 @@ def codex_apply_write(args, ctx):
     if not p:
         return False, 'no pending proposal for %s; call codex_propose_write first (approval flow)' % args.get('path')
     full = p['full']
+    # 【C7 密钥出口闸 2026-12-06 bravo·组3】public/ 写入：critical 密钥直接拒绝
+    if check_write is not None:
+        _sg = check_write(full, p['content'])
+        if not _sg['ok']:
+            _audit(ctx, 'codex_apply_write_blocked', {'path': full, 'counts': _sg.get('counts')})
+            return False, _sg['reason']
     # 安全墙：统一备份目录（backups/tool_writes/，替代散落的 .bak）+ 核心文件提示
     backup_before_write(full, tag='codex_apply_write')
-    warn = core_file_warning(full)
+    warn = core_file_warning(full) + warn_suffix(_sg if check_write is not None else {'level': 'pass'})
     os.makedirs(os.path.dirname(full) or '.', exist_ok=True)
     with open(full, 'w', encoding='utf-8') as f:
         f.write(p['content'])
@@ -196,9 +208,15 @@ def codex_replace(args, ctx):
     old = args.get('old_text', '')
     if data.count(old) != 1:
         return False, 'old_text matches %d times (need exactly 1)' % data.count(old)
+    # 【C7 密钥出口闸 2026-12-06 bravo·组3】public/ 写入：critical 密钥直接拒绝
+    if check_write is not None:
+        _sg = check_write(full, args.get('new_text', ''))
+        if not _sg['ok']:
+            _audit(ctx, 'codex_replace_blocked', {'path': full, 'counts': _sg.get('counts')})
+            return False, _sg['reason']
     # 安全墙：统一备份目录 + 核心文件提示
     backup_before_write(full, tag='codex_replace')
-    warn = core_file_warning(full)
+    warn = core_file_warning(full) + warn_suffix(_sg if check_write is not None else {'level': 'pass'})
     with open(full, 'w', encoding='utf-8') as f:
         f.write(data.replace(old, args.get('new_text', ''), 1))
     _audit(ctx, 'codex_replace', {'path': full})
@@ -238,7 +256,13 @@ def codex_run_code(args, ctx):
         trash_notes = ['[zf-trash] 拦截器异常(命令原样执行): %s' % _te]
     _audit(ctx, 'codex_run_code', {'cmd': code[:200], 'timeout': timeout})
     try:
-        rc, _o, _e, _note = run_shell(code, timeout=timeout, cwd=ctx.get('project_path') or '.')
+        # 【2026-12-02 charlie】run_code 强制回归项目工作路径：ctx.project_path 无效时传 None，
+        # 由 shell_exec._resolve_cwd 统一兜底（活动项目→server目录，绝不落进程 cwd——
+        # 进程 cwd 会被 shell_exec 多行 .bat 的 cd /d 残留带偏，实证 E:\work\web 事故 0252a0a8）。
+        _wd_run = ctx.get('project_path')
+        if not (_wd_run and os.path.isdir(_wd_run)):
+            _wd_run = None
+        rc, _o, _e, _note = run_shell(code, timeout=timeout, cwd=_wd_run)
         out = (_o or b'').decode('utf-8', 'replace')[-6000:]
         err = (_e or b'').decode('utf-8', 'replace')[-3000:]
         result = 'exit=%d\n--- stdout ---\n%s\n--- stderr ---\n%s' % (rc, out or '(empty)', err or '(empty)')

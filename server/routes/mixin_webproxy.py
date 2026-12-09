@@ -16,6 +16,16 @@
   GET/POST /api/webproxy?url=<encoded>&_p=<path?>   页面/资源代理
   GET      /api/webproxy_sync_cookies?session=xxx   Playwright cookies -> 代理 jar
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import json
 import re
@@ -26,6 +36,9 @@ import urllib.parse
 import urllib.request
 import urllib.error
 
+from util_log import get_logger
+
+log = get_logger('webproxy')
 _SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _JAR_PATH = os.path.join(_SERVER_DIR, 'browser_plugin', 'data', 'webproxy_cookies.json')
@@ -103,8 +116,8 @@ def _cache_put(url, ctype, raw):
             f.write(b'zfproxy-cache ' + ctype.encode('utf-8', 'replace') + b'\n')
             f.write(raw)
         os.replace(tmp, os.path.join(_CACHE_DIR, key + '.bin'))
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_webproxy.py:L106", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _jar_load():
@@ -121,8 +134,8 @@ def _jar_save():
         os.makedirs(os.path.dirname(_JAR_PATH), exist_ok=True)
         with open(_JAR_PATH, 'w', encoding='utf-8') as f:
             json.dump(_cookie_jar, f, ensure_ascii=False)
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_webproxy.py:L124", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 _jar_load()
@@ -151,24 +164,39 @@ def _check_ssf(url):
 # [20261126 安全收口B1] DNS-rebind TOCTOU 收紧：_check_ssf 在请求前校验，
 # 但连接时重新解析的 IP 可能已变（DNS rebind）。提供上下文守卫，在
 # urlopen 实际连接的解析时刻再做一次内网段校验，命中 _BLOCKED_NETS
-# 直接拒绝。守卫为纯校验无共享状态，多线程下各自保存/恢复原函数。
+# 直接拒绝。
+# 【P2#65 修复 2026-12-04 delta】原实现多线程并发 enter/exit 时全局
+# getaddrinfo 换装互踩（A 的 exit 恢复可能抹掉 B 刚装的守卫，守卫失效；
+# 或恢复到别的线程的 _orig），加模块级串行锁：守卫区内换装/恢复互斥，
+# 保住"换上必是我装的、恢复必恢复到我进来时的样子"。
+_dns_guard_lock = threading.Lock()
+
+
 class _SsfDnsGuard:
     def __enter__(self):
-        self._orig = socket.getaddrinfo
+        _dns_guard_lock.acquire()
+        try:
+            self._orig = socket.getaddrinfo
 
-        def _guarded(host, port, *a, **k):
-            infos = self._orig(host, port, *a, **k)
-            for info in infos:
-                ip = ipaddress.ip_address(info[4][0])
-                for net in _BLOCKED_NETS:
-                    if ip in net:
-                        raise IOError('DNS-rebind 防护: 解析到内网/回环地址 %s 已拦截' % ip)
-            return infos
-        socket.getaddrinfo = _guarded
+            def _guarded(host, port, *a, **k):
+                infos = self._orig(host, port, *a, **k)
+                for info in infos:
+                    ip = ipaddress.ip_address(info[4][0])
+                    for net in _BLOCKED_NETS:
+                        if ip in net:
+                            raise IOError('DNS-rebind 防护: 解析到内网/回环地址 %s 已拦截' % ip)
+                return infos
+            socket.getaddrinfo = _guarded
+        except BaseException:
+            _dns_guard_lock.release()  # 换装失败必须放锁，否则全进程 DNS 死锁
+            raise
         return self
 
     def __exit__(self, *exc):
-        socket.getaddrinfo = self._orig
+        try:
+            socket.getaddrinfo = self._orig
+        finally:
+            _dns_guard_lock.release()
         return False
 
 
@@ -314,8 +342,8 @@ class MixinWebproxy(object):
                 self._send_json({'ok': False, 'error': '出域请求被安全闸门拦截: %s'
                                 % eg.get('reason', '')}, 403)
                 return
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_webproxy.py:L317", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
         # [20261126 安全收口B2] 同域限速：同 host 最小间隔 0.5s，防止对目标站构成压力
         try:
@@ -336,18 +364,27 @@ class MixinWebproxy(object):
                     self.send_header('Content-Type', hit.get('ctype') or 'application/octet-stream')
                     self.send_header('Content-Length', str(len(craw)))
                     self.send_header('Cache-Control', 'public, max-age=300')
+                    # S-01 补漏 2026-12-03：缓存命中回放也必须带 CSP:sandbox。
+                    # _STATIC_EXT 含 .svg：恶意 SVG 文档首次请求走下方主路径加了 CSP，
+                    # 但 TTL 内后续请求命中本缓存路径提前 return 无头回放——绕过 CSP
+                    # 执行 SVG 内 <script>。按缓存内 ctype 判定文档类（与主路径
+                    # L436/L449 同口径）补头，覆盖 HTML/XHTML/SVG/XML 五种。
+                    _cmime = (hit.get('ctype') or '').split(';')[0].strip().lower()
+                    if _cmime in ('text/html', 'application/xhtml+xml',
+                                  'image/svg+xml', 'text/xml', 'application/xml'):
+                        self.send_header('Content-Security-Policy', 'sandbox')
                     self.end_headers()
                     try:
                         self.wfile.write(craw)
-                    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
-                        pass
+                    except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError) as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_webproxy.py:L342", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     return
             _last = _LAST_REQ_BY_HOST.get(_host, 0)
             if _now - _last < 0.5:
                 _t.sleep(0.5 - (_now - _last))
             _LAST_REQ_BY_HOST[_host] = _t.time()
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_webproxy.py:L349", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         req = urllib.request.Request(target, data=body, method=method)
         req.add_header('User-Agent', _UA)
         req.add_header('Accept', self.headers.get('Accept') or '*/*')
@@ -435,6 +472,12 @@ class MixinWebproxy(object):
                 text = _rewrite_html(text, target)
                 raw = text.encode('utf-8')
                 ctype = 'text/html; charset=utf-8'
+            elif mime in ('image/svg+xml', 'text/xml', 'application/xml'):
+                # S-01 修复 2026-12-03：CSP sandbox 原仅覆盖 HTML/XHTML（L436），恶意 .svg 文档
+                # 可绕过 CSP 直接执行脚本（SVG 文档内 <script> 合法生效），配合前端 iframe
+                # allow-same-origin 即拿到本服务源。SVG/XML 文档同样加 CSP: sandbox 落入不透明源
+                # （SVG 作为 <img> src 加载时脚本本就不执行，图片用途不受影响）。URL 不改写。
+                _csp_sandbox = 'sandbox'
             elif mime == 'text/css':
                 text = raw.decode('utf-8', errors='replace')
                 text = _RE_CSSURL.sub(
@@ -459,13 +502,13 @@ class MixinWebproxy(object):
                 while off < len(raw):
                     self.wfile.write(raw[off:off + (1 << 18)])
                     off += (1 << 18)
-            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
-                pass
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_webproxy.py:L462", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         finally:
             try:
                 resp.close()
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_webproxy.py:L467", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # ---------- Playwright cookies -> 代理 jar（单向同步） ----------
     def _handle_webproxy_cookie_sync(self, query):

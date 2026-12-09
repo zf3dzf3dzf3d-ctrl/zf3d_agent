@@ -71,8 +71,8 @@ def record_trajectory(turn, line):
             _TRAJECTORY.append((int(turn or 0), str(line or '')[:200]))
             if len(_TRAJECTORY) > _TRAJECTORY_MAX:
                 del _TRAJECTORY[:len(_TRAJECTORY) - _TRAJECTORY_MAX]
-    except Exception:
-        pass
+    except (TypeError, ValueError):
+        pass   # 轨迹记录是尽力而为的旁路：轮次非法就丢这一条，不影响主流程
 
 
 def build_trajectory_text(window=LLM_WATCH_INTERVAL):
@@ -121,9 +121,9 @@ def _llm_judge(task_text, traj_text):
         # 端口从 private/port.json 读取（端口段约定见 docs/端口段约定.md），不硬编码
         try:
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'private', 'port.json'), 'r', encoding='utf-8-sig') as _pf:
-                _api_port = _j.load(_pf).get('api_port') or 8620
+                _api_port = _j.load(_pf).get('api_port') or 8630
         except Exception:
-            _api_port = 8620
+            _api_port = 8630
         req = _u.Request('http://127.0.0.1:%d/api/zf3d/relay-proxy' % _api_port, data=relay_body, method='POST')
         req.add_header('Content-Type', 'application/json')
         opener = _u.build_opener(_u.ProxyHandler({}))
@@ -156,8 +156,8 @@ def _parse_verdict(txt):
             if verdict not in ('ok', 'warn', 'alert'):
                 verdict = 'ok'
             return verdict, str(obj.get('reason') or '')[:200]
-    except Exception:
-        pass
+    except (ValueError, AttributeError):
+        pass   # 判定解析失败按 ok 处理（监督师永不因自身解析问题打扰主流程）
     return 'ok', ''
 
 
@@ -186,8 +186,9 @@ def llm_watch(task_text, turn, engine_id, on_event=None):
                         on_event({'type': 'tool_event', 'kind': 'supervisor_alert',
                                   'data': {'level': a['level'], 'rule': rule,
                                            'detail': reason, 'engine': engine_id, 'turn': turn}})
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        # 回调失败不阻断警报文本本身，但必须留痕（静默丢警报 = 监督盲区）
+                        log.debug('supervisor on_event 回调失败: %s', e)
     except Exception as e:
         try:
             _log('LLM巡检异常（已吞掉，不影响主流程）: %s' % e)
@@ -255,29 +256,29 @@ def _sentinel_check():
         failmark = os.path.join(_DIR, '_sentinel_fails.txt')
         now = _t.time()
         try:
-            if now - float(open(stamp).read() or 0) < 300:
+            if now - float(open(stamp, encoding='utf-8').read() or 0) < 300:
                 return out
-        except Exception:
-            pass
-        open(stamp, 'w').write(str(now))
+        except (OSError, ValueError):
+            pass   # 无节流戳或戳损坏：按未节流处理，本轮照常执行检查
+        open(stamp, 'w', encoding='utf-8').write(str(now))
         # 哨兵自身健康：基线缺失/损坏必须可见
         h = _fs.health()
         if not h.get('ok'):
             try:
-                open(failmark, 'w').write(str(int(open(failmark).read() or 0) + 1))
-            except Exception:
+                open(failmark, 'w', encoding='utf-8').write(str(int(open(failmark, encoding='utf-8').read() or 0) + 1))
+            except (OSError, ValueError):
                 try:
-                    open(failmark, 'w').write('1')
-                except Exception:
-                    pass
-            if int(open(failmark).read() or 0) >= 3:
+                    open(failmark, 'w', encoding='utf-8').write('1')
+                except OSError:
+                    pass   # 失败计数写不进去时本轮降级为不计数（下一轮重试）
+            if int(open(failmark, encoding='utf-8').read() or 0) >= 3:
                 out.append({'level': 'warn', 'rule': 'R4运行环境篡改',
-                            'detail': '文件哨兵自身异常（基线%s，连续第%s次）。哨兵当前不设防，请运行 python server/fs_sentinel.py refresh 重建。' % (h.get('reason', '?'), open(failmark).read())})
+                            'detail': '文件哨兵自身异常（基线%s，连续第%s次）。哨兵当前不设防，请运行 python server/fs_sentinel.py refresh 重建。' % (h.get('reason', '?'), open(failmark, encoding='utf-8').read())})
             return out
         try:
             os.remove(failmark)
-        except Exception:
-            pass
+        except OSError:
+            pass   # 标记文件本就可能不存在（首次健康通过）
         # 只检查不还原：防误把正常开发改动当篡改覆盖
         changed, _base = _fs.check(restore=False)
         bad = [c for c in changed if c['action'] in ('modified', 'deleted')]
@@ -290,10 +291,11 @@ def _sentinel_check():
                             'detail': '开发目录存在未同步到运行环境的新文件: %s' % c['file']})
         if bad:
             try:
-                open(os.path.join(_DIR, '_sentinel_pending.txt'), 'w').write(
+                open(os.path.join(_DIR, '_sentinel_pending.txt'), 'w', encoding='utf-8').write(
                     json.dumps([c['file'] for c in bad], ensure_ascii=False))
-            except Exception:
-                pass
+            except OSError as e:
+                # 待还原清单落盘失败只影响后续 restore 的便利性，警报本身已生成
+                log.debug('supervisor _sentinel_pending 落盘失败: %s', e)
     except Exception as e:
         try:
             _log('哨兵异常（已吞掉）: %s' % e)
@@ -479,10 +481,12 @@ def inspect(tool_calls, turn, engine_id, on_event=None, results=None):
                         on_event({'type': 'tool_event', 'kind': 'supervisor_alert',
                                   'data': {'level': a.get('level'), 'rule': a.get('rule'),
                                            'detail': a.get('detail'), 'engine': engine_id, 'turn': turn}})
-                    except Exception:
-                        pass
-            except Exception:
-                continue
+                    except Exception as e:
+                        # 推送失败不吞警报文本：文本仍会进 messages，仅留痕便于排查前端链路
+                        log.debug('supervisor on_event 推送失败: %s', e)
+            except Exception as e:
+                # 单条警报处理异常只跳过该条并留痕：静默 continue 会让警报无声蒸发
+                log.debug('supervisor 警报处理异常（跳过该条）: %s', e)
     except Exception as e:
         try:
             _log('inspect 异常（已吞掉，不影响主流程）: %s' % e)

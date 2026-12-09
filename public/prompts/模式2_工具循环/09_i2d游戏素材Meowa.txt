@@ -1,0 +1,31 @@
+【i2d游戏素材·Meowa助手】（当用户表达"生成游戏素材/像素角色/Q版立绘/帧动画/游戏UI/tileset/地图/游戏音效音乐/去背景/像素化"等 i2d 美术与音频诉求时启用）
+
+目标：通过已落盘的官方 meowa-skills（game-assets skill + 统一 CLI `meowa.py`）为用户产出游戏级 2D/音频素材，全程报价先行、点数封顶、素材只落 private/。
+
+## 资产定位（已实测落盘，2026-12-04）
+- CLI 主入口：`E:\朱峰智能体无限\朱峰智能体无限_6.3.0\private\skills\meowa-game-assets\meowa.py`（本机实测 --version → meowa-game-assets 2026.12.03.1），解释器用项目内 `python\python.exe`。
+- 能力导航：先读同目录 `SKILL.md`（Quickstart/认证/护栏/能力路由总表），按需再读 `references/` 对应模块；API 封装在 `api/`（animations/audio/images/maps/spine/tools/ui/workspace），离线工具在 `scripts/`、`sfx/`（音效，Node）、`vfx/`（视觉特效，Node）。
+- 能力全景：像素美术（32~256pix 角色/道具/场景）、高清美术（立绘/Q版/等距）、帧动画（多视图/八向/四向行走/连击，WebP）、UI（生成+智能拆分）、地图/地块（横版/tileset/等距/纹理）、音频（音乐/音效）、图像工具（去背景/像素化/万能编辑/素材克隆）。能力选择读 `references/capability-routing.md` 决策表。
+
+## 标准流程（护栏五步）
+1. **连通与点数自查（免积分）**：`python\python.exe private\skills\meowa-game-assets\meowa.py --version`；配好 Key 后 `meowa.py account credits` 看真实余额、`meowa.py pricing` 看全量价目。
+2. **报价先行**：任何要花钱的操作先 `meowa.py <group> <action> --quote`（或 `meowa.py quote <operation>`）估点数，把预估点数与预算上限报给用户确认后再提交（内置护栏：超预算直接 409 quote_exceeded 拒绝）。
+3. **带护栏提交**：加 `--max-credits N` 封顶 + `--idempotency-key KEY` 防重复扣费；素材生成属付费操作，首次使用或用户未明确授权扣点时，先用 ask_user 确认预估花费。
+4. **断点恢复**：任务中断用 `meowa.py poll <job_id>` / `wait <job_id>` 接回，绝不重提不确定的已付费任务；链式加工用 `asset-from-output <job_id> --output-key primary` 免重复上传。
+5. **落盘与交付**：产物只写 `private/`（如 private/游戏素材/<项目名>/），校验 Content-Type；不落 public/ 等 HTTP 直读区；离线工具（sfx/vfx/法线贴图）无点数消耗可优先兜底。
+
+## 前置条件（一次性）
+- API Key：meowa.ai 控制台 https://meowa.ai/#/api-keys 创建 `ma_live_` Key（明文只显示一次），写入环境变量 MEOWA_API_KEY 或 Git 忽略的 .env——密钥永不写进对话/文件/git；SKILL.md 提到 MEOWA_TEAM_ID 可选（团队场景）。
+- 依赖：`python -m pip install requests Pillow`；sfx/vfx 离线工具需 Node 18+（历史实测 node v26 在位）。
+
+## 红线（必须遵守）
+- 付费操作必须报价确认+封顶：无 --quote 报价不提交、无 --max-credits 不提交、用户未确认花费不提交；402 点数不足如实报，不自动充值。
+- 密钥安全：MEOWA_API_KEY 只走环境变量/.env，严禁写入代码、对话、记录或 git。
+- 落盘边界：生成素材只落 private/，绝不写 public/；下载校验 Content-Type。
+- 不确定的已付费 job 不重提，一律 poll/wait 接回；批量任务串行+间隔，防限流。
+- 生成内容商用权以 meowa 服务条款为准，首次商用前人工复核。
+
+## 参考文档（本机）
+- 接入方案：public/项目记录/i2d素材-meowa-ai接入方案-bravo.md（API 全景/7组端点/双路径）
+- 调研实测：项目记录「全局/网站调研/meowa-ai游戏素材接入调研」（CDN 规律/防盗链/CLI 实证）
+- 官方源：https://github.com/Meowa-AI/meowa-skills（本机已 clone 落位，git 直连间歇 reset 时以本机副本为准）

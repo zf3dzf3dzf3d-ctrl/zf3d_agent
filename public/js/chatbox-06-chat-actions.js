@@ -188,10 +188,15 @@ Object.assign(App, {
                     } catch (e) {}
                 }
                 // 全局计时器：每 500ms 扫描页面上所有 typing 行的计时器统一更新
+                // 【FPS攻坚 P0 2026-12-05】动态启停：查不到任何 typing 行时自停（旧版常驻全页查询），
+                // 下次 addMsg(typing) 分支自动重启（本分支就是启动点，幂等）；页面隐藏时跳过文本更新。
                 if (!self._typingTimerGlobal) {
                     self._typingTimerGlobal = setInterval(function() {
                         try {
-                            document.querySelectorAll('.msg.typing .typing-timer').forEach(function(t) {
+                            var els = document.querySelectorAll('.msg.typing .typing-timer');
+                            if (!els.length) { clearInterval(self._typingTimerGlobal); self._typingTimerGlobal = null; return; }
+                            if (document.hidden) return;
+                            els.forEach(function(t) {
                                 var st = parseInt(t.getAttribute('data-start') || '0', 10);
                                 if (!st) return;
                                 var secs = Math.floor((Date.now() - st) / 1000);
@@ -530,18 +535,44 @@ Object.assign(App, {
                     // 【防重启复活】删除失败（如服务器正在重启）时挂起，下次启动先补删再读节点，
                     // 否则 canvas_nodes 残留会导致重启后已关闭的审核员/策划师等窗口被恢复出来
                     try {
-                        var q = JSON.parse(localStorage.getItem('zf_pending_node_deletes') || '[]');
-                        if (q.indexOf(snapshot.id) < 0) q.push(snapshot.id);
-                        localStorage.setItem('zf_pending_node_deletes', JSON.stringify(q));
+                        // 【fix2#172】读改写改原子读改写：读-解析-改-写之间无锁，双窗并发关闭时
+                        // 后写者会覆盖前写者刚 push 的待删 id → 已关窗口重启复活。Web Locks 串行化
+                        // 同源标签页的关键区；浏览器不支持时退回原逻辑（单标签页场景本就无并发）。
+                        var _qwrite = function (arr) { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(arr)); };
+                        var _qpush = function () {
+                            var q = JSON.parse(localStorage.getItem('zf_pending_node_deletes') || '[]');
+                            if (q.indexOf(snapshot.id) < 0) q.push(snapshot.id);
+                            _qwrite(q);
+                        };
+                        if (navigator.locks && navigator.locks.request) {
+                            navigator.locks.request('zf_pending_node_deletes', function () {
+                                _qpush();
+                                return Promise.resolve();
+                            }).catch(_qpush);
+                        } else {
+                            _qpush();
+                        }
                     } catch (e2) {}
                 });
                 DB.clearChatHistory(snapshot.id).catch(function() {});
             } else {
                 // DB 离线时同样挂起，等下次在线启动补删
+                // 【fix2#172】同 L533：原子读改写（Web Locks 关键区），防双窗并发覆盖丢 id
                 try {
-                    var q2 = JSON.parse(localStorage.getItem('zf_pending_node_deletes') || '[]');
-                    if (q2.indexOf(snapshot.id) < 0) q2.push(snapshot.id);
-                    localStorage.setItem('zf_pending_node_deletes', JSON.stringify(q2));
+                    var _q2write = function (arr) { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(arr)); };
+                    var _q2push = function () {
+                        var q2 = JSON.parse(localStorage.getItem('zf_pending_node_deletes') || '[]');
+                        if (q2.indexOf(snapshot.id) < 0) q2.push(snapshot.id);
+                        _q2write(q2);
+                    };
+                    if (navigator.locks && navigator.locks.request) {
+                        navigator.locks.request('zf_pending_node_deletes', function () {
+                            _q2push();
+                            return Promise.resolve();
+                        }).catch(_q2push);
+                    } else {
+                        _q2push();
+                    }
                 } catch (e3) {}
             }
             Store.addLog('info', chat.id, 'close', '关闭对话框');
@@ -704,7 +735,8 @@ Object.assign(App, {
             box.style.top = snapshot.y + 'px';
             box.style.width = (snapshot.w || 360) + 'px';
             box.style.height = (snapshot.h || 480) + 'px';
-            box.style.zIndex = ++this.zCounter;
+            /* 【z序规则 2026-12-01】协作窗恢复 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+            box.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(box, ++this.zCounter) : (++this.zCounter);
 
             var modelId = snapshot.modelId || '';
             var model = modelId ? Models.get(modelId) : null;

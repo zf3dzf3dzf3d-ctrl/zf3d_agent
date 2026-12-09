@@ -1,68 +1,106 @@
 # -*- coding: utf-8 -*-
-"""util_desktop_confirm.py - 本机桌面原生确认框（2026-11-24）
+"""桌面真人确认工具（S-02/S-12 修复共用防线，2026-12-03 charlie）
 
-解决的问题：本地服务的写接口对回环请求免认证（同机进程互信是产品边界），但浏览器里
-打开的恶意网页可以用表单/无跨域请求向这些接口发 POST。对“设锁/拆锁”这类改变保护
-状态的接口，光靠服务端日志留痕不够——需要一个**跨站请求绝对发不出来**的确认动作：
-在用户面前的原生窗口里点一次按钮。
+给本机高危操作（token 发放、代码执行）加"真人拍板"闸门：
+服务端弹置顶 tkinter 确认框，用户在桌面上亲点【允许】才放行。
 
-接口：ask(title, text, timeout=120) -> bool
-  True  = 用户在原生窗口点了确认
-  False = 拒绝 / 超时 / 弹不出窗口（弹不出 = 拿不到确认 = 拒绝，宁可误拒）
-测试：环境变量 ZF_DESKTOP_CONFIRM 置 '1'/'0' 可强制结果（仅测试用，进程内读取）。
-消费方：应用锁的设锁/拆锁接口（server/routes/ 下的 i隐私处理器）。
+设计原则（fail-closed，宁可错杀）：
+- 超时未确认=拒绝；用户点否/直接关框=拒绝；tkinter 不可用/弹框异常=拒绝；
+- 非图形环境（会话隔离/无显示器/SSH）tkinter 弹框必然失败 → 天然拒绝；
+- 确认通过后缓存 TTL 秒（默认 120s），同端点连环调用不反复打扰；
+- 多请求并发弹窗互斥（同一时刻只有一个确认框），排队后续请求。
+
+用法：
+    from util_desktop_confirm import require_desktop_confirm
+    if not require_desktop_confirm("描述", endpoint="local-token"):
+        return 403 响应
 """
-import logging
 import os
-import subprocess
-import sys
+import threading
 import time
 
-log = logging.getLogger("util_desktop_confirm")
+from util_log import get_logger
 
-# 小时预算：防自动化流程频繁触发弹窗骚扰用户
-_HOURLY_BUDGET = 6
-_budget_window_start = 0.0
-_budget_used = 0
+log = get_logger('desktop_confirm')
 
-_CONFIRM_CODE = (
-    'import sys\n'
-    'import tkinter as tk\n'
-    'from tkinter import messagebox\n'
-    'root = tk.Tk()\n'
-    'root.withdraw()\n'
-    'root.attributes("-topmost", True)\n'
-    'ok = messagebox.askyesno(sys.argv[1], sys.argv[2], parent=root)\n'
-    'root.destroy()\n'
-    'raise SystemExit(0 if ok else 1)\n'
-)
+_CONFIRM_TTL = 120.0          # 确认缓存有效期（秒）
+_BOX_TIMEOUT = 60.0           # 确认框等待上限（秒），超时=拒绝
+_lock = threading.Lock()      # 保护缓存字典
+_cache = {}                   # endpoint -> 到期时间戳
+_box_mutex = threading.Lock() # 弹窗互斥：同一时刻仅一个确认框
 
 
-def ask(title, text, timeout=120):
-    global _budget_window_start, _budget_used
+def reset_confirm_cache():
+    """测试用：清空确认缓存。"""
+    with _lock:
+        _cache.clear()
+
+
+def _tk_confirm(title, message, timeout):
+    """弹 tkinter 置顶确认框；任何异常都返回 False（fail-closed）。
+    在独立线程弹框（tkinter 主循环不能在 HTTP 工作线程直接跑主循环卡死服务），
+    HTTP 线程阻塞等待结果，直到用户拍板或超时。"""
+    result = {"ok": False}
+
+    def _worker():
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+            root = tk.Tk()
+            root.withdraw()          # 不显示主窗
+            root.attributes("-topmost", True)
+            root.after(int(timeout * 1000), root.destroy)  # 超时强关=拒绝
+            ok = messagebox.askyesno(title, message, parent=root)
+            try:
+                root.destroy()
+            except Exception:
+                pass
+            result["ok"] = bool(ok)
+        except Exception as e:
+            log.warning("确认框失败（按拒绝处理）: %s", e)
+            result["ok"] = False
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    t.join(timeout + 5)  # 给框留 5s 收尾余量；到点仍拿不到结果=拒绝
+    return result["ok"]
+
+
+def ask(title, message):
+    """兼容旧 API（测试通道）；生产请用 require_desktop_confirm。"""
+    return require_desktop_confirm(message, endpoint="legacy-ask")
+
+
+def require_desktop_confirm(message, endpoint="default",
+                            ttl=None, box_timeout=None):
+    """请求桌面真人确认。返回 True=放行；False=拒绝（含缓存过期/异常/超时）。
+    endpoint 用于缓存隔离（不同高危端点各自计 TTL）。"""
+    # 测试通道（先于缓存检查：env=0 强拒不可被热缓存绕过）
+    _env = os.environ.get('ZF_DESKTOP_CONFIRM')
+    if _env == '1':
+        return True
+    if _env == '0':
+        return False
+    ttl = _CONFIRM_TTL if ttl is None else float(ttl)
+    box_timeout = _BOX_TIMEOUT if box_timeout is None else float(box_timeout)
     now = time.time()
-    if now - _budget_window_start >= 3600:
-        _budget_window_start = now
-        _budget_used = 0
-    if _budget_used >= _HOURLY_BUDGET:
-        log.warning("confirm popup budget exhausted (%d/%d), auto-deny"
-                    % (_budget_used, _HOURLY_BUDGET))
-        return False
-    _budget_used += 1
-    """弹原生确认框并等待用户选择。"""
-    forced = str(os.environ.get('ZF_DESKTOP_CONFIRM') or '').strip()
-    if forced in ('0', '1'):
-        return forced == '1'
-    try:
-        proc = subprocess.Popen(
-            [sys.executable, '-c', _CONFIRM_CODE, str(title), str(text)],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    except OSError:
-        return False    # 弹不出窗口 = 拿不到确认 = 拒绝
-    try:
-        rc = proc.wait(timeout=max(5, int(timeout)))
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        return False
-    return rc == 0
+    with _lock:
+        exp = _cache.get(endpoint)
+        if exp and exp > now:
+            return True  # 缓存期内免弹窗
+    # 缓存外：弹框（互斥，防并发双重弹窗）
+    with _box_mutex:
+        # 双检查：排队期间可能已被前一个弹窗放行并写入缓存
+        with _lock:
+            exp = _cache.get(endpoint)
+            if exp and exp > time.time():
+                return True
+        ok = _tk_confirm("安全确认",
+                         message, box_timeout)
+        if not ok:
+            log.info("桌面确认被拒/超时（endpoint=%s）", endpoint)
+            return False
+        with _lock:
+            _cache[endpoint] = time.time() + ttl
+        log.info("桌面确认通过（endpoint=%s，TTL %ss）", endpoint, ttl)
+        return True

@@ -18,12 +18,17 @@ import sys
 import tempfile
 import urllib.request
 from datetime import datetime
+
+# 2026-12-01 bravo 修复（课题bravo#1 Python路径四真源）：util_log 在 server/ 下，
+# 模块级 import 必须先铺 sys.path——原顺序 from util_log 在 path.insert 之前，
+# 换仓/换解释器直接 ModuleNotFoundError（6.0.0→6.3.0 迁移后 RSS 从未在新仓跑成的第二个原因）。
+_BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(_BASE, 'server', 'tools'))
+sys.path.insert(0, os.path.join(_BASE, 'server'))
+
 from util_log import get_logger
 
 log = get_logger('news_fetch_rss')
-
-_BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(_BASE, 'server', 'tools'))
 
 # RSS 源清单：name=来源名, cat=分类, url=RSS 地址
 SOURCES = [

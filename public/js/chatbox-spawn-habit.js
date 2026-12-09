@@ -116,11 +116,11 @@
         var seq = seqOf(roleKey);
         var rec = entry[seq];
         if (!rec) {
-            // 该序号无记录：级联用上一档 +60/+40
+            // 该序号无记录：级联用上一档 +60/+50
             var prevKeys = Object.keys(entry).map(Number).sort(function (a, b) { return a - b; }).filter(function (k) { return k < seq; });
             if (!prevKeys.length) return null;
             var prev = entry[prevKeys[prevKeys.length - 1]];
-            rec = { dx: prev.dx + 60, dy: prev.dy + 40 };
+            rec = { dx: prev.dx + 60, dy: prev.dy + 50 }; /* 【2026-11-30 用户令「至少50px」40→50】 */
         }
         var parent = parentEl || null;
         // 未显式传父窗时才从 active 窗推断（避免新创建的同角色窗成为 active 导致偏移叠加）

@@ -41,10 +41,15 @@ _SYSTEM_RULES = (
 )
 
 # 需要标为 dangerous 级的前缀（对齐 safety_wall 的危险面）
+# 【P1#13 修复 2026-12-04】补 edit_file/apply_patch/mkdir/rmdir：原表只按前缀
+# 覆盖 del_/rm_/write_file 等，写文件类 edit_file/apply_patch 与目录增删
+# mkdir/rmdir 不在表=免审批（enforce 下直接放行）。mkdir 亦拦：与 rmdir 成对，
+# 建 C:\ 级目录/挂载点同属写盘面；批准一次 1 小时免审，日常工作影响可控。
 _DANGEROUS_RULES = (
     ('del_', 'rm_', 'delete_', 'drop_', 'format_', 'network_', 'http_',
      'shell_', 'cmd_', 'terminal_', 'git_push', 'git_reset', 'vault',
-     'run_code', 'move_file', 'write_file', 'replace_text'),
+     'run_code', 'move_file', 'write_file', 'replace_text',
+     'edit_file', 'apply_patch', 'mkdir', 'rmdir'),
 )
 
 
@@ -149,10 +154,34 @@ def _enforce_on():
             _ENFORCE_CACHE['ts'] = now
         return _ENFORCE_CACHE['val']
 
-# dangerous 级白名单：登记过的确认记录 {tool: ts}，确认后 1 小时内免重复拦截
+# dangerous 级白名单：登记过的确认记录 {tool: ts}，确认后默认 1 小时内免重复拦截。
+# 【P1#14 修复 2026-12-04】①TTL 可配：ZF_SYSCALL_APPROVE_TTL（秒，默认 3600，最小 60）；
+# ②可撤销：revoke(tool)/revoke_all() 供管理接口即时收回已批准授权（原实现全进程
+# 1 小时硬编码且不可撤销，误批/泄批无法止损）。
 _APPROVED = {}
-_APPROVE_TTL = 3600
 _APPROVE_LOCK = threading.Lock()
+
+
+def _approve_ttl():
+    v = os.environ.get('ZF_SYSCALL_APPROVE_TTL', '3600')
+    try:
+        return max(60, int(v))
+    except (ValueError, TypeError):
+        return 3600
+
+
+def revoke(tool):
+    """撤销某工具的已批准授权（下次 dangerous 调用重新走审批）。"""
+    with _APPROVE_LOCK:
+        return _APPROVED.pop(str(tool), None) is not None
+
+
+def revoke_all():
+    """撤销全部已批准授权（紧急止损用）。返回撤销条数。"""
+    with _APPROVE_LOCK:
+        n = len(_APPROVED)
+        _APPROVED.clear()
+        return n
 
 
 def check_permission(tool, level=None):
@@ -191,20 +220,46 @@ def check_permission(tool, level=None):
         return True, ''
     with _APPROVE_LOCK:
         ts = _APPROVED.get(str(tool))
-        if ts and time.time() - ts < _APPROVE_TTL:
+        if ts and time.time() - ts < _approve_ttl():
             return True, ''
     return False, ('SYSCALL_DANGEROUS_BLOCKED: 工具 %s 为 dangerous 级，'
-                   '需人工确认（调用 syscall.approve(%r) 后重试，1小时内有效）'
-                   % (tool, tool))
+                   '需人工确认（审批码已推送到用户手机；请把审批指引转告用户，'
+                   '等待用户回复「同意 工具名 审批码」或由用户在服务器本机终端'
+                   '人工批准后重试。AI 不得自行调用 syscall.approve 代批——'
+                   '无审批码的批准请求会被拒绝）。' % (tool,))
 
 
-def approve(tool, by='human'):
-    """人工确认某 dangerous 工具（1 小时内免拦截）。"""
+def approve(tool, code=None, by='human'):
+    """人工确认某 dangerous 工具（1 小时内免拦截）。
+    【P0#10 修复 2026-12-04】审批码强制校验：code 必须与 approve_hook 未决审批单
+    （推送时下发的随机短码）对账一致才放行——旧签名 approve(tool) 无身份校验，
+    任何引擎内进程代码（含模型跑 run_code）都可一行自审批击穿全链（审计 P0#10）。
+    对账经 bot_gateway.approve_hook.consume_pending（hmac 比对+一次性销单），
+    无推送通道时由 _how_to_approve 指引人工在服务器本机终端批准（见下）。
+    by 仅作审计标注，不构成放行依据。"""
+    code = str(code or '').strip().upper()
+    if not code:
+        audit('syscall.approve', 'kernel', False, 0.0, level='block',
+              err='tool=%s by=%s reason=no_code' % (tool, by))
+        return {'ok': False, 'err': ('需要审批码：dangerous 工具批准必须携带推送到用户手机的'
+                                     '随机审批码（AI 不得自行批准；未配置推送时请由用户在'
+                                     '服务器本机终端人工批准）。')}
+    try:
+        from bot_gateway.approve_hook import consume_pending
+        real_tool = consume_pending(tool, code)
+    except ImportError:
+        real_tool = None
+    if not real_tool:
+        audit('syscall.approve', 'kernel', False, 0.0, level='block',
+              err='tool=%s by=%s reason=code_mismatch' % (tool, by))
+        return {'ok': False, 'err': ('审批码校验未通过：无未决审批单/码不匹配/已过期'
+                                     '（一次性，防重放）。')}
+    tool = real_tool
     with _APPROVE_LOCK:
         _APPROVED[str(tool)] = time.time()
     audit('syscall.approve', 'kernel', True, 0.0, level='system',
           err='tool=%s by=%s' % (tool, by))
-    return {'ok': True, 'tool': tool, 'ttl_sec': _APPROVE_TTL}
+    return {'ok': True, 'tool': tool, 'ttl_sec': _approve_ttl()}
 
 
 def gate(tool, engine_id, description=''):

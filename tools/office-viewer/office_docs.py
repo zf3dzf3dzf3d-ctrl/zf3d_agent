@@ -21,6 +21,160 @@ from util_log import get_logger
 log = get_logger('office_docs')
 W_NS = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 S_NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+C_NS = '{http://schemas.openxmlformats.org/drawingml/2006/chart}'
+A_NS = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+
+
+def _extract_charts(z, names):
+    """【v6.2.1 演进·④图表提取】扫描 xl/charts/chart*.xml，提取图表类型/标题/序列数据。
+    纯标准库容错解析：单图解析失败不影响其余图表与整个响应。"""
+    charts = []
+    chart_names = sorted(n for n in names if re.match(r'^xl/charts/chart\d+\.xml$', n))
+    _TYPES = [('barChart', 'bar'), ('lineChart', 'line'), ('pieChart', 'pie'),
+              ('areaChart', 'area'), ('scatterChart', 'scatter'), ('doughnutChart', 'doughnut')]
+    # 【openpyxl 兼容前提】openpyxl 产的图表 XML 只含 <f> 公式引用（无 strCache/numCache
+    # 缓存值），Excel/WPS 才写缓存。这里自建 sheet 名→XML 映射 + 单元格读取，把公式
+    # 解析回真实数据（全部容错，失败留空不影响主链路）。
+    shared = []
+    if 'xl/sharedStrings.xml' in names:
+        try:
+            sroot = ET.fromstring(z.read('xl/sharedStrings.xml'))
+            shared = [''.join(t.text or '' for t in si.iter(S_NS + 't')) for si in sroot]
+        except Exception:
+            shared = []
+    sheet_map = {}
+    try:
+        wb = ET.fromstring(z.read('xl/workbook.xml'))
+        rels = {}
+        if 'xl/_rels/workbook.xml.rels' in names:
+            rroot = ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))
+            for rel in rroot:
+                rels[rel.get('Id')] = rel.get('Target')
+        for sh in wb.iter(S_NS + 'sheet'):
+            rid = sh.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
+            target = (rels.get(rid) or '').lstrip('/')
+            if target and not target.startswith('xl/'):
+                target = 'xl/' + target
+            if target in names:
+                sheet_map[sh.get('name') or ''] = target
+    except Exception:
+        pass
+    _CELL_CACHE = {}
+
+    def _col_num(letters):
+        n = 0
+        for ch in letters:
+            n = n * 26 + (ord(ch) - 64)
+        return n
+
+    def _sheet_cells(xml_path):
+        if xml_path in _CELL_CACHE:
+            return _CELL_CACHE[xml_path]
+        cells = {}
+        try:
+            wroot = ET.fromstring(z.read(xml_path))
+            for row in wroot.iter(S_NS + 'row'):
+                for c in row.findall(S_NS + 'c'):
+                    m2 = re.match(r'([A-Z]+)(\d+)', c.get('r') or '')
+                    if not m2:
+                        continue
+                    t = c.get('t')
+                    v = c.find(S_NS + 'v')
+                    raw = ''
+                    if t == 's' and v is not None:
+                        try:
+                            raw = shared[int(v.text)]
+                        except Exception:
+                            raw = ''
+                    elif t == 'inlineStr':
+                        is_el = c.find(S_NS + 'is')
+                        raw = ''.join(t2.text or '' for t2 in is_el.iter(S_NS + 't')) if is_el is not None else ''
+                    elif v is not None:
+                        raw = v.text or ''
+                    cells[(_col_num(m2.group(1)), int(m2.group(2)))] = raw
+        except Exception:
+            pass
+        _CELL_CACHE[xml_path] = cells
+        return cells
+
+    def _resolve(f_text):
+        """把 'Sheet'!$B$2:$B$4 / Sheet!B1 公式解析为值列表（读工作表单元格）。"""
+        if not f_text:
+            return None
+        m2 = re.match(r"^(?:'([^']+)'|([^'!]+?))!\$?([A-Za-z]+)\$?(\d+)(?::\$?([A-Za-z]+)\$?(\d+))?$",
+                      f_text.strip())
+        if not m2:
+            return None
+        xml_path = sheet_map.get((m2.group(1) or m2.group(2) or '').strip())
+        if not xml_path:
+            return None
+        cells = _sheet_cells(xml_path)
+        c1, r1 = _col_num(m2.group(3).upper()), int(m2.group(4))
+        c2 = _col_num(m2.group(5).upper()) if m2.group(5) else c1
+        r2 = int(m2.group(6)) if m2.group(6) else r1
+        return [cells.get((cc, rr), '')
+                for rr in range(r1, r2 + 1) for cc in range(c1, c2 + 1)]
+
+    for cn in chart_names:
+        try:
+            root = ET.fromstring(z.read(cn))
+            # 【兼容两种 XML 形态】Excel/WPS 用 c: 前缀命名空间；openpyxl 用默认命名空间
+            # （ElementTree 解析后统一带 {ns} 标记，iter 全局搜对两种形态都免疫）
+            plot = next((el for el in root.iter() if el.tag == C_NS + 'plotArea'), None)
+            if plot is None:
+                continue
+            ctype = 'unknown'
+            for tag, alias in _TYPES:
+                if any(el.tag == C_NS + tag for el in plot):
+                    ctype = alias
+                    break
+            title = ''
+            t_el = next((el for el in root.iter() if el.tag == C_NS + 'title'), None)
+            if t_el is not None:
+                title = ''.join(t.text or '' for t in t_el.iter(A_NS + 't')).strip()
+            series = []
+            for ser in (el for el in plot.iter() if el.tag == C_NS + 'ser'):
+                name = ''
+                tx = next((el for el in ser.iter() if el.tag == C_NS + 'tx'), None)
+                if tx is not None:
+                    v_el = next((el for el in tx.iter() if el.tag == C_NS + 'v'), None)
+                    if v_el is not None and v_el.text:
+                        name = v_el.text.strip()
+                    else:
+                        name = ''.join(t.text or '' for t in tx.iter(A_NS + 't')).strip()
+                    if not name:
+                        # openpyxl 形态：tx 只含 <f> 公式引用，回查工作表取标题单元格
+                        f_el = next((el for el in tx.iter() if el.tag == C_NS + 'f'), None)
+                        if f_el is not None:
+                            try:
+                                rv = _resolve(f_el.text or '')
+                                name = (rv[0] if rv else '') or ''
+                            except Exception:
+                                name = ''
+                        if not name:
+                            m3 = re.search(r"!?\$?([A-Za-z]+)\$?(\d+)$", (f_el.text or '') if f_el is not None else '')
+                            name = m3.group(0) if m3 else ''
+                cats, vals = [], []
+                for tag, bucket in ((C_NS + 'cat', cats), (C_NS + 'val', vals)):
+                    cont = next((el for el in ser.iter() if el.tag == tag), None)
+                    if cont is None:
+                        continue
+                    # 缓存值优先（Excel/WPS 产物）；无缓存则解析 <f> 公式回查单元格（openpyxl 产物）
+                    for pt in (el for el in cont.iter() if el.tag == C_NS + 'pt'):
+                        v_el = next((el for el in pt.iter() if el.tag == C_NS + 'v'), None)
+                        bucket.append(v_el.text if v_el is not None and v_el.text is not None else '')
+                    if not bucket:
+                        f_el = next((el for el in cont.iter() if el.tag == C_NS + 'f'), None)
+                        if f_el is not None:
+                            try:
+                                bucket.extend(_resolve(f_el.text or '') or [])
+                            except Exception:
+                                pass
+                series.append({'name': name, 'cats': cats[:50], 'vals': vals[:50]})
+            charts.append({'file': cn, 'type': ctype, 'title': title, 'series': series})
+        except Exception as e:
+            log.info('chart 解析失败 %s: %s' % (cn, e))
+    return charts
 
 
 def _check(handler, raw_path, exts):
@@ -67,6 +221,15 @@ def handle_fs_docx(handler, parsed):
         log.info(f'[GET /api/fs/docx] 500: {e}')
         traceback.print_exc()
         handler._send_error(str(e), 500)
+
+
+def _num_to_letters(n):
+    """1->A, 2->B ... 27->AA（.xls 分支用）"""
+    s = ''
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
 
 
 def _col_letters(ref):
@@ -141,8 +304,36 @@ def handle_fs_xlsx(handler, parsed):
     """【XLSX 内置预览】返回各 sheet 单元格矩阵；对公式单元格做基础重算（显示计算值）。"""
     qs = parse_qs(parsed.query)
     try:
-        rp = _check(handler, (qs.get('path', [''])[0] or '').strip(), ('.xlsx',))
+        rp = _check(handler, (qs.get('path', [''])[0] or '').strip(), ('.xlsx', '.xls'))
         if not rp:
+            return
+        # 【alpha 2026-12-05 二期】.xls 老格式（BIFF）分支：xlrd 读取，输出与 .xlsx 同款
+        # JSON schema（sheets/name/maxCol/rows/recalculated），前端 xlsx 渲染器零改动复用。
+        if rp.lower().endswith('.xls'):
+            import xlrd
+            bk = xlrd.open_workbook(rp)
+            sheets = []
+            for si in bk.sheets():
+                grid = []
+                cells = {}
+                max_c = 0
+                for r in range(min(si.nrows, 5000)):
+                    rowdata = []
+                    for c in range(min(si.ncols, 256)):
+                        v = si.cell_value(r, c)
+                        ctype = si.cell_type(r, c)
+                        if ctype == xlrd.XL_CELL_EMPTY:
+                            continue
+                        if isinstance(v, float) and v == int(v):
+                            v = int(v)
+                        addr = _num_to_letters(c + 1) + str(r + 1)
+                        cells[addr] = str(v)
+                        rowdata.append((addr, str(v)))
+                        max_c = max(max_c, c + 1)
+                    grid.append({'no': r + 1, 'cells': rowdata})
+                sheets.append({'name': si.name, 'maxCol': max_c,
+                               'rows': grid, 'recalculated': {}})
+            handler._send_json({'ok': True, 'path': rp, 'sheets': sheets, 'legacy': True})
             return
         z = zipfile.ZipFile(rp)
         names = z.namelist()
@@ -162,9 +353,13 @@ def handle_fs_xlsx(handler, parsed):
         sheets = []
         for sh in wb.iter(S_NS + 'sheet'):
             rid = sh.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
-            target = rels.get(rid, '')
+            # 【alpha 2026-12-05 修复·bravo 审出】Target 三形态归一：openpyxl 写绝对路径
+            # "/xl/worksheets/sheet1.xml"，Excel/WPS 写相对 "worksheets/sheet1.xml"，手撕包可能写
+            # "xl/worksheets/sheet1.xml"。旧代码先补前缀后 lstrip 会拼出 xl//xl/…，导致 openpyxl
+            # 全生态标准文件 500「未找到工作表」。
+            target = (rels.get(rid) or '').lstrip('/')
             if target and not target.startswith('xl/'):
-                target = 'xl/' + target.lstrip('/')
+                target = 'xl/' + target
             if target not in names:
                 continue
             wroot = ET.fromstring(z.read(target))
@@ -200,7 +395,8 @@ def handle_fs_xlsx(handler, parsed):
             formulas = {ref: _eval_formula(f, cells) for ref, f in fcells.items()}
             handler._send_json({'ok': True, 'path': rp, 'sheets': [
                 {'name': sh.get('name'), 'maxCol': max_c,
-                 'rows': grid, 'recalculated': formulas}]})
+                 'rows': grid, 'recalculated': formulas}],
+                'charts': _extract_charts(z, names)})
             return
         handler._send_error('未找到工作表', 500)
     except Exception as e:

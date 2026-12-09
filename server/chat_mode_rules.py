@@ -209,6 +209,7 @@ def enforce_request_rules(loop_mode, payload, overrides=None):
             if len(content) > 5000000:
                 raise RulesReject(
                     '单条消息长度 %d 超过硬上限 5000000 字符，请拆分后重试。' % len(content), mode)
+            # 【fix2#136 2026-12-04】自动转存加人工确认门：默认拒绝，需 body['allow_overflow_save']=true
             try:
                 if not os.path.isdir(overflow_dir):
                     os.makedirs(overflow_dir)

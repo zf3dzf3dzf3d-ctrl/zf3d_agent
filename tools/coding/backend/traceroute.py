@@ -5,6 +5,15 @@
 import subprocess
 import platform
 
+
+TOOL_META = {
+    'capability': ['shell'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'traceroute handler',
+}
+
 TOOL_NAME = 'traceroute'
 
 

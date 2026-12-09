@@ -324,7 +324,11 @@ def _h_api_webhook_trigger_25b(self, path, parsed):
             if not _ext or not _tok:
                 self._send_json({'ok': False, 'err': 'forbidden: webhook 仅允许本机调用 (got %s)' % host}, 403)
                 return
-            if str(self.headers.get('X-Webhook-Token') or '') != _tok:
+            # 【fix3#45】token 比较改 hmac.compare_digest 常量时间比较（对齐 server 侧
+            # webhook 鉴权口径；明文 != 存在时序侧信道，可被逐字节探测 token）。
+            import hmac as _hmac
+            if not _hmac.compare_digest(str(self.headers.get('X-Webhook-Token') or '').encode('utf-8'),
+                                        str(_tok).encode('utf-8')):
                 self._send_json({'ok': False, 'err': 'forbidden: webhook token 校验失败'}, 403)
                 return
         body = self._read_body() or {}

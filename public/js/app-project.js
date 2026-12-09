@@ -58,7 +58,10 @@ Object.assign(App, {
             try { savedName = localStorage.getItem('active_project_name') || ''; } catch(e2) {}
             if (saved) {
                 if (typeof self.setActiveProjectUnified === 'function' && self._projSyncInited) {
-                    self.setActiveProjectUnified(saved, savedName);
+                    /* 【恢复不劫持绑定 2026-11-30 alpha·修项目漂移复发】skipChatSync：
+                    启动从 localStorage 恢复全局活动项目，只恢复全局内存值；
+                    不得把「当前激活对话」的绑定改写成全局项目（重启后窗绑定被冲掉的真凶①） */
+                    self.setActiveProjectUnified(saved, savedName, { skipChatSync: true });
                 } else {
                     self.activeProject = { id: saved, name: savedName };
                     self._activeProjectId = saved;
@@ -78,7 +81,8 @@ Object.assign(App, {
                     var pname = self._lookupProjectName ? self._lookupProjectName(pid) : '';
                     // 统一走新系统（若尚未初始化则只设内存值，initProjectSync 会广播）
                     if (typeof self.setActiveProjectUnified === 'function' && self._projSyncInited) {
-                        self.setActiveProjectUnified(pid || null, pname);
+                        /* 【恢复不劫持绑定 2026-11-30】同上：DB 恢复也只恢复全局内存值，不回绑激活对话（真凶①的 DB 侧） */
+                        self.setActiveProjectUnified(pid || null, pname, { skipChatSync: true });
                     } else {
                         self.activeProject = { id: pid || null, name: pname || '' };
                         self._activeProjectId = pid || null;
@@ -167,7 +171,7 @@ Object.assign(App, {
                     if (_cb && _cb.el && _cb.el.classList.contains('active')) { _actChat = _cb; break; }
                 }
             }
-            if (_actChat && String(_actChat.projectId || '') !== String(pid || '')) {
+            if (false && _actChat && String(_actChat.projectId || '') !== String(pid || '')) { // 【圣旨令 2026-12-05】legacy 死代码防护：任何非用户显式路径不得改写对话归属
                 _actChat.projectId = pid || null;
                 if (Store.data && Store.data.chatBoxes) {
                     for (var _si = 0; _si < Store.data.chatBoxes.length; _si++) {

@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: DB 读写（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 import logging
@@ -121,14 +131,14 @@ class MixinDb(MixinBase):
                         if _r.get(_k) and isinstance(_r[_k], str):
                             try:
                                 _r[_k] = json.loads(_r[_k])
-                            except Exception:
-                                pass
+                            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                                _dbg("server/routes/mixin_db.py:L124", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 _dead = set()
                 try:
                     cur.execute("SELECT key FROM kv_store WHERE key LIKE 'node_tombstone:%'")
                     _dead = {r['key'][len('node_tombstone:'):] for r in cur.fetchall()}
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_db.py:L130", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 if _dead:
                     _rows = [r for r in _rows if r.get('id') not in _dead]
                 # v1.9#8 双向隔离：i工程创建的节点（canvas_node_ext.src='eng'）不进无限画布恢复列表
@@ -137,8 +147,8 @@ class MixinDb(MixinBase):
                     _eng_ids = {r['node_id'] for r in cur.fetchall()}
                     if _eng_ids:
                         _rows = [r for r in _rows if r.get('id') not in _eng_ids]
-                except Exception:
-                    pass  # src 列可能尚未创建
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_db.py:L140", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 result = {'ok': True, 'data': _rows}
 
             elif resource == 'canvas' and len(parts) > 1 and parts[1] == 'view':

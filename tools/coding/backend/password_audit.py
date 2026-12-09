@@ -5,6 +5,15 @@
 import re
 import math
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'password_audit handler',
+}
+
 TOOL_NAME = 'password_audit'
 
 _COMMON_WEAK = {

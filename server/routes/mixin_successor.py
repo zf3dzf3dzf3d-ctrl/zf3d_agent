@@ -8,6 +8,19 @@ POST /api/dispatch_successor —— 接棒者派发（接力机制 v1.0）
         context: 上一条AI回答原文（可选，前端从消息里带）, model: 可选}
 响应：{ok, batch_id, count, role}
 """
+from util_log import get_logger
+
+log = get_logger('successor')
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 _ROLE_TMPL = {
     '策划师': '你是策划师。请基于以下回答与任务，独立调查后产出一份策划案（目标/涉及文件/风险/结论）：\n\n{ctx}\n\n任务：{task}',
     '审核师': '你是审核师。请严格复核以下回答的准确性、完整性、代码正确性与事实错误，逐条列出问题清单：\n\n{ctx}\n\n任务：{task}',
@@ -22,8 +35,8 @@ try:
         _sys.path.insert(0, _SD)
     from engines.common.planner_output_format import with_planner_format
     _ROLE_TMPL['策划师'] = with_planner_format(_ROLE_TMPL['策划师'])
-except Exception:
-    pass
+except Exception as e:  # 吞异常治理 2026-12-02 bravo
+    _dbg("server/routes/mixin_successor.py:L25", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def dispatch_successor(body):

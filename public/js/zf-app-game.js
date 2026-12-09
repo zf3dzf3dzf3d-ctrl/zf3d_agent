@@ -232,7 +232,7 @@
 
   function setStatus(appid, name, status) {
     api('/api/games/list', { method: 'POST', body: { action: 'status', appid: String(appid), name: name, status: status } }, function (r) {
-      if (!r.ok) { alert('保存失败：' + r.err); return; }
+      if (!r.ok) { _dlgAlert('保存失败：' + r.err); return; }
       loadMylist(function () {
         if (state.tab === 'detail') openDetail(appid);
         else renderMylist();

@@ -1,18 +1,37 @@
 {
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "depends": [],
- "zfVersion": ">=6.0.0",
- "id": "route.batch_ask",
- "name": "批量提问域路由（T2.4 批量·自包含域）",
- "provides": "route_batch_ask",
- "description": "T2.4 批量（策划案v4）：批量提问域自包含域逐字节插件化，源=domain_batch_ask.py；禁用经注册栈回栈恢复静态接线",
- "version": "1.0.0"
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "id": "route.batch_ask",
+  "name": "批量提问域路由（T2.4 批量·自包含域）",
+  "provides": "route_batch_ask",
+  "description": "T2.4 批量（策划案v4）：批量提问域自包含域逐字节插件化，源=domain_batch_ask.py；禁用经注册栈回栈恢复静态接线",
+  "version": "1.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:61ae08388149696d663f9978b88b5f8179e7309c8b2f5d83257e39a6bebd3f94",
+    "sig": "XM3CcVXNpZn9xEWdDgEixuefj8nvswyz0jcum+1HN5t8if+OIcQq1oggt1BIUifoyj3u9yPsiI1zOOPGMfGhDw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

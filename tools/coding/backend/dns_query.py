@@ -4,6 +4,15 @@
 
 import socket
 
+
+TOOL_META = {
+    'capability': ['network', 'shell'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'dns_query handler',
+}
+
 TOOL_NAME = 'dns_query'
 
 
@@ -13,6 +22,17 @@ def handle(body, ctx):
     if not domain:
         ctx.send_json({'ok': False, 'error': 'domain required'})
         return
+    # 【修复 2026-12-04·foxtrot车道 #116d】出域闸门接线（与 net/download_file 同范式：fail-open 留痕）
+    try:
+        from tools.coding.backend import _egress as _eg
+        if _eg is not None and hasattr(_eg, 'check'):
+            _dec, _reason = _eg.check('net', domain, text=domain, actor='dns_query')
+            if _dec == 'block':
+                ctx.send_json({'ok': False, 'domain': domain,
+                               'error': '[出域闸门] DNS 查询被拦截: %s' % _reason})
+                return
+    except Exception:
+        pass
     try:
         if rtype in ('A', 'AAAA'):
             family = socket.AF_INET6 if rtype == 'AAAA' else socket.AF_INET

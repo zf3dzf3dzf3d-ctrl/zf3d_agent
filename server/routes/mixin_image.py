@@ -8,6 +8,16 @@ GET  /api/iimage/proxy?url=xx   -> 图片中转代理（防 CORS/防盗链）
 - 出站一律 net_guard.guard_fetch：verify=True 强制证书校验（禁止 verify=False）
 - Content-Type 仅 image/*，上限 16MB；SSRF 内网拦截复用 net_guard.is_private_host
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os, json, urllib.parse, xml.etree.ElementTree as ET
 from routes._shared import *
 from routes.mixin_base import MixinBase
@@ -481,8 +491,8 @@ class MixinImage(MixinBase):
                         for out in pool2.map(lambda s: _img_parse_site(s, wd, page), sites):
                             results.extend(out)
                     en_wd0 = wd  # 展示真实生效的关键词
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_image.py:L484", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # 【2026-11-18 兜底延迟】正经源（baidu/bing/wallhaven/...）全空才补随机图，
             # 杜绝"搜美女出来山水/笔记本"这类毫不相关结果
             if not results and not site_filter:
@@ -490,8 +500,8 @@ class MixinImage(MixinBase):
                     _ps = [s for s in _img_load_sites() if s['id'] == 'picsum']
                     if _ps:
                         results = _img_parse_site(_ps[0], en_wd0 or wd, page)
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_image.py:L493", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             en_wd = en_wd0
             payload = {'ok': True, 'wd': wd, 'wd_en': en_wd, 'page': page,
                        'total': len(results), 'list': results}

@@ -10,6 +10,15 @@ import ctypes
 import time
 
 
+TOOL_META = {
+    'capability': ['process'],
+    'risk': 'medium',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'control_keyboard handler',
+}
+
+
 TOOL_NAME = 'control_keyboard'
 
 user32 = ctypes.windll.user32

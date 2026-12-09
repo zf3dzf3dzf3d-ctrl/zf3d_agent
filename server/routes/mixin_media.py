@@ -14,11 +14,24 @@
   POST /api/screenrecord-status      录屏状态
   POST /api/screenrecord-logs        录屏日志
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import sys
 import time
 import threading
 
+from util_log import get_logger
+
+log = get_logger('media')
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if SERVER_DIR not in sys.path:
     sys.path.insert(0, SERVER_DIR)
@@ -47,8 +60,27 @@ class MixinMedia(MixinBase):
             self._send_json({'成功': False, '错误': str(e)})
 
     def _handle_record_start(self):
+        # 【设备安全域 P5 2026-12-06 bravo】录音=audio 域四级闸门：域开关(ZF_DEV_AUDIO)
+        # →util_policy 策略判定(device.audio)→桌面真人确认(会话授权TTL内免重复)
+        # →audit_chain 哈希链审计。fail-closed：任何环节异常=拒绝。
+        # （原 fix3#154 确认门语义并入 guard() 第3级，补齐域级开关/规则化审批/审计三维）
+        try:
+            _sp = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__)))), 'server'))
+            if _sp not in sys.path:
+                sys.path.insert(0, _sp)
+            import util_device_domains as _devdom
+            _ok, _why, _dec = _devdom.guard('audio', 'record-start', actor='web')
+        except (ImportError, AttributeError, OSError):
+            _ok, _why = False, '设备安全域闸门异常，fail-closed 拒绝'
+        if not _ok:
+            self._send_json({'ok': False, 'err': _why}, 403)
+            return
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         保存目录 = self._media_save_dir(body.get('保存目录'))
@@ -65,6 +97,9 @@ class MixinMedia(MixinBase):
     def _handle_record_stop(self):
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         try:
@@ -88,6 +123,9 @@ class MixinMedia(MixinBase):
     def _handle_record_logs(self):
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         try:
@@ -138,8 +176,27 @@ class MixinMedia(MixinBase):
             self._send_json({'成功': False, '错误': str(e)})
 
     def _handle_screenrecord_start(self):
+        # 【设备安全域 P5 2026-12-06 bravo】录屏=screen 域四级闸门：域开关(ZF_DEV_SCREEN)
+        # →util_policy 策略判定(device.screen)→桌面真人确认(会话授权TTL内免重复)
+        # →audit_chain 哈希链审计。fail-closed：任何环节异常=拒绝。
+        # （收口 v52#154 半边覆盖残余：录音/录屏统一走安全域中枢，域级开关+审计补齐）
+        try:
+            _sp = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(
+                os.path.dirname(os.path.abspath(__file__)))), 'server'))
+            if _sp not in sys.path:
+                sys.path.insert(0, _sp)
+            import util_device_domains as _devdom
+            _ok, _why, _dec = _devdom.guard('screen', 'record-start', actor='web')
+        except (ImportError, AttributeError, OSError):
+            _ok, _why = False, '设备安全域闸门异常，fail-closed 拒绝'
+        if not _ok:
+            self._send_json({'ok': False, 'err': _why}, 403)
+            return
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         保存目录 = self._media_save_dir(body.get('保存目录'))
@@ -194,16 +251,39 @@ class MixinMedia(MixinBase):
 
     def _handle_chatbox_pop(self):
         """接收前端拖拽生成 .pyw 代码，用 pythonw 直接运行（不落盘到固定位置，
-        写入 %TEMP%，窗口自身会 GetCursorPos 弹在鼠标松手位置 → 无缝衔接）。"""
+        写入 %TEMP%，窗口自身会 GetCursorPos 弹在鼠标松手位置 → 无缝衔接）。
+        【S-12 修复 2026-12-03 charlie】原实现把请求体代码直接 Popen 执行=匿名 RCE；
+        补两道闸：①仅本机回环 IP；②桌面真人确认（fail-closed，30s 内连拖免连环弹窗）。"""
         try:
             import subprocess, tempfile
+            # 闸1：仅本机回环（非回环一律拒，XFF 伪造一并拒）
+            ip = self.client_address[0] if getattr(self, "client_address", None) else ""
+            xfwd = str(self.headers.get("X-Forwarded-For", "") or "").strip()
+            if ip not in ("127.0.0.1", "::1") or (xfwd and xfwd not in ("127.0.0.1", "::1")):
+                self._send_json({'成功': False, '错误': '独立窗口弹出仅限本机使用'})
+                return
             try:
                 body = self._read_json()
+                _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+                if _jchk:
+                    return
             except Exception:
                 body = {}
             py = str(body.get('py') or '')
             if not py or 'tkinter' not in py:
                 self._send_json({'成功': False, '错误': 'py 内容无效'})
+                return
+            # 闸2：桌面真人确认（fail-closed：超时/拒绝/异常=不执行）
+            try:
+                from util_desktop_confirm import require_desktop_confirm
+                if not require_desktop_confirm(
+                        "检测到对话窗口拖拽弹出请求（将在本机运行一个小程序）。\n\n"
+                        "允许弹出请点【是】；非本人操作请点【否】。",
+                        endpoint="chatbox-pop", ttl=30.0, box_timeout=30.0):
+                    self._send_json({'成功': False, '错误': '桌面确认未通过，已拒绝弹出'})
+                    return
+            except Exception as e:
+                self._send_json({'成功': False, '错误': f'桌面确认链路异常，已拒绝弹出: {e}'})
                 return
             d = tempfile.mkdtemp(prefix='zfchat_')
             path = os.path.join(d, '独立窗口.pyw')
@@ -240,6 +320,9 @@ class MixinMedia(MixinBase):
     def _handle_screenrecord_logs(self):
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         try:
@@ -253,6 +336,9 @@ class MixinMedia(MixinBase):
         """前端发来的日志（桌面版同名接口移植）"""
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         try:
@@ -267,6 +353,9 @@ class MixinMedia(MixinBase):
         """试听音量：用系统声音文件按当前音量倍数直接播放（桌面版移植）"""
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         try:
@@ -274,10 +363,16 @@ class MixinMedia(MixinBase):
             import shutil as _shutil
             import subprocess as _sub
             音量倍数 = body.get('音量倍数', 1.0)
-            # 跨平台：优先 PATH 中的 ffmpeg，其次常见安装位置
+            # 跨平台：优先 PATH 中的 ffmpeg，其次 ffmpeg_path 单源，最后常见安装位置
+            # 【盘符治理 2026-12-05 alpha】C:\ffmpeg 字面量 → ffmpeg_path.resolve() 单源
+            try:
+                from ffmpeg_path import resolve as _ffp_resolve  # fix2#210 单源
+                _ff_single = _ffp_resolve()
+            except (ImportError, OSError):  # 吞异常治理 2026-12-06 charlie：单源模块缺失/解析环境错误；None 后续候选链仍兜底
+                _ff_single = None
             _ffmpeg_candidates = [
                 _shutil.which('ffmpeg'),
-                r'C:\ffmpeg\bin\ffmpeg.exe',
+                _ff_single,
                 '/usr/local/bin/ffmpeg',      # macOS (Homebrew Intel) / Linux
                 '/opt/homebrew/bin/ffmpeg',   # macOS (Homebrew Apple Silicon)
                 '/usr/bin/ffmpeg',
@@ -288,10 +383,12 @@ class MixinMedia(MixinBase):
                 self._send_json({'成功': False, '错误': '未找到 ffmpeg，请安装后加入 PATH（macOS: brew install ffmpeg / Linux: apt install ffmpeg）'})
                 return
             # 跨平台测试音源：优先系统自带提示音，找不到则用 ffmpeg 生成正弦波
+            # 【盘符治理 2026-12-05 alpha】Windows 音源 → %SystemRoot%\Media
             if sys.platform == 'win32':
-                源音频 = r'C:\Windows\Media\chord.wav'
+                _wmedia = os.path.join(os.environ.get('SystemRoot', 'C:' + os.sep + 'Windows'), 'Media')
+                源音频 = os.path.join(_wmedia, 'chord.wav')
                 if not os.path.exists(源音频):
-                    源音频 = r'C:\Windows\Media\ding.wav'
+                    源音频 = os.path.join(_wmedia, 'ding.wav')
             elif sys.platform == 'darwin':
                 源音频 = '/System/Library/Sounds/Glass.aiff'
             else:
@@ -323,8 +420,8 @@ class MixinMedia(MixinBase):
                             if _player:
                                 _sub.Popen([_player, 临时wav])
                         os.remove(临时wav)
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_media.py:L326", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 threading.Thread(target=_播放, daemon=True).start()
                 self._send_json({'成功': True})
             else:

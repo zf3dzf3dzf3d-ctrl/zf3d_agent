@@ -212,6 +212,17 @@ def _send_heartbeat():
         # [SSL 2026-11-02] 改走 _shared 统一证书校验（含 ssl_verify 开关），不再硬编码禁验
         from routes import _shared as _sh
 
+        # 【fix2#11b P0#11 2026-12-04】急停开关：KILL_SWITCH 在位时心跳外发直接中止
+        # （心跳外发 machine_id/登录状态，拉闸即停，不走到网络层）
+        try:
+            from kill_switch import is_on as _ks_on
+            if _ks_on():
+                _dbg('[zf3d-heartbeat] KILL_SWITCH 在位，心跳上报中止')
+                return False
+        except ImportError as _e:
+            _dbg('[zf3d-heartbeat] 急停模块不可用，fail-closed 中止心跳上报（红线2a）: %r' % (_e,))
+            return False
+
         resp_body = ''
         try:
             resp = urllib.request.urlopen(req, timeout=10, context=_sh._SSL_CTX)

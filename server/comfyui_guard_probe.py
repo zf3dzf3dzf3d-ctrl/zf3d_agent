@@ -56,7 +56,8 @@ def comfyui_pids():
          "-and $_.Name -like 'python*' "
          "-and $_.CommandLine -match 'ComfyUI-H3' "
          "-and $_.CommandLine -match 'main\\.py'} | Select-Object -ExpandProperty ProcessId"],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
     return [int(x) for x in out.stdout.split() if x.strip().isdigit()]
 
 def main():

@@ -13,6 +13,8 @@
 - off / 0     ：直通原 subprocess 行为，秒回退
 - docker      ：Docker 容器强隔离（--network none 断网 + 只挂项目目录），
                 docker 不可用/执行失败时自动降级 job 档
+- ac / appcontainer ：AppContainer 强隔离（断外网+文件白名单+UI 隔离+Job 叠加，
+                见 sandbox_ac.py；不可用时降级 job，ZF_SANDBOX_STRICT=1 拒降级）
 
 环境变量补充：
 - ZF_SANDBOX_MEM_MB   ：job 档单进程内存限额 MB（默认 2048，import 时读取）
@@ -57,7 +59,7 @@ def set_config(mode=None, mem_mb=None):
     try:
         os.makedirs(os.path.dirname(_CONFIG_PATH), exist_ok=True)
         d = _load_config()
-        if mode in ('job', 'docker', 'off'):
+        if mode in ('job', 'docker', 'off', 'ac', 'appcontainer'):
             d['mode'] = mode
         if isinstance(mem_mb, int) and 128 <= mem_mb <= 32768:
             d['mem_mb'] = mem_mb
@@ -85,9 +87,21 @@ def audit_trace(note, rc=None):
 
 
 def sandbox_mode():
-    """返回配置档位：'job' | 'off' | 'docker'。
+    """返回配置档位：'job' | 'off' | 'docker' | 'ac'。
     优先级：环境变量 ZF_SANDBOX > private/沙箱配置.json > 默认 job。
-    注意：返回的是"配置档"，docker 在 run_isolated 中探测不可用后会实际降级 job。永不抛异常。"""
+    注意：返回的是"配置档"，docker 在 run_isolated 中探测不可用后会实际降级 job。永不抛异常。
+
+    【C5 标注 2026-12-06 bravo·组3】档位语义与隔离强度（对标审计 C5）：
+    - job（默认）：Windows Job Object **资源围栏**——CPU/内存/UI 限制，
+      ⚠️ 非安全隔离：job 内进程仍以同一用户全权运行，可读写用户可读的一切文件、
+      可出网。防误伤/防失控，不防恶意代码。
+    - ac / appcontainer：AppContainer **强隔离档**（沙箱 token + ACL 边界，
+      见 sandbox_ac.py）——真实安全边界。**默认化路径**（按需启用，验证 AC 可用
+      且不破坏现网工作流后再切）：环境变量 ZF_SANDBOX=ac，或 private/沙箱配置.json
+      {"mode":"ac"}。AC 初始化失败自动降级 job（fail-open 到弱档属预期语义，
+      需要硬失败语义时先探测 sandbox_hardening.sandbox_enabled()）。
+    - docker：真隔离档（需 docker daemon，不可用实际降级 job）。
+    - off：无围栏（仅排障用）。"""
     try:
         v = os.environ.get('ZF_SANDBOX')
         if not v:
@@ -97,6 +111,8 @@ def sandbox_mode():
             return 'off'
         if v in ('docker', 'container'):
             return 'docker'
+        if v in ('ac', 'appcontainer'):
+            return 'ac'
         return 'job'
     except Exception:
         return 'job'
@@ -406,6 +422,18 @@ def _run_job_win(cmd, timeout, cwd, env, shell, mem_limit):
     # 挂入 Job 后再恢复执行 —— 无逃逸窗口
     assigned = _kernel32.AssignProcessToJobObject(
         job_h, ctypes.c_void_p(pi.hProcess))
+    if not assigned:
+        # 【P1#47 修复 2026-12-04 bravo】双重执行消除：原逻辑先 ResumeThread 后判 assigned，
+        # Assign 失败时进程已被拉起（可能已 spawn 子进程并干了活），杀掉后又整体降级直通
+        # 重跑同一命令 = 该命令执行两次（写类命令=双倍副作用）。现 ResumeThread 挪到
+        # assigned 判定之后：失败进程从未运行即被杀（可安全收割），异常交由调用方
+        # fail-closed/降级策略处理，同一命令绝无第二次执行。
+        _kernel32.TerminateJobObject(job_h, 1)
+        _kernel32.CloseHandle(pi.hProcess)
+        out_p.close()
+        err_p.close()
+        _kernel32.CloseHandle(job_h)
+        raise OSError('AssignProcessToJobObject failed')
     _kernel32.ResumeThread(ctypes.c_void_p(pi.hThread))
     _kernel32.CloseHandle(pi.hThread)
     # 子进程已继承写端，父进程副本可关
@@ -417,15 +445,7 @@ def _run_job_win(cmd, timeout, cwd, env, shell, mem_limit):
         pass
     out_p.w = err_p.w = None
 
-    if not assigned:
-        _kernel32.TerminateJobObject(job_h, 1)
-        _kernel32.CloseHandle(pi.hProcess)
-        out_p.close()
-        err_p.close()
-        _kernel32.CloseHandle(job_h)
-        # 已杀失败子进程并清理句柄；随后整体降级直通重跑同一命令——
-        # 行为安全但该命令会被执行两次，Win10+ 支持嵌套 Job 此场景极罕见
-        raise OSError('AssignProcessToJobObject failed')
+    # （P1#47：assigned 失败分支已前移到 ResumeThread 之前，此处原死代码块已删）
 
     # 等待进程结束（带超时）
     WAIT_OBJECT_0 = 0
@@ -480,12 +500,49 @@ def run_isolated(cmd, timeout=60, cwd=None, shell=False, env=None):
             except Exception as e:
                 log.warning('[sandbox] docker run failed (%r), downgrade to job', e)
         else:
-            log.warning('[sandbox] docker 不可用，降级 job 档')
+            # 【P1#47 修复 2026-12-04 bravo】docker 档但 daemon 不可用：原静默降级 job 再兜底直通
+            # =隔离承诺静默失效（fail-open）。用户显式选 docker 是强隔离意图——拒绝执行并
+            # 告知，绝不静默裸跑（fail-closed）。可用性探测每进程缓存，装好 docker 后重启进程生效。
+            raise RuntimeError(
+                '[sandbox] docker 档已配置但 daemon 不可用/未启动，拒绝裸执行'
+                '（fail-closed）。请启动 Docker Desktop 或改回 job 档')
+    if mode == 'ac':
+        # 【OS沙箱攻坚 2026-12-06 alpha】AppContainer 强隔离档：
+        # 断外网(WFP)+private/.git 拒写+执法文件 RX-only+UI 隔离+Job 资源围栏。
+        # 可用性探测失败或执行异常 → 降级 job；ZF_SANDBOX_STRICT=1 时 fail-closed
+        # （用户显式选 ac=强隔离意图，绝不静默裸跑，与 docker 档语义对齐）。
+        try:
+            try:
+                import sandbox_ac
+            except ImportError:
+                from engines.common import sandbox_ac
+            if sandbox_ac.available():
+                rc, out, err, note = sandbox_ac.run_ac(
+                    cmd, timeout=timeout, cwd=cwd, env=clean_env, shell=shell)
+                p = subprocess.CompletedProcess(cmd, rc, out, err)
+                p.sandbox_note = note
+                return p
+            log.warning('[sandbox] AC 档不可用，降级 job')
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning('[sandbox] AC run failed (%r), downgrade to job', e)
+        if os.environ.get('ZF_SANDBOX_STRICT') == '1':
+            raise RuntimeError(
+                '[sandbox] AC 档不可用且 ZF_SANDBOX_STRICT=1，拒绝降级裸执行'
+                '（fail-closed）。请检查 Windows 版本/权限或改回 job 档')
     try:
         rc, out, err, note = _run_job_win(cmd, timeout, cwd, clean_env, shell,
                                           _DEFAULT_MEM_LIMIT)
     except Exception as e:
-        log.warning('[sandbox] isolated run failed (%r), fallback to direct', e)
+        # 【P1#47】job 围栏异常处理。
+        # 【fix2#47 2026-12-04 charlie】默认档改 fail-closed：原任何档围栏异常都静默直通
+        # 裸跑（隔离承诺失效）。现默认拒绝执行；确需可用性兜底的场景显式设
+        # ZF_SANDBOX_DIRECT_FALLBACK=1 恢复旧直通行为（note 明示降级）。
+        if os.environ.get('ZF_SANDBOX_STRICT') == '1':
+            raise RuntimeError('[sandbox] strict 档：围栏失败拒绝执行（不降级直跑）| %r' % (e,))
+        if os.environ.get('ZF_SANDBOX_DIRECT_FALLBACK') != '1':
+            raise RuntimeError('[sandbox] 围栏失败拒绝执行（fail-closed，默认）。'
+                               '如接受裸跑风险可设 ZF_SANDBOX_DIRECT_FALLBACK=1 | %r' % (e,))
+        log.warning('[sandbox] isolated run failed (%r), fallback to direct (opt-in)', e)
         p = subprocess.run(cmd, shell=shell, capture_output=True,
                            timeout=timeout, cwd=cwd, env=clean_env, creationflags=_NO_WINDOW)
         p.sandbox_note = '[sandbox:err→direct %r]' % (e,)

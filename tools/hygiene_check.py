@@ -44,7 +44,6 @@ def main():
 
     def scan(f, tracked_file):
         rel = f.replace(os.sep, '/')
-        ext = os.path.splitext(rel)[1].lower()
         issue = fp._name_issue(rel)
         if issue:
             findings['畸形文件名'].append('%s（%s）' % (rel, issue))
@@ -56,7 +55,7 @@ def main():
             findings['空文件'].append(rel)
         if tracked_file and rel.startswith('tmp/'):
             findings['tmp残留追踪'].append(rel)
-        if tracked_file and '/' not in rel and ext not in fp._ROOT_OK_EXTS and \
+        if tracked_file and '/' not in rel and \
                 rel.lower() not in fp._ROOT_OK_NAMES:
             findings['根层白名单外'].append(rel)
         if fp.is_binary_path(rel) or os.path.getsize(p) > 2 * 1024 * 1024:

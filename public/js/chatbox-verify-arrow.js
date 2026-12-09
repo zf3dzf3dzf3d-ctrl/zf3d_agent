@@ -319,14 +319,16 @@
     if (!ans) return;
     pair.qcCount = nowCount;
     pair.rounds = (pair.rounds || 0) + 1;
-    /* 一票否决判定 v2：先清洗否定句式再判 FAIL；分数低于及格线直接打回 */
+    /* 一票否决判定 v3 [审计修复·5-5]：无分数且无失败词时不再默认放行——
+       用 PASS_RE 兜底判「未明确通过=打回」（修复 fail-open），分数线判定优先级不变 */
     var ansCheck = String(ans).replace(NEG_RE, '');
     var _score = vaParseScore(ans);
     var _pass = vaPassLine();
     var hasFail;
     if (_score !== null && _score < _pass) { hasFail = true; }
-    else { hasFail = FAIL_RE.test(ansCheck); }
-    if (_score !== null && _score < _pass) hasFail = true;
+    else if (_score !== null) { hasFail = false; }
+    else if (FAIL_RE.test(ansCheck)) { hasFail = true; }
+    else { hasFail = !PASS_RE.test(ansCheck); }
     pair.score = _score;
     pair.passLine = _pass;
     if (_score !== null) {
@@ -336,6 +338,9 @@
     }
     pair._lastHasFail = hasFail;
     pair._pendingStatus = hasFail ? 'revising' : 'passed';
+    /* [⑤ 审核窗闲置自回收 2026-12-03 delta·d954收敛项⑤] 裁决时间戳：
+       巡回按「审核员最新裁决以来的静默时长」计闲置；autoloop 分支的 _verdictAt 复用同名字段 */
+    pair._verdictAt = Date.now();
     _syncGroupStatus(pair);
     ZFArrow.notifyMinimap(); persist();
     var _tip = '';
@@ -639,4 +644,70 @@
     }, 1000);
   })();
   // [verify-arrow] v3 薄壳已加载（内核版）
+
+  /* ===== [⑤ 审核窗闲置自回收 2026-12-03 delta·d954收敛项⑤] =====
+     目标：审核完成（passed）且无人再动的审核窗，闲置 10 分钟后自动折叠到标题条，防画布窗堆积。
+     安全护栏（缺省安全，逐条有守卫）：
+     - 回收动作走 App.closeChatBox：其 P1 守卫把默认关闭折叠为「最小化到标题」，数据零丢失，
+       本功能绝不设置 _realDeleteConfirmed，永不真删；
+     - 只处理 kind==='verify' 配对且终态 passed；流动态/失效/待人工一律不碰；
+     - 任何窗口忙碌（isSending/_thinking/abortController/队列非空）即跳过；
+     - 用户交互（点击该窗）即续命：_userTouchAt 刷新，静默计时重新起算；
+     - autoloop 挂起中的下一步（_autoPending）不抢，等编排器走完；
+     - localStorage 开关 zf_verify_idle_recycle（默认开，'0' 关）。 */
+  (function installIdleRecycler() {
+    var IDLE_MS = 10 * 60 * 1000;          /* 闲置阈值：10 分钟 */
+    var TICK_MS = 60 * 1000;               /* 巡回周期：1 分钟 */
+    var LS_SW = 'zf_verify_idle_recycle';
+    function swOn() {
+      try { return localStorage.getItem(LS_SW) !== '0'; } catch (e) { return true; }
+    }
+    function markTouch(boxId) {
+      var arr = pairsOf();
+      for (var i = 0; i < arr.length; i++) {
+        var p = arr[i];
+        if (String(p.dstId) === String(boxId) || String(p.srcId) === String(boxId)) {
+          p._userTouchAt = Date.now();
+        }
+      }
+    }
+    /* 用户交互即续命：捕获阶段挂 body，点中任何 verify 配对两端窗口才登记 */
+    try {
+      document.body.addEventListener('click', function (ev) {
+        try {
+          var t = ev.target;
+          var _boxEl = null;
+          while (t && t !== document.body) {
+            if (t.classList && t.classList.contains('chatbox') && t.id) { _boxEl = t; break; }
+            t = t.parentNode;
+          }
+          if (_boxEl) markTouch(_boxEl.id);
+        } catch (e) {}
+      }, true);
+    } catch (e) {}
+    setInterval(function () {
+      try {
+        if (!swOn()) return;
+        if (typeof App === 'undefined' || typeof App.closeChatBox !== 'function') return;
+        var now = Date.now();
+        var arr = pairsOf();
+        for (var i = 0; i < arr.length; i++) {
+          var p = arr[i];
+          if (p.status !== 'passed') continue;                 /* 终态闸：只收审核完成 */
+          if (!p._verdictAt) continue;                         /* 无裁决时间宁可不收 */
+          if (p._autoPending) continue;                        /* 编排器有挂起下一步不抢 */
+          var qc = findChat(p.dstId);
+          if (!qc || !qc.el || !qc.el.isConnected) continue;   /* 已折叠/已关，无可收 */
+          if (isChatBusy(qc)) continue;                        /* 忙碌守卫 */
+          if (p._userTouchAt && (now - p._userTouchAt) < IDLE_MS) continue; /* 交互续命闸 */
+          if ((now - p._verdictAt) >= IDLE_MS) {
+            try {
+              App.closeChatBox(qc);
+              toast('审核窗闲置超 10 分钟，已自动折叠到标题（数据保留，点标题可展开）', true);
+            } catch (eR) {}
+          }
+        }
+      } catch (e) {}
+    }, TICK_MS);
+  })();
 })();

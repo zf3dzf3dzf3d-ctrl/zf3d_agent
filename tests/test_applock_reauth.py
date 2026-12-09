@@ -42,11 +42,11 @@ try:
 
     # ===== 桌面确认框的环境变量开关 =====
     os.environ['ZF_DESKTOP_CONFIRM'] = '1'
-    check('A1 强制确认（测试通道）', dc.ask('t', 'x') is True)
+    check('A1 强制确认（测试通道）', dc.require_desktop_confirm('x') is True)
     os.environ['ZF_DESKTOP_CONFIRM'] = '0'
-    check('A2 强制拒绝（测试通道）', dc.ask('t', 'x') is False)
+    check('A2 强制拒绝（测试通道）', dc.require_desktop_confirm('x') is False)
     os.environ.pop('ZF_DESKTOP_CONFIRM')
-    check('A3 未设置环境变量且弹窗代码不经过真实窗口时的路径存在（不抛异常）', callable(dc.ask))
+    check('A3 未设置环境变量且弹窗代码不经过真实窗口时的路径存在（不抛异常）', callable(dc.require_desktop_confirm))
 
     # ===== 首次设锁：须桌面确认 =====
     r = al.set_password('manga', '1234', approved=False)

@@ -13,6 +13,15 @@ import os
 import sys
 import threading
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'table_memory handler',
+}
+
 TOOL_NAME = 'table_memory'
 
 # memory_core.py 位于 server/ 目录

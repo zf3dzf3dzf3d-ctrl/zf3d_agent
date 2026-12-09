@@ -21,6 +21,16 @@ v4 修订（2026-11-13，蜂群收口采纳）：
   ④ 限时自动收卷：后台 daemon 定时器（默认10分钟，不依赖前端轮询），终态含 interrupted
   ⑤ report 战报：记录员对话产出 + md 落盘（.tmp 原子改名），md 为准，作答预算截断
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import threading
 import time
@@ -28,6 +38,9 @@ import traceback
 from routes.dispatcher import route_get, route_post
 from db import get_db as _get_db
 
+from util_log import get_logger
+
+log = get_logger('domain_contest')
 CATEGORY = 'contest'
 
 # 状态机 read-modify-write 互斥（审计 2026-11-23）：所有 _load→改→save 临界区必须持锁。
@@ -114,19 +127,19 @@ def _default_target_url(model):
             url = (_ap.CHANNELS().get(ch) or {}).get('url') if ch else ''
             if url:
                 return url
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_contest.py:L117", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     # 兜底：走本机 ai_proxy 转发网关（其内部再按模型路由到真实上游）
-    # 【端口修正】6.2.0 端口段迁移后网关实际端口在 private/port.json 的 ai_proxy_port
-    # （本版=8624），不能硬编码旧默认 8787——否则兜底必打空端口，分支瞬时 failed。
+    # 【端口修正】6.3.0 端口段迁移后网关实际端口在 private/port.json 的 ai_proxy_port
+    # （本版=8634），不能硬编码旧默认 8787——否则兜底必打空端口，分支瞬时 failed。
     try:
         import json as _j
         _pj = _o.path.join(_root, 'private', 'port.json')
         with open(_pj, 'r', encoding='utf-8-sig') as _f:  # utf-8-sig: port.json 实际带 BOM
-            _port = (_j.load(_f) or {}).get('ai_proxy_port') or 8624
+            _port = (_j.load(_f) or {}).get('ai_proxy_port') or 8634
         return 'http://127.0.0.1:%s/v1/chat/completions' % _port
     except Exception:
-        return 'http://127.0.0.1:8624/v1/chat/completions'
+        return 'http://127.0.0.1:8634/v1/chat/completions'
 
 
 def _submit_question(branch_body, question, turn_id):
@@ -186,8 +199,8 @@ def _pool_poll_and_record(contest, branches):
                 if cap and not b.get('answer'):
                     b['answer'] = cap.get('text', '')
                     changed = True
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/domain_contest.py:L189", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             changed = True
     if changed:
         _save('contest:%s' % contest['id'], contest)
@@ -218,6 +231,9 @@ def _get_list(handler, path, parsed):
 def _post_create(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -279,6 +295,9 @@ def _post_create(handler, path, parsed):
 def _post_start(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -412,8 +431,8 @@ def _auto_finish_all(cid):
                     try:
                         import chat_pool
                         chat_pool.cancel(b.get('box_id'), b.get('turn_id') or '')
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/domain_contest.py:L415", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             contest['status'] = 'finished'
             contest['finished_at'] = now
             contest['auto_finished'] = True
@@ -461,6 +480,9 @@ def _timeout_guard(cid, contest):
 def _post_finish(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -478,8 +500,8 @@ def _post_finish(handler, path, parsed):
                 try:
                     import chat_pool
                     chat_pool.cancel(b.get('box_id'), b.get('turn_id') or '')
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/domain_contest.py:L481", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         _save('contest:%s' % cid, contest)
     handler._send_json({'ok': True})
 
@@ -560,8 +582,8 @@ def _judge_score(contest, q):
                 cap = contest_capture.take(turn_id)
                 text = (cap or {}).get('text', '')
                 break
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_contest.py:L563", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     if not text:
         return {'ok': False, 'error': '评委超时未返回（120s），可稍后重评'}
     # 解析评委 JSON
@@ -599,6 +621,9 @@ def _judge_score(contest, q):
 def _post_judge(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -666,6 +691,9 @@ def _post_report(handler, path, parsed):
     """v4⑥：派记录员对话写战报 + md 落盘（md 为准）。非阻塞：先落 md，记录员产出异步可查。"""
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return

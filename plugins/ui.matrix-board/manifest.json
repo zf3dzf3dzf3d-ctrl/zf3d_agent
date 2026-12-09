@@ -2,12 +2,36 @@
   "id": "ui.matrix-board",
   "name": "i进化看板（Matrix 母体实时仪表盘）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "ui",
-  "entry": { "py": "main.py" },
-  "capabilities": ["ui.mount", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "ui_matrix_board",
   "depends": [],
   "description": "Matrix 母体进化看板 Dock 入口：窗口内嵌 GET /api/matrix/board?view=html 实时仪表盘（10s 自动刷新，只读不落盘）。数据源 matrix/runs/closedloop。",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:90eed931446bc3fd61eb1038f3f3f7795960704d831d182e63f6583604607579",
+    "sig": "DouurR3xvE9meql8dsCUb+eFX2eCZ+Kz70cjbP2/WqJe10hzfqgnabkVod6RPBiN7ntx1ArEo38I86fDuMkzCw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
 }

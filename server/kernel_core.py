@@ -106,9 +106,27 @@ class PluginStore:
 
 
 def _admin_token_path():
-    # 沿用既有 plugins/data/plugin_console_token.txt（避免换路径造成静默轮换），仅持有权归内核
-    root = _PLUGIN_ROOT if os.path.isabs(_PLUGIN_ROOT) else os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, 'plugins')
-    return os.path.join(root, 'data', 'plugin_console_token.txt')
+    # fix3#276: 令牌文件迁入 server/private/（HTTP 不可直读区，防明文泄露），持有权归内核。
+    # 兼容：旧路径 plugins/data/ 仍有文件时原样搬运迁移（内容不变=不轮换不失效），迁移后删除旧明文。
+    srv_private = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'private', 'plugin_console_token.txt')
+    legacy = os.path.join(_PLUGIN_ROOT, 'data', 'plugin_console_token.txt')
+    try:
+        if not os.path.exists(srv_private) and os.path.exists(legacy):
+            os.makedirs(os.path.dirname(srv_private), exist_ok=True)
+            with open(legacy, 'rb') as f:
+                data = f.read()
+            with open(srv_private, 'wb') as f:
+                f.write(data)
+            try:
+                os.chmod(srv_private, 0o600)
+            except Exception:
+                pass
+            os.remove(legacy)
+    except Exception:
+        pass  # 迁移失败不阻塞：旧路径仍在则继续沿用，避免静默轮换
+    if os.path.exists(srv_private):
+        return srv_private
+    return legacy
 
 
 def get_admin_token():

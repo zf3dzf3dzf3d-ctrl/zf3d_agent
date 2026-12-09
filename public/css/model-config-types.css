@@ -1,4 +1,4 @@
-﻿/* Model configuration category switcher */
+/* Model configuration category switcher */
 
 .mc-category-menu {
 
@@ -141,7 +141,7 @@
 
   border-radius: 4px;
 
-  font-size: 8px;
+  font-size: 10px;
 
   font-weight: 700;
 
@@ -203,7 +203,7 @@
 
   .mc-type-tab strong { font-size: 10px; }
 
-  .mc-type-icon { width: 14px; height: 14px; flex: 0 0 14px; font-size: 7px; }
+  .mc-type-icon { width: 14px; height: 14px; flex: 0 0 14px; font-size: 10px; }
 
 }
 
@@ -1035,3 +1035,69 @@
 [data-theme="light"] .mc-quiet-search::placeholder { color: rgba(90, 110, 130, 0.65); }
 [data-theme="light"] .mc-quiet-search:hover { border-bottom-color: rgba(90, 110, 130, 0.65); }
 [data-theme="light"] .mc-quiet-search:focus { color: #1d2b3a; border-bottom-color: #1890ff; }
+
+/* ===== v6.2 焦点式布局：分类tabs → 标题行（最左＋添加模型）→ 搜索 → 焦点配置 ===== */
+.mc-wrap .mc-title-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 0 2px;
+}
+.mc-wrap .mc-title-add {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--text2, #aebdca);
+  background: transparent;
+  border: 1px dashed rgba(143, 163, 181, 0.5);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mc-wrap .mc-title-add:hover { color: #1890ff; border-color: #1890ff; background: rgba(24, 144, 255, 0.08); }
+.mc-wrap .mc-title-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 112px; /* 【2026-12-05 二次压缩】132→112：更紧凑，全文靠 title 悬停提示 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 8px; /* 【压缩】4px 10px → 3px 8px */
+  font-size: 11px; /* 【压缩】12→11 */
+  font-family: Consolas, 'JetBrains Mono', 'Courier New', monospace; /* 【等宽】模型 ID 类名称对齐更整齐 */
+  letter-spacing: -0.2px; /* 【压缩】轻微收紧字距 */
+  color: var(--text2, #aebdca);
+  background: rgba(143, 163, 181, 0.08);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.mc-wrap .mc-title-chip:hover { color: var(--text1, #e6eef7); background: rgba(143, 163, 181, 0.16); } /* 全文提示由 title 原生 tooltip 提供（renderList chips 已带 title=模型全名） */
+.mc-wrap .mc-title-chip.active {
+  color: #fff;
+  background: #1890ff;
+  border-color: #1890ff;
+}
+.mc-wrap .mc-title-chip.active:hover { background: #40a9ff; }
+.mc-wrap .mc-chip-locked { border-style: solid; }
+.mc-wrap .mc-chip-hidden { font-style: normal; font-size: 10px; opacity: 0.7; margin-left: 2px; }
+.mc-wrap .mc-title-bar + .mc-type-hidden { margin-top: 2px; }
+[data-theme="light"] .mc-wrap .mc-title-add { color: #5c6f80; border-color: rgba(90, 110, 130, 0.5); }
+[data-theme="light"] .mc-wrap .mc-title-add:hover { color: #1890ff; border-color: #1890ff; background: rgba(24, 144, 255, 0.06); }
+[data-theme="light"] .mc-wrap .mc-title-chip { color: #5c6f80; background: rgba(90, 110, 130, 0.08); }
+[data-theme="light"] .mc-wrap .mc-title-chip:hover { color: #1d2b3a; background: rgba(90, 110, 130, 0.16); }
+[data-theme="light"] .mc-wrap .mc-title-chip.active,
+[data-theme="light"] .mc-wrap .mc-title-chip.active:hover { color: #fff; background: #1890ff; border-color: #1890ff; }
+
+/* ===== 【2026-12-07 用户令】修改某一个模型：焦点编辑卡在列表区水平居中显示 =====
+   焦点式布局下 .mc-list 内只渲染一张卡（选中的模型编辑卡 / 添加空表单卡），
+   统一居中 + 限宽，与顶部标题行形成视觉焦点；窄容器自动收缩不溢出。 */
+.mc-wrap .mc-list .mc-item-expanded {
+  max-width: 640px;
+  margin-left: auto;
+  margin-right: auto;
+}
+[data-theme="light"] .mc-wrap .mc-list .mc-item-expanded { box-shadow: 0 1px 6px rgba(50, 90, 140, 0.08); }

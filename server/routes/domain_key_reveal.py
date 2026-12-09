@@ -8,6 +8,16 @@ POST /api/models/reveal-key/setup    {}                  在电脑上弹出原�
 回环请求免 token——智能体自己执行的任何 shell 命令都能把全部密钥取走。规则见
 server/util_key_reveal.py 的模块说明：首设走原生窗口、查看要密码、错 5 次锁 5 分钟、成功留审计。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import re
 
 from routes.dispatcher import route_post
@@ -75,7 +85,23 @@ def _h_reveal_key_setup(self, path, parsed):
     """POST /api/models/reveal-key/setup  在电脑上弹出原生窗口。
 
     密码的设置与修改只在原生窗口里完成，不经过这个接口——它只负责“把窗口叫出来”。
-    所以这个接口被谁调用都无所谓：没有人在电脑前，窗口 3 分钟后自动关闭，什么都不会发生。"""
+    【渗透修复 2026-12-01 bravo·M1】原注释称“被谁调用都无所谓”，实测不成立：
+    本机回环免 token 时，同源注入页/CSRF 可反复触发弹窗（骚扰 DoS + 社工钓鱼入口）。
+    补 token 门：本机前端页面带 zf_auth Cookie 自动通过；跨站浏览器请求被
+    check_request_token 内的跨站检测拒绝；纯命令行工具调用不受影响。"""
+    try:
+        from security import check_request_token
+        if not check_request_token(self):
+            return  # 校验失败时已自行发送 403
+    except Exception as e:
+        # 【审计#18 2026-12-04】token 校验异常 fail-closed：原实现吞掉异常后
+        # 继续执行弹窗流程，等于校验器崩溃=放行。异常时明确拒绝。
+        _dbg("server/routes/domain_key_reveal.py:L86", e)
+        try:
+            self._send_json({'ok': False, 'err': 'token 校验异常，请求被拒绝'}, 403)
+        except Exception:
+            pass
+        return
     import util_key_reveal as kr
     res = kr.start_dialog()
     self._send_json(res if res.get('ok') else dict(res, ok=False), 200 if res.get('ok') else 500)

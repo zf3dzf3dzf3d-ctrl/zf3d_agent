@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 静态/健康/版本（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 import logging
@@ -9,6 +19,7 @@ from util_log import get_logger
 from util_http_safety import static_safety_headers
 
 log = get_logger('static')
+
 class MixinStatic(MixinBase):
     # ===== gzip 压缩出口（仅静态文本类，排除 SSE/二进制流）=====
     _GZIP_MIMES = ('text/', 'application/json', 'application/javascript',
@@ -52,7 +63,12 @@ class MixinStatic(MixinBase):
         # 修复：此前一刀切 no-store 导致 dock 动态挂载的 App js（计算器/记事本等）每次打开都重新下载，
         # prefetch 预取全部失效，远程访问时打开轻App极慢。
         if '?v=' in (self.path or ''):
-            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+            # 【审计#71·delta 2026-12-04】immutable 长缓存只给自家带版本号的资产；
+            # /uploads/** 内容用户可控且可同名覆盖，被钉死缓存=投毒持久化，一律 no-store。
+            if (self.path or '').startswith('/uploads'):
+                self.send_header('Cache-Control', 'no-store')
+            else:
+                self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
         else:
             self.send_header('Cache-Control', 'no-store')
         # 安全响应头（唯一出口统一附加，规则见 util_http_safety 模块说明）：防嵌入 / nosniff /
@@ -68,7 +84,23 @@ class MixinStatic(MixinBase):
             self.wfile.write(body)
 
     def do_GET_health(self):
-        self._send_json({'ok': True, 'service': 'zf3d-sqlite', 'port': PORT})
+        # 【重启黄条 2026-12-03 bravo·d954收敛项①】新增 version/boot_id/started_at：
+        # 前端守护轮询对 boot_id 做差分，变了=后台发生了本页面未知的新重启 → 弹黄条。
+        # 热重载不换进程（boot_id 不变）→ 不会误报；老前端忽略新字段零影响。
+        from config import BOOT_ID, STARTED_AT, VERSION as _VERSION
+        # [④ 蜂群闸门可观测化 2026-12-03 delta·d954收敛项④] 只读快照附加字段：
+        # 老前端忽略新键零影响；导入失败/统计异常一律回空 dict，health 永不因观测降级。
+        _mg = {}
+        try:
+            import swarm_gates as _sg
+            _mg = _sg.gate_stats()
+        except Exception:
+            _mg = {}
+        self._send_json({'ok': True, 'service': 'zf3d-sqlite', 'port': PORT,
+                         'version': _VERSION,
+                         'boot_id': BOOT_ID,
+                         'started_at': STARTED_AT,
+                         'machine_gate_stats': _mg})
 
     # ===== [2026-11-23 视频卡停修复] 媒体文件 Range 流式出口 =====
     # 背景：背景轮播视频播几秒即静止——旧 _serve_static 整文件 read() 后 200 全量回包，
@@ -173,6 +205,41 @@ class MixinStatic(MixinBase):
         if '..' in path:
             self.send_error(403)
             return
+        # 安全：备份/临时文件后缀一律 404（20261202 体检P1 整改：
+        # public/ 下 27 个 .bak.时间戳 此前可被 HTTP 直读，泄露源码旧版本；
+        # 判据用文件名分段而非 splitext 最后后缀——因 index.html.bak.<时间戳>
+        # 的 splitext 后缀是 .<时间戳> 而非 .bak（20261202 探针实测抓到此漏））
+        try:
+            _noq = unquote(path.split('?', 1)[0])
+            _bn_all = os.path.basename(_noq).lower()
+            _segs = _bn_all.rsplit('.', 2)
+            _last = _segs[-1] if '.' in _noq else ''
+            # 【审计#85·delta 2026-12-04】黑名单补子串漏网：foo.bak2x.js / foo.backup.sql
+            # 这类"伪后缀段"原分段判据拦不住。判据：段名等于关键词，或以关键词开头且
+            # 首个后随字符不是字母（bak2/bak-/backup 命中；bakery 不命中），只看非末段。
+            def _bakish(seg):
+                return any(seg == kw or (seg.startswith(kw) and not seg[len(kw):len(kw) + 1].isalpha())
+                           for kw in ('bak', 'backup', 'old', 'orig', 'tmp', 'swp'))
+            _mid_segs = _bn_all.split('.')[:-1] if '.' in _bn_all else []
+            _is_bak = (_last in ('tmp', 'old', 'swp', 'orig') or _last.startswith('bak')
+                       or (len(_segs) == 3 and _segs[1] == 'bak')
+                       or any(_bakish(s) for s in _mid_segs))
+            if _is_bak:
+                self.send_error(404)
+                return
+        except Exception:
+            logging.debug("swallow", exc_info=True)
+        # ===== 敏感目录访问闸（golf 20261207，ZCode 对标类17：发布物与工作区分离） =====
+        # public/ 是 HTTP 静态根，但其中「项目记录/」「策划案/」「outputs/」是智能体工作
+        # 过程产物（115 份会话总账/攻关记录/临时输出），不该成为无凭据可直读的静态资源。
+        # 语义：三前缀一律 404（与不存在不可区分，不泄露存在性）；ZF_PUBLIC_OPEN=1
+        # 显式放行（排障用，对齐 ZF_SSRF_ALLOW / ZF_EGRESS_ASK_ALLOW 逃生口风格）。
+        # 实证：前端 js/html 全量 grep 无任何合法消费方引用这三个目录（20261207 实查）。
+        if not os.environ.get('ZF_PUBLIC_OPEN', '').strip().lower() in ('1', 'true', 'open'):
+            _unq = unquote(path.split('?', 1)[0]).replace('\\', '/').lstrip('/')
+            if _unq.startswith(('项目记录/', '策划案/', 'outputs/')):
+                self.send_error(404)
+                return
         # 根路径 -> index.html
         if path == '/' or path == '':
             path = '/index.html'
@@ -192,6 +259,25 @@ class MixinStatic(MixinBase):
             if ext_ok != '.md' and ext_ok not in ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'):
                 self.send_error(403)
                 return
+            # 【审计#74·delta 2026-12-04】文档面收紧（原缺陷：/docs/ 全免 token，架构与
+            # 密钥位说明、审计报告等内部文档可被任意未登录者直读）：
+            # 1) auth_token 已配置时，本分支强制过 token 校验（与 /api/ 同口径）——
+            #    帮助文档渲染发生在已登录的应用内，提前鉴权不破坏正常使用；
+            # 2) 无论是否启用鉴权，命中敏感名（审计/密钥/密码等）的文档一律 403——
+            #    内部审计与密钥位说明不属于"帮助/介绍文档"，不应成为 web 资源。
+            try:
+                from security import check_request_token as _crt
+                if not _crt(self):
+                    self.send_error(401)
+                    return
+            except Exception:
+                pass  # security 模块缺失按历史行为（token 未配置时本就放行）
+            _low_rel = _rel.lower()
+            for _seg in ('审计', 'audit', '密钥', '密码', 'credential', 'secret', 'token', 'apikey', 'api_key', '内部', 'private'):
+                if _seg in _low_rel:
+                    logging.warning('[static] 拒绝直出敏感文档: %s' % path)
+                    self.send_error(403)
+                    return
             try:
                 with open(_mdfile, 'rb') as f:
                     _mdcontent = f.read()
@@ -241,7 +327,8 @@ class MixinStatic(MixinBase):
                     _pcontent = f.read()
                 self._send_static_body(200, _pcontent, _pmimes.get(_pext, 'application/octet-stream'),
                                        extra_headers=[('X-Content-Type-Options', 'nosniff'),
-                                                      ('Content-Security-Policy', 'sandbox')])
+                                                      ('Content-Security-Policy', 'sandbox'),
+                                                       ('Cache-Control', 'no-cache')])
             except Exception as e:
                 self.send_error(500, str(e).encode('latin-1', 'replace').decode('latin-1'))
             return
@@ -552,10 +639,12 @@ class MixinStatic(MixinBase):
                     _new = re.sub(r"('极简'\s*:\s*\{[^}]*?tools:\s*\[)[^\]]*(\])",
                                   lambda x: x.group(1) + _inner + x.group(2), _text, count=1)
                     content = _new.encode('utf-8')
-                except Exception:
-                    pass  # 注入失败则返回原文件，不影响服务
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_static.py:L571", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # ---- 动态注入：峰控信令端口 meta（app-remote.js 靠 meta[name=remote-port] 取真实 ws 端口）----
-            if ext in ('.html', '.htm'):
+            # 【审计#70·delta 2026-12-04】注入只做给自家页面：/uploads/** 是用户可控面
+            # （聊天附件原样落盘），篡改其内容破坏附件完整性语义；跳过。
+            if ext in ('.html', '.htm') and not str(self.path or '').startswith('/uploads'):
                 try:
                     _rp = None
                     try:
@@ -568,39 +657,68 @@ class MixinStatic(MixinBase):
                     if not _rp:
                         try:
                             import config as _cfg
-                            # config 无 REMOTE_PORT 常量（PORTS 字典也不存在）；兜底与 6.2.0 端口段一致
-                            _rp = getattr(_cfg, 'REMOTE_PORT', None) or 8623
+                            # config 无 REMOTE_PORT 常量（PORTS 字典也不存在）；兜底与 6.3.0 端口段一致
+                            _rp = getattr(_cfg, 'REMOTE_PORT', None) or 8633
                         except Exception:
-                            _rp = 8623
+                            _rp = 8633
                     _text = content.decode('utf-8', 'replace')
                     # ---- 动态注入：本地 js/css 缓存号自动升级（课题18 收口：内容变→hash 变→?v 自动变）----
                     try:
                         import re as _re
                         import hashlib as _hl
+                        def _md5_of_cached(fp, mtime):
+                            """【审计#86·delta 2026-12-04】(路径,mtime) 键缓存 md5 前8位：
+                            命中不重读文件；mtime 变才重算。类级共享，跨请求生效。"""
+                            _key = (str(fp), mtime)
+                            _c = getattr(MixinStatic, '_MD5_CACHE', None)
+                            if _c and _c[0] == _key:
+                                return _c[1]
+                            with open(fp, 'rb') as _fh:
+                                _v = _hl.md5(_fh.read()).hexdigest()[:8]
+                            MixinStatic._MD5_CACHE = (_key, _v)
+                            return _v
                         def _ver_of(_m):
                             _rel = _m.group(2).lstrip('/')
                             _fp = os.path.join(PUBLIC_DIR, _rel.replace('/', os.sep))
                             if os.path.isfile(_fp):
-                                return _m.group(1) + _m.group(2) + '?v=' + _hl.md5(open(_fp, 'rb').read()).hexdigest()[:8] + _m.group(3)
+                                # 【审计#86·delta 2026-12-04】mtime 键缓存 md5：命中不重读文件
+                                try:
+                                    _m5 = _md5_of_cached(_fp, os.path.getmtime(_fp))
+                                except OSError:
+                                    return _m.group(0)
+                                return _m.group(1) + _m.group(2) + '?v=' + _m5 + _m.group(3)
                             return _m.group(0)
                         _text = _re.sub(r'((?:src|href)=["\'])(/?(?:js|css)/[^"\'?]+)(?:\?v=[^"\']*)?(["\'])',
                                        _ver_of, _text)
-                    except Exception:
-                        pass  # 注入失败返回原文，不影响服务
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_static.py:L604", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     # ---- 动态注入：window.ZF_ASSET_VER（课题池：dock 动态挂载 App js 自动缓存号）----
                     # 注入 js 目录文件 md5 前8位映射（与课题18 hash 口径一致，防 mtime 复制盲区），
                     # 内容变→mtime变→映射值变→浏览器缓存自动失效，杜绝手工升号遗忘（进化师建议②）
                     try:
                         _js_dir_av = os.path.join(PUBLIC_DIR, 'js')
-                        _ver_map = {}
-                        for _fn in os.listdir(_js_dir_av):
-                            if _fn.endswith('.js'):
+                        # 【审计#86·delta 2026-12-04】每请求对全部 js 整读 md5 是 CPU DoS 放大面
+                        # （300 文件 × 每个 HTML 请求）。改 mtime 指纹缓存：只 stat 不读，
+                        # (文件数, mtime 和) 不变即复用上次映射；变化才重建。
+                        _scan = []
+                        for _de in os.scandir(_js_dir_av):
+                            if _de.name.endswith('.js') and _de.is_file():
                                 try:
-                                    _fp = os.path.join(_js_dir_av, _fn)
-                                    with open(_fp, 'rb') as _fh:
-                                        _ver_map[_fn] = _hl.md5(_fh.read()).hexdigest()[:8]
-                                except Exception:
+                                    _scan.append((_de.name, _de.stat().st_mtime))
+                                except OSError:
                                     pass
+                        _stamp = (len(_scan), sum(m for _n, m in _scan))
+                        _cache = getattr(MixinStatic, '_ASSET_VER_CACHE', None)
+                        if _cache and _cache[0] == _stamp:
+                            _ver_map = _cache[1]
+                        else:
+                            _ver_map = {}
+                            for _fn, _m in _scan:
+                                try:
+                                    _ver_map[_fn] = _md5_of_cached(os.path.join(_js_dir_av, _fn), _m)
+                                except OSError:
+                                    _ver_map[_fn] = 'x'
+                            MixinStatic._ASSET_VER_CACHE = (_stamp, _ver_map)
                         _av_script = ('<script>window.ZF_ASSET_VER='
                                       + json.dumps(_ver_map, separators=(',', ':')) + ';</script>')
                         if '<head>' in _text:
@@ -616,8 +734,8 @@ class MixinStatic(MixinBase):
                         else:
                             _text = _meta + _text
                     content = _text.encode('utf-8')
-                except Exception:
-                    pass  # 注入失败则返回原文件，不影响服务
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_static.py:L635", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 from security import auth_cookie_header
                 _ck = auth_cookie_header(self)
@@ -649,6 +767,8 @@ class MixinStatic(MixinBase):
                 if 'daemon=1' not in (self.path or ''):
                     import monitor_daemon
                     monitor_daemon.touch()
+                    # 【v8.1 消费端在线名册】登记本批 chat_id 的最后 poll 时刻（无头页 daemon=1 不计）
+                    monitor_daemon.touch_chat(allowed_ids)
             except Exception:
                 logging.debug("swallow", exc_info=True)
             # DB 锁内快速完成：连接加短 busy_timeout，锁竞争时快速失败而非挂死
@@ -656,8 +776,8 @@ class MixinStatic(MixinBase):
                 conn = get_db()
                 try:
                     conn.execute("PRAGMA busy_timeout=3000")
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_static.py:L677", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 cur = conn.cursor()
                 placeholders = ','.join('?' for _ in allowed_ids)
                 cur.execute(
@@ -670,6 +790,7 @@ class MixinStatic(MixinBase):
 
                 rows = cur.fetchall()
                 items = []
+                _n45 = [0]  # v45 弃投闸：本批被弃的过时协作唤醒条数（诊断用）
                 import re as _re_wake
                 for r in rows:
                     try:
@@ -679,7 +800,25 @@ class MixinStatic(MixinBase):
                         # 【v7.5 常驻值守】协作唤醒/自救消息的 key 含 team+codename
                         # （collab_wake_(team)_(codename)_(ts) / collab_watchdog_(team)_(codename)_(ts)），
                         # 解析出来随 item 下发——目标窗已关时前端按此身份自动重建协作窗
-                        _wk = _re_wake.match(r'^collab_(?:wake|watchdog)_(collab_[0-9]+_[0-9a-z]+)_([a-z]+)_', str(r['key']))
+                        # 【v44.4 BUG#1 修复】席位组 [a-z]+ → [a-z][a-z0-9]{0,7}：北约 30 席池尾
+                        # zulu01~zulu04 数字席此前匹配失败 → wake 字段双空 → 前端兜底同样盲 → 唤醒静默丢弃。
+                        # 花括号上限 8 防吃掉末尾 _(ts) 时间戳段；watchdog_urge 变体（chat_id 键）不匹配照旧=合理降级。
+                        _wk = _re_wake.match(r'^collab_(?:wake|watchdog)_(collab_[0-9]+_[0-9a-z]+)_([a-z][a-z0-9]{0,7})_', str(r['key']))
+                        # 【v45 弃投闸·2026-12-02 用户令「挨个实现」进化建议#7】协作唤醒类条目
+                        # （collab_wake_/collab_watchdog_ 前缀）下发前查通道层账本：目标已收口
+                        # 且无未回应插话 → 事务已闭环 → 本条不下发并从队列删除（根治挂起消息
+                        # 延迟重复注入：charlie 下线 3 次吃同事务重复唤醒的实锤根治）。
+                        # 查询失败/非协作条目 → 照旧下发（宁多投勿漏投）。
+                        if _wk and str(r['key']).startswith('collab_'):
+                            try:
+                                import collab_channel as _cc45
+                                _gg = _cc45.wake_gate(_wk.group(1), _wk.group(2))
+                                if _gg.get('ok') and not _gg.get('deliver'):
+                                    cur.execute("DELETE FROM app_data WHERE key=?", (r['key'],))
+                                    _n45[0] += 1
+                                    continue
+                            except Exception:
+                                pass  # 闸异常/通道未载入 → 保守照投（宁多投勿漏投）
                         items.append({
                             'key': r['key'],
                             'chat_id': data.get('chat_id', ''),
@@ -690,7 +829,8 @@ class MixinStatic(MixinBase):
                     except Exception: logging.debug("swallow", exc_info=True)
                 conn.close()
                 conn = None
-            self._send_json({'ok': True, 'items': items, 'count': len(items)})
+            self._send_json({'ok': True, 'items': items, 'count': len(items),
+                             'dropped_stale_collab_wake': _n45[0]})
         except Exception as e:
             log.info(f'[GET /api/monitor/poll] 500 閿欒: {e}')
             traceback.print_exc()

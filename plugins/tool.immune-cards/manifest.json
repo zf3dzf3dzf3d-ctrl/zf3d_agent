@@ -1,0 +1,59 @@
+{
+  "spec": 3,
+  "id": "tool.immune-cards",
+  "name": "免疫卡自动命中引擎",
+  "version": "1.0.0",
+  "zfVersion": ">=6.0.0",
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "config": null,
+  "description": "免疫卡自动命中：bug 类任务症状匹配历史免疫卡库（private/记忆/全局/免疫卡），返回命中卡+第一步检查注入提示词。把排查纪律五-0条从提示词自觉升级为代码层自动命中，对标 Claude Code/Codex/Devin 均无的碾压能力。",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "registers-tools",
+      "writes-logs"
+    ],
+    "reasons": [
+      "只读免疫卡库，绝不写 private",
+      "注册只读查询工具，异常静默降级不影响主路径"
+    ]
+  },
+  "tools": [
+    {
+      "name": "immune_card_match",
+      "description": ""
+    }
+  ],
+  "resources": {
+    "fs": {
+      "mode": "ro",
+      "paths": [
+        "plugins/tool.immune-cards/**",
+        "private/记忆/全局/免疫卡/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:411b87e73209517c14ecb534fe19b40683466150d53a75daf965d5fedef0c327",
+    "sig": "hbOKaAGmrjeywu1CNbVdaECkBnq2OoE8KqOeu1eh4AE+hVX6nDpQamannQNajhv3Z6grGt308G3YTLW/8JMaBQ==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "log.write"
+  ],
+  "exposes": {
+    "tools": [
+      {
+        "name": "immune_card_match",
+        "exposure": "internal"
+      }
+    ]
+  }
+}

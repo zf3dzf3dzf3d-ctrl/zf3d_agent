@@ -1,10 +1,23 @@
 # -*- coding: utf-8 -*-
 """Mixin: 用户设置/聊天附件/画布背景/用户习惯/聊天模式规则（由 mixin_settings.py 拆出，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 import time as _time_mod
 from routes.mixin_base import MixinBase
 
 
+from util_log import get_logger
+
+log = get_logger('settings_user')
 # MIRROR_STRIP constants
 MIRROR = 'ls:zf3d_user_settings_mirror'
 MIRROR_RAW = 'zf3d_user_settings_mirror'
@@ -196,10 +209,10 @@ class MixinSettingsUser(MixinBase):
                                         with open(tmp2, 'w', encoding='utf-8') as f:
                                             json.dump(cur, f, ensure_ascii=False, indent=2)
                                         os.replace(tmp2, _USER_SETTINGS_PATH)
-                                except Exception:
-                                    pass
-                        except Exception:
-                            pass
+                                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                                    _dbg("server/routes/mixin_settings_user.py:L199", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_settings_user.py:L201", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self._send_json({'ok': True, 'background': data}, 200)
         except Exception as e:
             self._send_json({'ok': False, 'background': {}, 'error': str(e)}, 200)
@@ -273,8 +286,8 @@ class MixinSettingsUser(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'error': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_user.py:L276", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_background_post(self):
         try:
@@ -453,8 +466,8 @@ class MixinSettingsUser(MixinBase):
                         try:
                             with open(p, 'r', encoding='utf-8-sig') as f:
                                 code = f.read()
-                        except Exception:
-                            pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_settings_user.py:L456", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                         if not code:
                             self._send_json({'ok': False, 'error': '工具代码文件缺失，无法启用'}, 400)
                             return

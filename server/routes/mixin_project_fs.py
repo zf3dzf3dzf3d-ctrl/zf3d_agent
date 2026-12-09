@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 文件系统操作（星图扫描/fs浏览/文件读写/文本保存/fs ops），拆自 mixin_project.py"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -17,8 +27,23 @@ class MixinProjectFs(MixinBase):
         parts = low.split('\\')
         if 'private' in parts or '.git' in parts:
             return True
-        return any(parts[i] == 'cache' and parts[i + 1] == 'thumbs'
-                   for i in range(len(parts) - 1))
+        if any(parts[i] == 'cache' and parts[i + 1] == 'thumbs'
+               for i in range(len(parts) - 1)):
+            return True
+        # 【安全整改 20261202·alpha N1】并入系统目录黑名单：系统敏感目录
+        # （Windows/System32、Program Files、ProgramData 等）此前仅挡 fs/file、
+        # fs/text 读内容，列目录未挡，可枚举 C:\ 根结构（渗透实测 200 实锤）。
+        # 此处统一入口接入，本 mixin 4 个浏览/扫描调用点一次覆盖；与内容读
+        # 路由同原语、同 realpath 前缀比较（含 8.3 短名/junction 覆盖面）。
+        try:
+            import security as _sec
+            if _sec.is_blocked_system_path(rp):
+                return True
+        except Exception:
+            # 守卫原语自身故障时按原行为放行（is_blocked_system_path 语义：
+            # 路径算不出来按不拦截），不因守卫异常炸掉浏览功能
+            pass
+        return False
     def _handle_starmap_scan(self, parsed):
         """【星空知识图谱】/api/starmap/scan?path=...：递归扫描项目文件（路径/大小/mtime）
         + 提取 JS/HTML/Py 的 import/require 依赖边。只读元信息不读内容正文，返回体轻量。"""
@@ -97,8 +122,8 @@ class MixinProjectFs(MixinBase):
                                                     deps.append({'from': fp.replace('/', '\\'),
                                                                  'to': os.path.abspath(cand).replace('/', '\\')})
                                                 break
-                        except OSError:
-                            pass
+                        except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_project_fs.py:L115", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 if len(files) >= max_files:
                     break
             # Git 热力层：近 180 天每个文件的提交次数（无 git / 非 git 仓库则静默为空）
@@ -109,7 +134,7 @@ class MixinProjectFs(MixinBase):
                 since = '--since=' + _time.strftime('%Y-%m-%d', _time.localtime(_time.time() - 180 * 86400))
                 out = _sp.run(['git', 'log', since, '--name-only', '--pretty=format:%H'],
                               cwd=rp, capture_output=True, text=True, timeout=15,
-                              encoding='utf-8', errors='ignore')
+                              encoding='utf-8', errors='ignore', creationflags=subprocess.CREATE_NO_WINDOW)
                 if out.returncode == 0 and out.stdout:
                     prefix = rp.rstrip('\\') + '\\'
                     for line in out.stdout.splitlines():
@@ -148,7 +173,7 @@ class MixinProjectFs(MixinBase):
             import subprocess as _sp
             def _git(args):
                 return _sp.run(['git'] + args, cwd=rp, capture_output=True, text=True,
-                               encoding='utf-8', errors='replace', timeout=15)
+                               encoding='utf-8', errors='replace', timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             # 提交元信息
             sep = '\x1f'
             meta = _git(['show', '-s', '--pretty=format:' + sep.join(
@@ -193,8 +218,8 @@ class MixinProjectFs(MixinBase):
             try:
                 if (conn.execute('PRAGMA journal_mode').fetchone() or ('',))[0] != 'wal':
                     conn.execute('PRAGMA journal_mode=WAL')
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_project_fs.py:L211", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 if 'list' in qs:
                     rows = conn.execute('SELECT key, updated FROM saves ORDER BY updated DESC').fetchall()
@@ -211,8 +236,8 @@ class MixinProjectFs(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_project_fs.py:L229", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_git_graph(self, parsed):
         """【项目Git图谱】/api/git/graph?path=...&limit=200：读取 git 历史并转为图谱数据。
@@ -237,7 +262,7 @@ class MixinProjectFs(MixinBase):
             import subprocess as _sp
             def _git(args):
                 return _sp.run(['git'] + args, cwd=rp, capture_output=True, text=True,
-                               encoding='utf-8', errors='replace', timeout=15)
+                               encoding='utf-8', errors='replace', timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             # 确认是 git 仓库
             top = _git(['rev-parse', '--show-toplevel'])
             if top.returncode != 0:
@@ -301,8 +326,8 @@ class MixinProjectFs(MixinBase):
                     try:
                         if os.path.exists(dp):
                             return {'name': '本地磁盘 (' + dp[0] + ':)', 'path': dp}
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_project_fs.py:L319", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     return None
                 drives = []
                 try:
@@ -311,10 +336,10 @@ class MixinProjectFs(MixinBase):
                             for _r in _pool.map(_probe, letters, timeout=3):
                                 if _r:
                                     drives.append(_r)
-                        except _TFTimeout:
-                            pass  # 超时的盘（软驱/断网盘）直接跳过，不再阻塞响应
-                except Exception:
-                    pass
+                        except _TFTimeout as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_project_fs.py:L329", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_project_fs.py:L331", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 if not drives:
                     # 极端兜底：并发探测全军覆没时至少回退串行快查固定盘
                     for l in 'CDEFghijklmnopqrstuvwxyz'.upper():
@@ -322,15 +347,15 @@ class MixinProjectFs(MixinBase):
                         try:
                             if os.path.exists(dp):
                                 drives.append({'name': '本地磁盘 (' + l + ':)', 'path': dp})
-                        except Exception:
-                            pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_project_fs.py:L340", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 quick = []
                 for label, key in [('🖥 桌面', 'DESKTOP'), ('📂 我的文档', 'DOCUMENTS'),
                                    ('⬇️ 下载', 'DOWNLOAD'), ('🖼 图片', 'PICTURES')]:
                     try:
                         quick.append({'name': label, 'path': self._shell_folder(key)})
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_project_fs.py:L347", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 self._send_json({'ok': True, 'mode': 'shell', 'drives': drives, 'quick': quick})
                 return
             rp = os.path.realpath(raw_path)
@@ -427,17 +452,42 @@ class MixinProjectFs(MixinBase):
                 self._send_error('缺少 path 参数', 400)
                 return
             rp = os.path.realpath(raw_path)
-            if not os.path.isfile(rp):
-                self._send_error('文件不存在: ' + raw_path, 404)
-                return
+            # 【渗透整改 2026-12-01 alpha·V1/V7 纵深】接入 security.is_blocked_system_path：
+            # 以 realpath 前缀比较拦系统敏感目录（Windows/Program Files/ProgramData/用户
+            # Profile 等），覆盖 8.3 短名/junction/符号链接形态（子串黑名单固有绕过面，
+            # 报告 V7）。与下方子串黑名单叠加，双防线。记忆文件有专用通道放行不受影响。
+            try:
+                import security as _sec
+                if _sec.is_blocked_system_path(rp):
+                    self._send_error('系统目录禁止访问', 403)
+                    return
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_project_fs.py:L454", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+            # 【渗透修复 2026-12-01 bravo·V1】黑名单前置（isfile 之前，防 404/403 差异
+            # 成为敏感文件存在性预言机）+ 补用户目录敏感文件段（与 /api/fs/text 同款）；
+            # 系统目录由上方 is_blocked_system_path 纵深块覆盖，此处子串层双防线。
+            _low = rp.lower()
+            for _seg in ('\\.ssh\\', '\\.aws\\', '\\.azure\\', '\\.kube\\', '\\.gnupg\\',
+                         '\\id_rsa', '\\.htpasswd', '\\credentials.json'):
+                if _seg in _low:
+                    self._send_error('敏感文件禁止访问', 403)
+                    return
             # 【安全加固】敏感目录黑名单（与 project_fs_thumb._handle_fs_thumb 同款）：
             # 项目内 private/、.git、cache/thumbs 不允许经本接口读出，
             # 防止被注入页面借此探测/下载本机敏感文件（路径仍保持全盘可用定位）
-            _low = rp.lower()
+            # 【渗透修复 2026-12-01 bravo·V1】系统敏感目录读取拦截（与 /api/fs/text 同款）
+            for _seg in ('\\windows\\', '\\program files\\', '\\program files (x86)\\',
+                         '\\programdata\\', '\\appdata\\local\\temp\\'):
+                if _seg in _low:
+                    self._send_error('系统目录禁止访问', 403)
+                    return
             for _seg in ('\\private\\', '\\.git\\', '\\cache\\thumbs\\'):
                 if _seg in _low:
                     self._send_error('敏感目录禁止访问', 403)
                     return
+            if not os.path.isfile(rp):
+                self._send_error('文件不存在: ' + raw_path, 404)
+                return
             ext = os.path.splitext(rp)[1].lower()
             # 文本类型（含 *.py.bak 这类“文本扩展名+.bak”组合），限 2MB，防任意二进制下载
             TEXT_MIME = {'.txt': 'text/plain', '.md': 'text/plain', '.log': 'text/plain',
@@ -517,6 +567,13 @@ class MixinProjectFs(MixinBase):
             self.send_response(200)
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(content)))
+            # 【P2#63 修复 2026-12-04 delta】危险内联类型强制下载：本接口可读磁盘任意
+            # （非敏感）路径，.html/.svg/.xml 若同源直出，文件内脚本即在站点 origin
+            # 运行（磁盘文件→站点接管升级链）。改为 attachment，浏览器只下载不渲染。
+            if (ext in ('.html', '.htm', '.xhtml', '.shtml', '.svg', '.xml')
+                    or base_ext in ('.html', '.htm')):
+                _fname = os.path.basename(rp).replace('"', '').replace('\r', '').replace('\n', '')
+                self.send_header('Content-Disposition', 'attachment; filename="%s"' % _fname)
             # 【5.1.3 优化】带版本号(v=文件mtime)的图片请求走长缓存：文件更新→URL 变→自动失效，
             # 重开文件树面板直接命中浏览器本地缓存，不再重复拉取原图
             if not is_video and not is_text and qs.get('v'):
@@ -525,15 +582,15 @@ class MixinProjectFs(MixinBase):
                 self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(content)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_project_fs.py:L568", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         except Exception as e:
             zf_log.error(f'[GET /api/fs/file] 500 错误: {e}')
             traceback.print_exc()
             try:
                 self._send_error(str(e), 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_project_fs.py:L575", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 # ==================== 缩略图首开提速（2026-10-27 策划案施工）====================
 # 模块级共享状态：请求侧与预热线程共用，避免重复压缩同一文件

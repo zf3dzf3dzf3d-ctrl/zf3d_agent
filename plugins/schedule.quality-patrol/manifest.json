@@ -1,0 +1,45 @@
+{
+  "id": "schedule.quality-patrol",
+  "name": "质量门禁定时巡检（run_checks 日报）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "schedule",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "quality_patrol",
+  "depends": [],
+  "description": "fix4 F-12c：CI 触发路径缺位（远端 Gitee + pre-push 禁推 GitHub，.github/workflows/ci.yml 永不触发）的自举替代——定时跑 scripts/run_checks.py --quick，报告落 docs/质量巡检/（保留近 30 份）。启用即生效，首次巡检在启用后 60 秒。",
+  "zfVersion": ">=6.3.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "schedules-tasks",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册定时任务（后台行为）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/schedule.quality-patrol/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:85b94d86b4f73d5004cfd2d9d7788c126108a864ad6151b4c4838809fe3400f2",
+    "sig": "LBODIkZU0Cyssm2iqSupw0wOch5uYovmM216StMngiBWdgZMjgZz4lHRkQPDhfB9j0XfOtD2XRej3iqji4gtCA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "schedule.every",
+    "log.write"
+  ]
+}

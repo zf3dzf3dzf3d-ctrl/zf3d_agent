@@ -4,6 +4,16 @@
 包含：cookies 读写辅助、/api/zf3d/login 登录（含 consent 隐私门、心跳激活）。
 依赖 _shared 的 json/time/os/urllib/_db_lock/get_db/db_read/_urlopen_retry/BASE_DIR。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 import logging
@@ -83,8 +93,8 @@ class Zf3dLoginMixin(MixinBase):
                         __import__('time').strftime('%Y-%m-%d %H:%M:%S'),
                         id(self), self.headers.get('Content-Length'),
                         (self.headers.get('User-Agent') or '')[:80]))
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/zf3d_login.py:L86", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             body = self._read_body()
             username = body.get('username', '')
             password = body.get('password', '')
@@ -107,8 +117,8 @@ class Zf3dLoginMixin(MixinBase):
                             repr(getattr(self, '_cached_raw_body', None))[:300],
                             getattr(self, '_body_consumed', None),
                             _hdrs))
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/zf3d_login.py:L110", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 self._send_json({'ok': False, 'error': '用户名和密码不能为空'})
                 return
 
@@ -200,7 +210,7 @@ class Zf3dLoginMixin(MixinBase):
                             )
                             conn3.commit()
                             conn3.close()
-                        log.info(f'[zf3d] 自动获取 heartbeat_api_key 成功，启动心跳线程')
+                        log.info('[zf3d] 自动获取 heartbeat_api_key 成功，启动心跳线程')
                         try:
                             from zf3d_heartbeat import start_heartbeat, trigger_immediate_heartbeat
                             start_heartbeat()

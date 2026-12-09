@@ -8,6 +8,16 @@
 结果落 public/data/tv-status.json（前端 fetch 灰显死链；2026-11-22 双副本消灭后唯一真源）。
 安全：仅更新本地镜像文件；拉取失败自动放弃保留旧镜像（本地兜底）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import threading
@@ -16,6 +26,9 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+from util_log import get_logger
+
+log = get_logger('tv')
 _UA = "VLC/3.0.20"
 _SRC_URL = "https://iptv-org.github.io/iptv/countries/cn.m3u"
 _REFRESH_SEC = 3600
@@ -40,7 +53,8 @@ def _parse_urls(text):
 
 def _fetch(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+    with gated_urlopen(req, timeout=timeout, text='', actor='mixin_tv.py') as r:
         return r.read()
 
 
@@ -56,16 +70,16 @@ def refresh_once():
         try:
             with open(M3U_PATH, 'r', encoding='utf-8') as f:
                 old_n = len(_parse_urls(f.read()))
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_tv.py:L59", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if old_n > 0 and new_n < old_n * 0.5:
             return False, 'new source too small (%d < %d/2)' % (new_n, old_n)
         try:
             if os.path.isfile(M3U_PATH):
                 with open(M3U_PATH, 'rb') as s, open(M3U_PATH + '.bak', 'wb') as d:
                     d.write(s.read())
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_tv.py:L67", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         tmp = M3U_PATH + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             f.write(text)
@@ -81,7 +95,8 @@ def _probe_alive(url):
     req = urllib.request.Request(url, headers={"User-Agent": _UA,
                                                "Referer": pu.scheme + "://" + pu.netloc + "/"})
     try:
-        with urllib.request.urlopen(req, timeout=6) as r:
+        from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+        with gated_urlopen(req, timeout=6, text='', actor='mixin_tv.py') as r:
             r.read(4096)
             return r.status == 200
     except Exception:
@@ -114,8 +129,8 @@ def probe_once():
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(status, f, ensure_ascii=False)
         os.replace(tmp, STATUS_PATH)
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_tv.py:L117", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return {k: v for k, v in status.items() if k != '_ts'}
 
 
@@ -148,8 +163,8 @@ class MixinTv:
         try:
             with open(STATUS_PATH, 'r', encoding='utf-8') as f:
                 data = json.load(f) or {}
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_tv.py:L151", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         ts = data.pop('_ts', 0)
         return self._send_json({'ok': True, 'status': data, 'ts': ts})
 

@@ -39,7 +39,7 @@
 .chatbox[data-display="title"] .chatbox-header .zf-display-mode-btn,
 .chatbox[data-display="title"] .chatbox-header .close-btn { display: none !important; }
 .chatbox[data-display="title"] .chatbox-header .title::after {
-    content: '▬'; margin-left: 6px; font-size: 9px; opacity: .5;
+    content: '▬'; margin-left: 6px; font-size: 10px; opacity: .5;
 }
 
 /* ---------- 档位按钮（header row1 右侧，事件委托无需每框绑定） ---------- */

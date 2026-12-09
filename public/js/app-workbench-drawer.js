@@ -422,17 +422,22 @@
         brToast(brMarkMode ? '📌 标记ģʽ已开启：点击画面任意处，дһ句话告诉 AI' : '标记ģʽ已关闭');
     }
     function brMarkClick(p, view) {
-        var note = window.prompt('📌 给 AI 的标记备ע（这һ处Ҫ做ʲô？）', '');
-        if (note === null) return;   // ȡ消
-        note = (note || '').trim();
-        if (!note) { brToast('已ȡ消（备עΪ空）'); return; }
-        brMarkLast = { x: p.x, y: p.y, w: view.clientWidth || 0, h: view.clientHeight || 0, note: note };
-        brApi('touch_human', { note: '标记(' + Math.round(p.x) + ',' + Math.round(p.y) + ')：' + note }).then(function () {
-            brToast('✅ 已标记给 AI：' + note + '（点「💬问AI」会自动带上这个λ置）');
-        }, function () {
-            brToast('标记已暂存（离线）：' + note);
+        var ask = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.prompt)
+            ? ConfirmDialog.prompt({ title: 'AI 标记', message: '📌 给 AI 的标记备注（这一处要做什么？）', value: '' })
+            : (typeof _dlgPrompt === 'function' ? _dlgPrompt('📌 给 AI 的标记备注（这一处要做什么？）', '') : null);
+        if (!ask) { brToast('弹窗组件未加载，标记功能不可用'); return; }
+        ask.then(function (note) {
+            if (note === null) return;   // 用户取消
+            note = (note || '').trim();
+            if (!note) { brToast('已取消（备注为空）'); return; }
+            brMarkLast = { x: p.x, y: p.y, w: view.clientWidth || 0, h: view.clientHeight || 0, note: note };
+            brApi('touch_human', { note: '标记(' + Math.round(p.x) + ',' + Math.round(p.y) + ')：' + note }).then(function () {
+                brToast('✅ 已标记给 AI：' + note + '（点「💬问AI」会自动带上这个位置）');
+            }, function () {
+                brToast('标记已暂存（离线）：' + note);
+            });
+            brMarkToggle();   // 标完自动退出标记模式
         });
-        brMarkToggle();   // 标完自动退出标记ģʽ
     }
     // 🎯 Ȧ问：开启后在画面上拖框ѡ区域 → canvas 裁剪当ǰ截ͼ → base64 塞对话输入框（ʧ败退化坐标描述）
     var brLassoMode = false, brLassoBox = null;
@@ -456,43 +461,48 @@
         brLassoBox = box;
         return box;
     }
-    function brLassoSend(rect, view) {
-        var note = window.prompt('🎯 想问 AI 这块区域的ʲô？', '');
-        if (note === null) return;
-        note = (note || '').trim() || '请分析这块区域';
-        var dataUrl = '';
-        try {
-            var cv = document.createElement('canvas');
-            cv.width = Math.max(2, Math.round(rect.w)); cv.height = Math.max(2, Math.round(rect.h));
-            cv.getContext('2d').drawImage(view, rect.x, rect.y, rect.w, rect.h, 0, 0, cv.width, cv.height);
-            dataUrl = cv.toDataURL('image/jpeg', 0.85);
-        } catch (e) { dataUrl = ''; }   // 截ͼ跨域污Ⱦ等情况退化
-        var box = document.querySelector('.chatbox.focused') || document.querySelector('.chatbox');
-        if (!box) { brToast('û有可用的对话窗口'); return; }
-        var input = box.querySelector('textarea') || box.querySelector('[contenteditable="true"]');
-        if (!input) { brToast('找不到对话输入框'); return; }
-        var pos = '画面坐标 x=' + Math.round(rect.x + rect.w / 2) + ', y=' + Math.round(rect.y + rect.h / 2) + '，框ѡ区域 ' + Math.round(rect.w) + '×' + Math.round(rect.h) + '（画面 ' + (view.clientWidth || 0) + '×' + (view.clientHeight || 0) + '）';
-        var msg = '🎯 Ȧ问（' + pos + '）：\n【我的问题】' + note + '\n【当ǰ网ַ】' + (br.url || '');
-        if (input.tagName === 'TEXTAREA') {
-            input.value = input.value ? input.value + '\n' + msg : msg;
-        } else {
-            input.textContent = input.textContent ? input.textContent + '\n' + msg : msg;
-        }
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.focus();
-        if (dataUrl) {
-            // 尝试把裁剪ͼճ贴Ϊ剪贴板ͼƬ（若对话֧持ճ贴ͼƬ则ֱ接 Ctrl+V）
+        function brLassoSend(rect, view) {
+        var ask = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.prompt)
+            ? ConfirmDialog.prompt({ title: '圈问', message: '🎯 想问 AI 这块区域的什么？', value: '' })
+            : (typeof _dlgPrompt === 'function' ? _dlgPrompt('🎯 想问 AI 这块区域的什么？', '') : null);
+        if (!ask) { brToast('弹窗组件未加载，圈问功能不可用'); return; }
+        ask.then(function (note) {
+            if (note === null) return;   // 用户取消
+            note = (note || '').trim() || '请分析这块区域';
+            var dataUrl = '';
             try {
-                var bin = atob(dataUrl.split(',')[1]); var arr = new Uint8Array(bin.length);
-                for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-                navigator.clipboard.write([new ClipboardItem({ 'image/jpeg': new Blob([arr], { type: 'image/jpeg' }) })]).then(function () {
-                    brToast('✅ Ȧѡ截ͼ已复制到剪贴板：在输入框 Ctrl+V ճ贴即可附ͼ');
-                }, function () { brToast('✅ Ȧ问已д入输入框（附ͼ复制ʧ败，已含坐标描述）'); });
-            } catch (e) { brToast('✅ Ȧ问已д入输入框（已含坐标描述）'); }
-        } else {
-            brToast('✅ Ȧ问已д入输入框（含坐标描述）');
-        }
-        brLassoToggle();   // 用完自动退出
+                var cv = document.createElement('canvas');
+                cv.width = Math.max(2, Math.round(rect.w)); cv.height = Math.max(2, Math.round(rect.h));
+                cv.getContext('2d').drawImage(view, rect.x, rect.y, rect.w, rect.h, 0, 0, cv.width, cv.height);
+                dataUrl = cv.toDataURL('image/jpeg', 0.85);
+            } catch (e) { dataUrl = ''; }   // 截图跨域污染等情况退化
+            var box = document.querySelector('.chatbox.focused') || document.querySelector('.chatbox');
+            if (!box) { brToast('没有可用的对话窗口'); return; }
+            var input = box.querySelector('textarea') || box.querySelector('[contenteditable="true"]');
+            if (!input) { brToast('找不到对话输入框'); return; }
+            var pos = '画面坐标 x=' + Math.round(rect.x + rect.w / 2) + ', y=' + Math.round(rect.y + rect.h / 2) + '，框选区域 ' + Math.round(rect.w) + '×' + Math.round(rect.h) + '（画面 ' + (view.clientWidth || 0) + '×' + (view.clientHeight || 0) + '）';
+            var msg = '🎯 圈问（' + pos + '）：\n【我的问题】' + note + '\n【当前网址】' + (br.url || '');
+            if (input.tagName === 'TEXTAREA') {
+                input.value = input.value ? input.value + '\n' + msg : msg;
+            } else {
+                input.textContent = input.textContent ? input.textContent + '\n' + msg : msg;
+            }
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+            if (dataUrl) {
+                // 尝试把裁剪图粘贴为剪贴板图片（若对话支持粘贴图片则直接 Ctrl+V）
+                try {
+                    var bin = atob(dataUrl.split(',')[1]); var arr = new Uint8Array(bin.length);
+                    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                    navigator.clipboard.write([new ClipboardItem({ 'image/jpeg': new Blob([arr], { type: 'image/jpeg' }) })]).then(function () {
+                        brToast('✅ 圈选截图已复制到剪贴板：在输入框 Ctrl+V 粘贴即可附图');
+                    }, function () { brToast('✅ 圈问已写入输入框（附图复制失败，已含坐标描述）'); });
+                } catch (e) { brToast('✅ 圈问已写入输入框（已含坐标描述）'); }
+            } else {
+                brToast('✅ 圈问已写入输入框（含坐标描述）');
+            }
+            brLassoToggle();   // 用完自动退出
+        });
     }
     function brSyncFavIcon() {
         var fb = brEl('[data-brnav="fav"]');
@@ -1084,7 +1094,7 @@
             else if (a.dataset.brarchact === 'save') brArchive();
             else if (a.dataset.brarchurl) brArchOpen(a.dataset.brarchurl);
             else if (a.dataset.brarchfile) fetch('/项Ŀ记¼/网վ档案/' + a.dataset.brarchfile).then(function (r) { return r.text(); }).then(function (t) {
-                brArchRender('<b style="color:#dfe9ff">📄 ' + a.dataset.brarchfile + '</b>　<a href="#" data-brarchact="close" style="color:#6b7686">收起</a><hr style="border-color:#2a313d"><pre style="white-space:pre-wrap;color:#9fb2c9;font-size:11px;max-height:300px;overflow:auto">' + t.replace(/</g, '&lt;') + '</pre>');
+                brArchRender('<b style="color:#dfe9ff">📄 ' + String(a.dataset.brarchfile || '').replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; }) + '</b>　<a href="#" data-brarchact="close" style="color:#6b7686">收起</a><hr style="border-color:#2a313d"><pre style="white-space:pre-wrap;color:#9fb2c9;font-size:11px;max-height:300px;overflow:auto">' + t.replace(/</g, '&lt;') + '</pre>');
             });
             else if (a.dataset.brarchdiff) brArchDiff(a.dataset.brarchdiff);
         });
@@ -1113,11 +1123,14 @@
         brApi('map_site', {}).then(function (r) {
             if (!r || !r.ok) { brToast('ץȡʧ败: ' + ((r && r.error) || '')); return; }
             var links = r.links || [];
-            var h = '<b style="color:#dfe9ff">🔗 ' + (r.domain || '') + ' 共 ' + links.length + ' 个链接</b>　' +
+            var h = '<b style="color:#dfe9ff">🔗 ' + String(r.domain || '').replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; }) + ' 共 ' + links.length + ' 个链接</b>　' +
                 '<a href="#" data-brarchact="save" style="color:#6ea8ff">💾 存入档案</a>　' +
                 '<a href="#" data-brarchact="close" style="color:#6b7686">收起</a><hr style="border-color:#2a313d">';
             links.slice(0, 300).forEach(function (l) {
-                h += '<div style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">· <a href="#" data-brarchurl="' + l.url.replace(/"/g, '&quot;') + '" style="color:#9fb2c9">' + (l.text || l.url).replace(/</g, '&lt;').slice(0, 60) + '</a></div>';
+                // 【fix2#167】l.url/l.text 来自外部站点抓取结果，属性+文本上下文全量转义（原仅转义双引号/小于号）
+                var lu = String(l.url).replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; });
+                var lt = String(l.text || l.url).replace(/[<>&"]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]; }).slice(0, 60);
+                h += '<div style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">· <a href="#" data-brarchurl="' + lu + '" style="color:#9fb2c9">' + lt + '</a></div>';
             });
             if (links.length > 300) h += '<div style="color:#6b7686">…仅Ԥ览ǰ 300 条，存档保留ȫ部</div>';
             brArchRender(h);
@@ -1141,9 +1154,14 @@
             while ((m = re.exec(t))) {
                 if (m[2].charAt(0) === '/') continue;
                 found++;
-                h += '<div>📄 <a href="#" data-brarchfile="' + m[2] + '" style="color:#9fb2c9">' + m[1] + '</a>　' +
-                     '<a href="#" data-brarchdiff="' + m[1] + '" style="color:#6ea8ff">复查diff</a>　' +
-                     '<a href="/项Ŀ记¼/网վ档案/' + m[2] + '" target="_blank" style="color:#6b7686">ԭ文</a></div>';
+                // 【fix2#167 补】m[1]/m[2] 来自站点索引 md（域名/路径含用户浏览痕迹），直插 data-* 与 href 上下文：
+                // 属性行 replace("/</g,'&lt;') 仅防标签逃逸，" 作为属性定界符必须先转义；文本行全量转义（对齐 brArchDiff L1164 口径）
+                var _af = function (s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); };
+                var _at = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+                var _fm = _af(m[1]), _ft = _at(m[1]), _fu = _af(m[2]);
+                h += '<div>📄 <a href="#" data-brarchfile="' + _fu + '" style="color:#9fb2c9">' + _ft + '</a>　' +
+                     '<a href="#" data-brarchdiff="' + _fm + '" style="color:#6ea8ff">复查diff</a>　' +
+                     '<a href="/项Ŀ记¼/网վ档案/' + _fu + '" target="_blank" style="color:#6b7686">ԭ文</a></div>';
             }
             if (!found) h += '<div style="color:#6b7686">暂无档案（浏览网վ后点「💾 存档案」生成）</div>';
             brArchRender(h);
@@ -1758,10 +1776,11 @@
                         syncEmptyHint();
                         renderLayers(); fitView(); saveStateNow();   // ɾ除立即持久化，不走 1.2s 延迟
                     };
-                    if (typeof _dlgConfirm === 'function') {
-                        _dlgConfirm('ȷ定Ҫɾ除「' + (l.name || '这张ͼ') + '」吗？ɾ除后不可恢复。').then(function (ok) { if (ok) doDelete(); });
-                    } else if (window.confirm('ȷ定Ҫɾ除「' + (l.name || '这张ͼ') + '」吗？ɾ除后不可恢复。')) {
-                        doDelete();
+                    if (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.confirm) {
+                        ConfirmDialog.confirm({ title: '删除图层', message: '确定要删除「' + (l.name || '这张图') + '」吗？删除后不可恢复。', okText: '删除', danger: true })
+                            .then(function (ok) { if (ok) doDelete(); });
+                    } else if (typeof _dlgConfirm === 'function') {
+                        _dlgConfirm('确定要删除「' + (l.name || '这张图') + '」吗？删除后不可恢复。').then(function (ok) { if (ok) doDelete(); });
                     }
                 });
                 cell.appendChild(del);
@@ -2792,20 +2811,27 @@
         } catch (e) {}
         return false;
     }
-    function injectToggleInto(box) {
+    function injectToggleInto(box, skipMarked) {
         // ② 工作̨按ť并入底部「加号/语音ͬ排」(inputrow)，不再ê定 mastercluster-btn（它已搬进⋯菜单）
-        if (!box || _sameLayerHasWbBtn(box)) return;   // 同层守卫（修复嵌套误判堆积 bug，见下方函数注释）
+        /* 【FPS攻坚·batch3 2026-12-05 alpha】增量/全量双档：MO 路径跳过已注入标记窗（免同层守卫查询），
+           10s 兜底走全量档重验证+清扫；已注入的存量窗在全量档补打标记。 */
+        if (!box || (skipMarked && box.dataset && box.dataset.zfWbDone === '1')) return;
+        if (_sameLayerHasWbBtn(box)) { if (box.dataset) box.dataset.zfWbDone = '1'; return; }   // 同层守卫（修复嵌套误判堆积 bug，见下方函数注释）
         var inputrow = box.querySelector('.chatbox-inputrow');
-        if (inputrow) { inputrow.appendChild(makeToggleBtn()); return; }
-        var anchor = box.querySelector('.model-picker-wrap')
-            || box.querySelector('.cfg-branch-btn')
-            || box.querySelector('.chatbox-configrow')
-            || box.querySelector('.chatbox-inputrow');
-        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(makeToggleBtn(), anchor);
-        else if (typeof box.appendChild === 'function') box.appendChild(makeToggleBtn());
+        if (inputrow) { inputrow.appendChild(makeToggleBtn()); }
+        else {
+            var anchor = box.querySelector('.model-picker-wrap')
+                || box.querySelector('.cfg-branch-btn')
+                || box.querySelector('.chatbox-configrow')
+                || box.querySelector('.chatbox-inputrow');
+            if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(makeToggleBtn(), anchor);
+            else if (typeof box.appendChild === 'function') box.appendChild(makeToggleBtn());
+        }
+        if (box.dataset) box.dataset.zfWbDone = '1';
     }
-    function injectToggle() {
-        document.querySelectorAll('.chatbox, .chat-box, .chat-node').forEach(injectToggleInto);
+    function injectToggle(fullSweep) {
+        document.querySelectorAll('.chatbox, .chat-box, .chat-node').forEach(function (b) { injectToggleInto(b, !fullSweep); });
+        if (!fullSweep) return; /* 【FPS攻坚·batch3】增量档不跑清扫（全按钮遍历+closest 链留给全量档） */
         // 【修复 2026-11-24 图标堆积 bug · 存量清扫】正常每个对话框在同层注入位只应有 1 个 wb 按钮；
         // 历史 bug 期间堆积的重复扳手图标在此一并清掉（多余的同层/误搬按钮直接移除），用户无需刷新重排。
         document.querySelectorAll('.wb-toggle-btn').forEach(function (b) {
@@ -2829,7 +2855,9 @@
     function onDomChange() {
         if (MO_PENDING) return;
         MO_PENDING = true;
-        setTimeout(function () { MO_PENDING = false; injectToggle(); }, 100);
+        /* 【FPS攻坚·二批 2026-12-05 alpha】100→300ms：流式吐字期 MO 密集触发，每触发一次就全窗
+           注入扫描一轮（querySelectorAll×2 + 每窗同层守卫）；300ms 注入延迟无感，风暴期开销 ×0.33 */
+        setTimeout(function () { MO_PENDING = false; injectToggle(); }, 300);
     }
     (function watchToggle() {
         try {

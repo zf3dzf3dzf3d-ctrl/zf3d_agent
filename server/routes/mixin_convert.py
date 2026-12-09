@@ -5,6 +5,16 @@ POST /api/convert/upload          -> body: multipart 或 {filename, data_b64}，
 POST /api/convert/inbox/scan      -> 立即扫描一次收件箱（等效 watch.js 一轮）
 安全：文件名只取 basename；输出目录由 convert.js 决定（文档/表格/演示）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os, base64, subprocess, shutil
 from routes._shared import *
 from routes.mixin_base import MixinBase
@@ -38,8 +48,8 @@ class MixinConvert(MixinBase):
         os.makedirs(dest, exist_ok=True)
         try:
             shutil.move(full, os.path.join(dest, os.path.basename(full)))
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_convert.py:L41", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return {'ok': ok, 'file': os.path.basename(full), 'output': out.strip()[:2000]}
 
     def _handle_convert_status(self):
@@ -76,8 +86,8 @@ class MixinConvert(MixinBase):
             log.info(f'[POST /api/convert/upload] 500: {e}')
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_convert.py:L79", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_convert_scan(self):
         try:

@@ -40,7 +40,14 @@ def _resolve_cwd(cwd):
     """
     try:
         if cwd and os.path.isdir(str(cwd)):
-            return str(cwd), ''
+            _c = str(cwd)
+            # 【2026-12-02 charlie】相对路径（'.'、'./' 等）一律视为无效：
+            # 相对路径会相对「服务进程当前 cwd」解析，而进程 cwd 可被历史操作残留带偏
+            # （实证 E:\work\web 带偏事故 0252a0a8），落相对路径等于把带偏放大。
+            # 强制走下面活动项目兜底，保证每次执行锚定绝对路径。
+            if os.path.isabs(_c):
+                return _c, ''
+            fallback = ' (相对cwd不锚定: %r → 活动项目)' % _c
         fallback = ''
         if cwd:
             fallback = ' (原cwd无效: %r)' % cwd
@@ -73,4 +80,6 @@ def _resolve_cwd(cwd):
             logging.info('run_shell cwd 兜底解析失败: %s' % e)
         return _SERVER_DIR, '[cwd 兜底→server目录]%s' % fallback
     except Exception:
-        return cwd or os.getcwd(), ''
+        # 【2026-12-02 charlie】最外层兜底也不许落 os.getcwd()（进程 cwd 不可信），
+        # 锚定 server 目录（本模块 __file__ 推导，绝对且稳定）
+        return _SERVER_DIR, '[cwd 异常兜底→server目录]'

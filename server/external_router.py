@@ -66,11 +66,14 @@ def handle_external_chat(handler):
     req = urllib.request.Request(url + '/v1/chat/completions', data=upstream_body, method='POST')
     req.add_header('Content-Type', 'application/json')
     req.add_header('Authorization', 'Bearer ' + key)
+    # 【出域统一闸口 2026-12-04】对话体 POST，text 必须传对话体摘要（≤4000 字）
+    from util_net_guard import gated_urlopen
+    _conv_text = upstream_body.decode('utf-8', 'replace')[:4000]
 
     try:
         if stream:
             # ---- 流式透传：SSE 原样转发，不解析不缓冲 ----
-            upstream = urllib.request.urlopen(req, timeout=120)
+            upstream = gated_urlopen(req, timeout=120, text=_conv_text, actor='external_router.py')
             handler.send_response(200)
             handler.send_header('Content-Type', 'text/event-stream; charset=utf-8')
             handler.send_header('Cache-Control', 'no-cache')
@@ -87,7 +90,7 @@ def handle_external_chat(handler):
             finally:
                 upstream.close()
         else:
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with gated_urlopen(req, timeout=120, text=_conv_text, actor='external_router.py') as resp:
                 data = resp.read()
             handler.send_response(200)
             handler.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -104,6 +107,11 @@ def handle_external_admin(handler, action):
     """GET /api/external/<action> —— 管理面：config / health / models / test / start / stop"""
     # 【安全收口】管理 action 双重校验：①来源必须是本机回环；②必须显式 confirm=yes。
     # 防局域网内其他机器（或被注入的网页经 CSRF/表单发 GET）启停网关/改配置/触发探测。
+    # 【审计#78·delta 2026-12-04 收紧】原实现 confirm 可由 URL query 自带——任何
+    # <img src="/api/external/stop?confirm=yes"> / <a href> 都能凑齐两个条件完成 CSRF。
+    # 现要求 confirm 走自定义请求头 X-Confirm: yes（跨站 <img>/<a>/<form> 无法设置
+    # 自定义头，JS fetch 同源可设；自定义头天生防 CSRF）。query confirm 仅作兼容但
+    # 不再单独放行。
     if action in ('config', 'test', 'start', 'stop'):
         try:
             client_ip = (handler.client_address[0] or '')
@@ -112,15 +120,14 @@ def handle_external_admin(handler, action):
         if client_ip not in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
             return _send_json(handler, 403, {'ok': False,
                                              'error': '外部线路管理操作仅允许本机回环访问 (来源: %s)' % client_ip})
+        _hdr_confirm = ''
         try:
-            from urllib.parse import urlparse as _up, parse_qs as _pq
-            _qs = _pq(_up(getattr(handler, 'path', '') or '').query)
-            _confirm = (_qs.get('confirm') or [''])[0].lower()
+            _hdr_confirm = str(handler.headers.get('X-Confirm') or '').strip().lower()
         except Exception:
-            _confirm = ''
-        if _confirm != 'yes':
+            _hdr_confirm = ''
+        if _hdr_confirm != 'yes':
             return _send_json(handler, 403, {'ok': False,
-                                             'error': '管理操作需显式确认：请附加 confirm=yes 参数'})
+                                             'error': '管理操作需自定义请求头确认：X-Confirm: yes（防 URL 自带 confirm 的 CSRF）'})
 
     if action == 'config':
         cfg = external_gateway.load_config()

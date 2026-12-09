@@ -338,9 +338,7 @@
                     App._toast('❌ 退出失败: ' + err.message, 'err');
                 });
             };
-            if (App._confirmDialog) {
-                App._confirmDialog({ title: '退出系统', icon: '⏻', confirmText: '退出', html: '<b style="color:var(--red,#ef5350)">确定退出朱峰智能体智能体系统？</b><br><span style="font-size:12px;color:var(--text2)">退出后页面将不可用，需手动重新启动程序。</span>' }).then(function (ok) { if (ok) doQuit(); });
-            } else if (_dlgConfirmSync('确定退出系统？')) doQuit();
+            doQuit(); /* 【用户令 2026-12-02「右下角图标关闭不需要弹窗确认」】退出系统不再弹确认框，直接退出 */
         },
 
         // ===== 收集当前画布状态（节点 + 消息 + 视口 + 项目），序列化为 JSON =====
@@ -552,7 +550,7 @@
                 openBtn.style.cssText = 'color:var(--blue,#4fc3f7);cursor:pointer;white-space:nowrap;flex-shrink:0;';
                 openBtn.addEventListener('click', function () {
                     menu.style.display = 'none';
-                    App._apiPost('/api/workspace/open-folder', {}).then(function (r) {
+                    App._apiPost('/api/workspace/open-folder', { confirm: true }).then(function (r) {
                         if (r && r.ok) App._toast('📁 已打开保存文件夹', 'ok');
                         else App._toast('❌ 打开失败: ' + ((r && r.error) || ''), 'err');
                     }).catch(function () {});

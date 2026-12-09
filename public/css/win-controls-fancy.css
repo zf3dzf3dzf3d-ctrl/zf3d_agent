@@ -1,0 +1,214 @@
+/* ============================================================
+   win-controls-fancy.css — 窗口控制三键专属动画层 v1.0（alpha 2026-12-06）
+   边界：只动「窗口语义」按钮（顶栏三键/桌面App窗三键/引擎节点/主脑窗），
+        不碰 hd-btn/send-btn 等普通按钮（归 button-fancy.css 基座，bravo）。
+   设计：线性简约+高科技——hover 图标点亮+聚焦光晕、关闭键红晕警示、
+        按下弹性、focus 可达光环、reduced-motion 全降级。
+   与 bravo 基座关系：基座 :where() 零特异性（translate/scale 微升回弹），
+   本文件是窗口语义专属层，特异性更高，效果自然叠加。
+   ============================================================ */
+
+/* ---------- 0. 顶栏三键统一规格 ---------- */
+#topbarMinBtn, #topbarMaxBtn, #topbarCloseBtn {
+    width: 34px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text2, #9aa4b2);
+    cursor: pointer;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    --zf-btn-t: 140ms;
+    transition: background-color var(--zf-btn-t) var(--zf-btn-ease, ease),
+                color var(--zf-btn-t) var(--zf-btn-ease, ease),
+                box-shadow var(--zf-btn-t) var(--zf-btn-ease, ease);
+}
+
+/* ---------- 1. hover 语义光晕 ---------- */
+/* 最小化/最大化：冷色点亮 */
+#topbarMinBtn:hover, #topbarMaxBtn:hover {
+    background: rgba(60, 90, 255, 0.12);
+    color: #dbe4ff;
+    box-shadow: 0 2px 10px rgba(60, 90, 255, 0.25);
+}
+/* 关闭键：红色警示（国际惯例）+ 图标提亮 */
+#topbarCloseBtn:hover {
+    background: rgba(255, 68, 58, 0.16);
+    color: #ffd9d5;
+    box-shadow: 0 2px 10px rgba(255, 68, 58, 0.30);
+}
+
+/* ---------- 2. 图标微动效（随按钮起舞） ---------- */
+#topbarMinBtn:hover svg {
+    /* 最小化：hover 图标下沉 1px —— 「收起」隐喻 */
+    transform: translateY(1px);
+    transition: transform 140ms ease;
+}
+#topbarMaxBtn:hover svg {
+    /* 最大化：hover 图标微放大 —— 「扩张」隐喻 */
+    transform: scale(1.15);
+    transition: transform 140ms ease;
+}
+#topbarCloseBtn:hover svg {
+    /* 关闭：hover X 旋转 90° —— 「解锁关闭」动感 */
+    transform: rotate(90deg);
+    transition: transform 180ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+/* ---------- 3. 按下反馈 ---------- */
+#topbarMinBtn:active, #topbarMaxBtn:active, #topbarCloseBtn:active {
+    scale: 0.9;
+    filter: brightness(1.2);
+    transition-duration: 60ms;
+}
+
+/* ---------- 4. focus 可达性 ---------- */
+#topbarMinBtn:focus-visible, #topbarMaxBtn:focus-visible, #topbarCloseBtn:focus-visible {
+    outline: 2px solid rgba(120, 160, 255, 0.55);
+    outline-offset: 1px;
+}
+
+/* ---------- 5. i桌面 App 窗三键（zf-appwin-btn，已线性 SVG，补语义动画） ---------- */
+.zf-appwin-btn {
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.zf-appwin-btn:hover svg { transition: transform 160ms ease; }
+.zf-appwin-btn[data-act="min"]:hover svg {
+    transform: translateY(1px);
+}
+.zf-appwin-btn[data-act="fs"]:hover svg {
+    transform: scale(1.15);
+}
+.zf-appwin-btn[data-act="close"]:hover {
+    background: rgba(255, 68, 58, 0.16) !important;
+    color: #ffd9d5 !important;
+    box-shadow: 0 2px 10px rgba(255, 68, 58, 0.30);
+}
+.zf-appwin-btn[data-act="close"]:hover svg {
+    transform: rotate(90deg);
+    transition: transform 180ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+/* 浅色主题：关闭键红晕照常生效，但底色更淡 */
+html[data-theme="light"] .zf-appwin-btn[data-act="close"]:hover {
+    background: rgba(255, 68, 58, 0.10) !important;
+    color: #c0392b !important;
+}
+
+/* ---------- 6. 引擎节点窗钮（app-canvas-engine-node，内联样式按钮） ---------- */
+/* JS 已换成线性 SVG；这里用属性选择器给 max/close 补语义动画（内联样式特异性更高，动画属性走 !important 或 transform 层） */
+button[data-act="max"]:hover svg, button[data-act="close"]:hover svg {
+    transition: transform 160ms ease;
+}
+button[data-act="max"]:hover svg { transform: scale(1.15); }
+button[data-act="close"]:hover svg { transform: rotate(90deg); }
+
+/* ---------- 7. 主脑窗最小化 ×（brain-close-x） ---------- */
+.brain-close-x:hover svg,
+.brain-close-x:hover {
+    /* 图标已换成 SVG；保留原红晕 hover（style-brain.css 已有 background），只加图标旋转 */
+}
+.brain-close-x:hover svg {
+    transform: rotate(90deg);
+    transition: transform 180ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+/* ---------- 8. span/div 形态关闭钮通用动画段 v1.1（alpha 2026-12-06 补漏） ----------
+   背景：button-fancy.js 基座只委托 button/[role=button]，全仓 13 处 span 形态关闭钮不在覆盖内。
+   策略：按 class 精确点名（不做裸 span 泛配防误伤文本），语义红晕 + 图标旋转 + 按下弹性，
+        与窗口三键同一套语言。全部采用单属性覆盖（不强改布局尺寸），浅色主题自动兼容。 */
+.kite-modal-close,
+.growth-close,
+.gsp-close,
+#vpool .x,
+.csb-clear,
+#zf-combo-close,
+.ask-user-modal-close,
+.zf-rq-close,
+.re-close,
+.rp-close,
+.pp-close {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    /* 只接管过渡节奏，transition-property 保持原值不被破坏 */
+    transition: color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+/* hover：关闭语义红晕（国际惯例）+ 轻微放大 */
+.kite-modal-close:hover,
+.growth-close:hover,
+.gsp-close:hover,
+#vpool .x:hover,
+.csb-clear:hover,
+#zf-combo-close:hover,
+.ask-user-modal-close:hover,
+.zf-rq-close:hover,
+.re-close:hover,
+.rp-close:hover,
+.pp-close:hover {
+    color: #ff6b5e;
+    background: rgba(255, 68, 58, 0.12);
+    box-shadow: 0 1px 8px rgba(255, 68, 58, 0.22);
+    transform: scale(1.12);
+}
+/* 按下弹性回缩 */
+.kite-modal-close:active,
+.growth-close:active,
+.gsp-close:active,
+#vpool .x:active,
+.csb-clear:active,
+#zf-combo-close:active,
+.ask-user-modal-close:active,
+.zf-rq-close:active,
+.re-close:active,
+.rp-close:active,
+.pp-close:active {
+    transform: scale(0.88);
+    transition-duration: 60ms;
+}
+/* 浅色主题：红晕调淡、文字加深保对比度 */
+html[data-theme="light"] .kite-modal-close:hover,
+html[data-theme="light"] .growth-close:hover,
+html[data-theme="light"] .gsp-close:hover,
+html[data-theme="light"] #vpool .x:hover,
+html[data-theme="light"] .csb-clear:hover,
+html[data-theme="light"] #zf-combo-close:hover,
+html[data-theme="light"] .ask-user-modal-close:hover,
+html[data-theme="light"] .zf-rq-close:hover,
+html[data-theme="light"] .re-close:hover,
+html[data-theme="light"] .rp-close:hover,
+html[data-theme="light"] .pp-close:hover {
+    color: #c0392b;
+    background: rgba(255, 68, 58, 0.08);
+}
+/* reduced-motion 全降级 */
+@media (prefers-reduced-motion: reduce) {
+    .kite-modal-close:hover, .growth-close:hover, .gsp-close:hover,
+    #vpool .x:hover,
+    .csb-clear:hover, #zf-combo-close:hover, .ask-user-modal-close:hover,
+    .zf-rq-close:hover, .re-close:hover, .rp-close:hover, .pp-close:hover {
+        transform: none !important;
+        transition: none !important;
+    }
+}
+
+/* ---------- 9. reduced-motion 全降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+    #topbarMinBtn, #topbarMaxBtn, #topbarCloseBtn,
+    .zf-appwin-btn, .brain-close-x {
+        transition: none !important;
+    }
+    #topbarMinBtn:hover svg, #topbarMaxBtn:hover svg, #topbarCloseBtn:hover svg,
+    .zf-appwin-btn:hover svg, button[data-act="max"]:hover svg,
+    button[data-act="close"]:hover svg, .brain-close-x:hover svg {
+        transform: none !important;
+        transition: none !important;
+    }
+    #topbarMinBtn:active, #topbarMaxBtn:active, #topbarCloseBtn:active {
+        scale: none !important;
+    }
+}

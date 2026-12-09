@@ -14,8 +14,8 @@
     /* ---------- 1. 主标语词池：5 类 × 6 条（每条 ≤22 字，全屏层宽度充足） ---------- */
     var MAIN_POOL = [
         /* 功能引导型（A 风格试贴样稿：雅致克制舷窗管家） */
-        ['双击画布空白处，建一个新对话',
-         '右键空白处，还有别的开门方式',
+        ['双击画布空白处，唤出快捷创建条',
+         '右键空白处，打开批量对话面板',
          '左下角工具箱，收着全部家什',
          '滚轮推拉之间，画布任你巡游',
          '每个对话框可选模型，按需取用',
@@ -239,7 +239,7 @@
         var overlay = null, wasEmpty = null;
         /* 与旧 showHint 同源的遮挡守卫：创建面板/文生图/识图/提示词编辑/辅助面板、
            拖拽媒体节点、流程图图层存在时不显示；坦克全屏战场同理让位 */
-        var guardSel = '.kite-dual-create-panel,.kite-image-panel,.kite-edit-panel,'
+        var guardSel = '.kite-dual-create-panel,#qcQuickBar,.kite-image-panel,.kite-edit-panel,'
                      + '.kite-vision-panel,.kite-aux-panel,.media-canvas-node,'
                      + '.kite-node-image,.kite-node-video,.fg-layer';
         setInterval(function () {
@@ -264,8 +264,9 @@
             /* 从「有对话 → 空画布」瞬间重新抽签渲染轮换提示词；持续为空不重播，防闪烁 */
             if (isEmpty && wasEmpty !== true) {
                 renderInto(overlay, function (txt, ev) {
-                    /* 点击 chip：复用画布全局创建面板（与双击空白处同一入口） */
+                    /* 点击 chip：与双击空白处同一入口（手势统一 v1 = 快捷创建条；QuickCreate 缺失回落旧双栏面板） */
                     try {
+                        if (window.QuickCreate && typeof QuickCreate.show === 'function') { QuickCreate.show(); return; }
                         if (window.KiteCanvas && typeof KiteCanvas.openDualPanels === 'function') {
                             KiteCanvas.openDualPanels(ev.clientX, ev.clientY);
                         }

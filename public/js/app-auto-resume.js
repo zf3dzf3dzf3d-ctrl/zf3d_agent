@@ -9,6 +9,8 @@
 //  2. 延迟 12 秒启动，等待 Store 会话恢复 + 池对账（agent-05）完成；
 //  3. 只补发一次，补发前再查 isSending/_verifyActive 防重复；
 //  4. 若后端 pool_resume 已重投该 Turn（对账显示服务器侧仍在跑），则跳过不补发。
+//  5. 【⑥盲区修复 2026-12-03 charlie】尾部悬挂工具日志（role='tool_call'/type='tool'）
+//     且无后续 assistant 收尾的窗，isSending 可能已复位——同样视为中断候选补发。
 // 依赖：Store、App.triggerContinueRound（agent-01-project-memory.js）。加载顺序放其后。
 (function () {
     'use strict';
@@ -40,6 +42,27 @@
         } catch (e) {}
     }
 
+    /* 【⑥盲区修复 2026-12-03 charlie】判定窗的持久化历史尾部是否悬挂工具日志而无
+       assistant 收尾：从尾往前找，跳过 meta/typing 占位；首个真实条目为
+       role='tool_call'/type='tool'/'tool_call'/role='tool' → 悬挂=true；
+       首个真实条目是 assistant/user → 不悬挂（轮次已自然收尾）。 */
+    function _tailToolPending(chat) {
+        try {
+            var h = chat.history || (chat._persisted && chat._persisted.history) || [];
+            for (var i = h.length - 1; i >= 0; i--) {
+                var m = h[i];
+                if (!m || m.type === 'typing') continue;
+                if (m._meta) continue; // 打字中占位等元数据
+                var r = String(m.role || '');
+                var ty = String(m.type || '');
+                var isToolLog = (r === 'tool_call' || r === 'tool' || ty === 'tool' || ty === 'tool_call');
+                if (isToolLog) return true;
+                return false; // 首个真实条目非工具日志：已收尾
+            }
+        } catch (e) {}
+        return false;
+    }
+
     function _checkPoolActive(cb) {
         // 询问服务器侧池是否仍有活动 Turn（pool_resume 重投成功则不补发）
         try {
@@ -65,7 +88,12 @@
             var persistedSending = chat.isSending === true ||
                 (chat._persisted && chat._persisted.isSending === true);
             var loopAlive = !!(chat.abortController || (chat.queue && chat.queue.length) || chat._verifyActive);
-            if ((persistedSending || loopAlive) && !chat.abortController && !(chat.queue && chat.queue.length)) {
+            /* 【⑥盲区修复 2026-12-03 charlie】原判定只认 isSending——若窗的持久化尾部是
+               工具调用/结果日志（role='tool_call'/type='tool'）而无后续 assistant 收尾，
+               说明轮次在「工具执行完→模型回复前」被斩断（isSending 已复位，永不补发）。
+               补第二判定路径：尾部悬挂工具日志且循环已死 → 同样视为中断候选。 */
+            var tailToolPending = _tailToolPending(chat);
+            if ((persistedSending || loopAlive || tailToolPending) && !chat.abortController && !(chat.queue && chat.queue.length)) {
                 /* 【防误报】若最后一条 AI 消息已是「✅ 任务完成」，说明任务其实跑完了，
                    只是 isSending 标志未落盘重置——纠正状态、不算中断、不弹提示 */
                 try {
@@ -96,6 +124,7 @@
                 if (typeof App.triggerContinueRound !== 'function') return;
                 try {
                     App.triggerContinueRound(box, chat);
+                    chat.isSending = false; // 【⑥修复】补发后清尾部悬挂态，防下次误判重发
                     resumed++;
                 } catch (e) {}
             });

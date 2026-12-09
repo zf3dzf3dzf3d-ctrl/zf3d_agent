@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""matrix_board_api.py（6.2.0 routes 转发器，版本对齐·单一实现原则，bravo 2026-11-27）。
+"""matrix_board_api.py（6.3.0 routes 转发器，版本对齐·单一实现原则，bravo 2026-11-27）。
 
 唯一真身：matrix/board_api.py（charlie 进化看板 API：json_payload/render_html）。
 本文件只做路径注入+转发，勿在此加逻辑。存在意义：对齐 6.1.0 生产钩子

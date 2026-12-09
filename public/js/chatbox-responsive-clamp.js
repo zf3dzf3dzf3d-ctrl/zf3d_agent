@@ -2,6 +2,8 @@
    规则（v10，2026-11 用户要求「小窗也要居中」）：
    1. 任意宽度的独立浮窗对话框 → 一律水平居中，两侧出现留白（留白=clamp(16,2.5vw,180)）
       （v3~v9 曾规定 ≤500px 小窗保持拖放位置，已废弃）
+   v16（2026-12-02 用户裁定）：内部两侧 padding 去掉 >500px 门槛——
+      所有宽度一律按窗宽 10% 计（下限 15px），小窗不再只有 15px 级保底。
    2. 垂直方向不强制居中，仍钳制在视口内、底部留 inset 空隙不贴底
    3. v11（UI师审查修复「拖拽即回弹」）：用户在对话框内按下鼠标（pointerdown 捕获）
       即标记 __cbUserDragged，本次页面会话内 clampAll 不再水平拉回居中（仍钳制不出屏）；
@@ -10,16 +12,15 @@
    必须用本脚本钳制。v3：DOMNodeInserted(废弃) → MutationObserver。 */
 (function () {
     'use strict';
-    var CENTER_MIN_W = 500;
     function calcSidePad(w) {
-        /* 【约束注释】窄窗分支保底 15px：chatbox-bottom-merge.css 输入框对齐公式
+        /* 【约束注释】下限 15px：chatbox-bottom-merge.css 输入框对齐公式
            width: calc(100% - 2 * (var(--cb-side-pad) - 10px)) 依赖 pad >= 10px，
            否则 width 会超过 100%（margin 为负）。15px 保底保证 margin 恒为正值。
            改动此下限前必须同步核查该 CSS 公式。 */
-        return (w > CENTER_MIN_W)
-            ? Math.round(w * 0.10)
-            : Math.round(Math.min(180, Math.max(15, (w - 640) * 0.10)));
-    } // 兼容保留：仍用于内部 padding 规则（>500 → padding=宽度10%）
+        /* 【v16 2026-12-02 用户裁定】去掉 >500px 门槛：无论大窗小窗，内部两侧
+           padding 一律按窗宽 10% 计（原 ≤500px 只给 15px 级小保底）。 */
+        return Math.max(15, Math.round(w * 0.10));
+    }
     function getInset() {
         var v = 0.025 * window.innerWidth;
         return Math.max(16, Math.min(180, v));
@@ -49,20 +50,20 @@
                专注模式下被 host 进 .zf-stage 的窗（width:100%），一律按 .zf-stage
                实际宽度计算 10% padding，不再信 offsetWidth——host 瞬间 offsetWidth
                可能还是旧小宽度，按它算出的错误小值会以 inline 形式残留（CSS 兜底
-               会被 inline 覆盖）。stage 宽度远大于 500px，恒走 10% 分支，符合
-               用户裁定「专注模式必然 >500px，默认 10%」。 */
+               会被 inline 覆盖）。【v16】stage 分支已去掉 >500 门槛（用户裁定
+               所有宽度都带 padding），stage 有可信宽度即按 10% 写入。 */
             var _zfStage = (document.body.classList.contains('zf-focus') && el.closest && el.closest('.zf-stage')) ? el.closest('.zf-stage') : null;
             if (_zfStage) {
                 var _stw = _zfStage.clientWidth;
-                if (_stw > 500) {
-                    var _pad15 = Math.round(_stw * 0.10) + 'px';
+                if (_stw > 0) {
+                    var _pad15 = calcSidePad(_stw) + 'px';
                     if (el.style.getPropertyValue('--cb-side-pad') !== _pad15) {
                         el.style.setProperty('--cb-side-pad', _pad15);
                     }
                     if (el.classList.contains('collapsed')) return;
                     return; /* stage 内窗位置由专注布局接管，无需钳制 */
                 }
-                /* stage 宽度异常（<500）→ 落到下方通用逻辑，不写则 CSS 兜底 10% 生效 */
+                /* stage 宽度异常（≤0）→ 落到下方通用逻辑，不写则 CSS 兜底 10% 生效 */
             }
             if (ow0 > 0) {
                 w0 = ow0;                       // 有真实布局值 → 信 offsetWidth
@@ -180,12 +181,12 @@
             var ow = el.offsetWidth;
             var swRaw = (el.style.width || '').trim();
             var w;
-            /* 【v15 配套】专注模式 stage 内窗：同 clampAll，按 stage 宽算 10%；
-               拿不到可信 stage 宽则直接 return，让 CSS 10% 兜底生效。 */
+            /* 【v15 配套/v16】专注模式 stage 内窗：同 clampAll，按 stage 宽算 10%；
+               拿不到可信 stage 宽则直接 return，让 CSS 10% 兜底生效。（v16 去 >500 门槛） */
             var _zfStage = (document.body.classList.contains('zf-focus') && el.closest && el.closest('.zf-stage')) ? el.closest('.zf-stage') : null;
             if (_zfStage) {
                 var _stw2 = _zfStage.clientWidth;
-                if (!(_stw2 > 500)) return;
+                if (!(_stw2 > 0)) return;
                 w = _stw2;
             } else if (ow > 0) {
                 w = ow;

@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 项目核心（远程ID/打开目录/浏览/文件树/上下文）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -31,8 +41,8 @@ class MixinProject(MixinBase):
                     json.dump(data, f, ensure_ascii=False, indent=2)
                 try:
                     os.chmod(id_path, 0o600)   # 权限 600
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_project.py:L34", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             id_hash = __import__('hashlib').sha256(
                 data['device_key'].encode('utf-8')).hexdigest()[:32]
             self._send_json({'ok': True, 'id_hash': id_hash})
@@ -228,6 +238,9 @@ class MixinProject(MixinBase):
         """【项目上下文工具】POST {proj_id, selected:[路径]} → 项目信息+选中文件内容预览"""
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         proj_id = str(body.get('proj_id', '') or '').strip()
@@ -291,6 +304,9 @@ class MixinProject(MixinBase):
         """关联本地文件夹到项目（POST {proj_id, folder_path}）"""
         try:
             body = self._read_json()
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             body = {}
         proj_id = str(body.get('proj_id', '') or '').strip()

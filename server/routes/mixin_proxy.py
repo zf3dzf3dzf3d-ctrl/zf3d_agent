@@ -1,11 +1,22 @@
 # -*- coding: utf-8 -*-
 """Mixin: API 代理（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
 
 from routes.mixin_proxy_stream import MixinProxyStream
 import logging
+import sqlite3  # 【治理v2措施3】异常收窄显式依赖，不依赖星号导入带来
 from util_log import get_logger
 
 log = get_logger('proxy')
@@ -42,7 +53,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
             tgt_host = ''
         try:
             import model_config as _mc
-        except Exception:
+        except ImportError:
             return
         auth_k = None
         for k in headers:
@@ -81,7 +92,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                         headers[auth_k] = 'Bearer ' + str(real)
                     elif real:
                         _bind_refused('keyid', kid)
-            except Exception: logging.debug("swallow", exc_info=True)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError): logging.debug("swallow", exc_info=True)
             return
         is_masked = ('••••' in sval) or bool(re.match(r'^Bearer .{0,8}\*{4}', sval))
         if not is_masked:
@@ -94,7 +105,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                 tl = tail.lower()
                 entries = [(n, k) for n, k in _mc.find_key_entries_by_tail(tl)
                            if str(k).lower().endswith(tl)]
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             entries = []
             logging.debug("swallow", exc_info=True)
         picked = None
@@ -124,7 +135,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
         box_id = ''
         try:
             box_id = str(body.get('_box_id') or body.get('box_id') or '')
-        except Exception:
+        except (AttributeError, TypeError):
             box_id = ''
         engine = ''
         model = ''
@@ -134,7 +145,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
             model = str((body.get('_body') or {}).get('model') or '')
             from urllib.parse import urlparse
             provider = urlparse(str(body.get('_target_url') or '')).hostname or ''
-        except Exception: logging.debug("swallow", exc_info=True)
+        except (AttributeError, TypeError, ValueError): logging.debug("swallow", exc_info=True)
         return chat_gate.acquire(box_id, engine=engine, model=model,
                                   entry=entry, provider=provider)
 
@@ -142,14 +153,14 @@ class MixinProxy(MixinProxyStream, MixinBase):
         """闸门拒绝：统一 JSON 错误响应（流式未握手前也是 JSON，前端可读）。"""
         try:
             code = int(getattr(exc, 'http_code', 503))
-        except Exception:
+        except (TypeError, ValueError):
             code = 503
         self._send_json({'ok': False, 'gate': True, 'error': str(exc)}, code)
 
     def _handle_proxy(self):
         try:
             body = self._read_body()
-        except Exception:
+        except (ValueError, OSError, AttributeError):
             body = {}
         import chat_gate
         # 【2026-10-16 解耦修复】「测试连通」请求（_connect_test=true）完全绕过闸门：
@@ -204,7 +215,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
     def _handle_proxy_stream(self):
         try:
             body = self._read_body()
-        except Exception:
+        except (ValueError, OSError, AttributeError):
             body = {}
         import chat_gate
         _ticket = None
@@ -304,7 +315,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                                     body[_bb]['model'] = str(_first_model)
                             target_url = body['_target_url']
                             log.info('[Proxy][relay-fix] _target_url auto-filled from _relay=%s -> %s' % (_rid, target_url[:90]))
-                except Exception as _rf_e:
+                except (TypeError, ValueError, KeyError, AttributeError) as _rf_e:
                     log.info('[Proxy][relay-fix] skip: %r' % _rf_e)
             # [2026-09-11 fix] 兼容 {endpoint, headers, payload} 简化格式（此前 Missing _target_url -> 401）
             if not body.get('_target_url') and body.get('endpoint'):
@@ -316,6 +327,30 @@ class MixinProxy(MixinProxyStream, MixinBase):
             method = body.get('_method', 'POST')
             headers = body.get('_headers', {})
             payload = body.get('_body', {})
+            # 【P2#64 修复 2026-12-04 delta】/api/proxy 回环自指拦截 + 敏感头收敛：
+            # 1) 回环目标且端口==本服务监听端口 → 403（防经代理回打自身管理 API，
+            #    绕过 Origin/CSRF 防线；本地模型 Ollama 等端口不受影响）。
+            # 2) _headers 前端可控：剥离 hop-by-hop 与伪造头（host/content-length/
+            #    connection/transfer-encoding/x-forwarded-* 等），防请求走私与自指伪造。
+            try:
+                import urllib.parse as _up64
+                _tp = _up64.urlsplit(target_url)
+                _thost = (_tp.hostname or '').lower()
+                _tport = _tp.port or (443 if _tp.scheme == 'https' else 80)
+                _own_port = getattr(self.server, 'server_address', (None, None))[1]
+                if _thost in ('127.0.0.1', '::1', 'localhost') and _own_port and _tport == _own_port:
+                    log.info('[Proxy][P2#64] 拦截回环自指目标 %s:%s' % (_thost, _tport))
+                    self._send_json({'ok': False, 'error': '禁止经代理访问本服务自身端口（SSRF 自指防护）'}, 403)
+                    return
+                _drop = {'host', 'content-length', 'connection', 'transfer-encoding',
+                         'keep-alive', 'proxy-authorization', 'proxy-connection',
+                         'forwarded', 'x-forwarded-for', 'x-forwarded-host',
+                         'x-forwarded-proto', 'x-real-ip'}
+                if isinstance(headers, dict):
+                    headers = {k: v for k, v in headers.items()
+                               if str(k).lower() not in _drop}
+            except Exception as _s64_e:
+                log.info('[Proxy][P2#64] guard skip: %r' % _s64_e)
 
             # ===== 朱峰通道计费网关：预检身份+余额（2026-09-20）=====
             # 【解耦】连通测试(_connect_test)不走计费/审核预检，测试只测连通性
@@ -332,14 +367,19 @@ class MixinProxy(MixinProxyStream, MixinBase):
             # 位置：计费 precheck 之后、真正出网之前；总闸开启时连连通测试也一并停（总闸=全停）。
             # 覆盖本函数后续所有出网路径（agent_loop 引擎循环、直连透传）。
             # 注：上游响应内容扫描仍不在此拦截（误伤面大）；请求体摘要扫描见下方（默认关，ZF_EGRESS_SCAN=1 才启用）。
+            # 【P2#67 修复 2026-12-04 delta】总闸检查自身异常改 fail-closed：
+            # 原逻辑 except→skip=放行，kill_switch 读取失灵即总闸失效。总闸语义=安全侧，
+            # 检查不了就当开启处理（拒绝出网），绝不静默放行。
             try:
                 import kill_switch as _ks
-                if _ks.is_on():
-                    log.info('[Proxy] kill_switch ON, 拒绝出网 -> %s' % str(target_url or '')[:80])
-                    self._send_json({'ok': False, 'error': 'kill_switch 已开启,AI 出网代理已停止'}, 503)
-                    return
+                _ks_on = _ks.is_on()
             except Exception as _ks_e:
-                log.info('[Proxy] kill_switch check skip: %r' % _ks_e)
+                log.warning('[Proxy] kill_switch check error -> fail-closed 拒绝出网: %r' % _ks_e)
+                _ks_on = True
+            if _ks_on:
+                log.info('[Proxy] kill_switch ON, 拒绝出网 -> %s' % str(target_url or '')[:80])
+                self._send_json({'ok': False, 'error': 'kill_switch 已开启,AI 出网代理已停止'}, 503)
+                return
             # ===== egress 内容扫描（四级隐私防护 P1-2，默认关：ZF_EGRESS_SCAN=1 才启用）=====
             # 位置：kill_switch 之后、真正出网之前：对请求体（payload）摘要做敏感信息扫描。
             # 命中 block → 503 拒绝（文案含 reason）；扫描异常/egress 模块不可用 → 放行
@@ -350,20 +390,45 @@ class MixinProxy(MixinProxyStream, MixinBase):
                     import egress_gate as _eg
                     _eg_body = payload if isinstance(payload, dict) else body
                     _eg_summary = json.dumps(_eg_body, ensure_ascii=False)[:4000]
+                    # 【P2#66 调用点缓解 2026-12-04 delta】base64 夹带绕过缓解：
+                    # 提取正文中疑似 b64 片段解码后一并送扫（egress_gate.py 本体只读保护
+                    # 不可改，先在消费点堵住"base64 编码即可走私敏感内容过闸"的路径）。
+                    try:
+                        import base64 as _b64m
+                        import re as _rem
+                        _b64_extra = []
+                        for _tok in _rem.findall(r'[A-Za-z0-9+/]{40,}={0,2}', _eg_summary):
+                            try:
+                                _dec = _b64m.b64decode(_tok + '=' * (-len(_tok) % 4))
+                                _txt = _dec.decode('utf-8', 'ignore')
+                                if _txt and sum(c.isprintable() for c in _txt) / max(len(_txt), 1) > 0.7:
+                                    _b64_extra.append(_txt)
+                            except Exception:
+                                continue
+                        if _b64_extra:
+                            _eg_summary = (_eg_summary + ' | b64decoded: '
+                                           + ' | '.join(_b64_extra))[:6000]
+                    except Exception:
+                        pass
                     _eg_ret = _eg.check('net', target_url, _eg_summary, actor='proxy')
                     if isinstance(_eg_ret, dict) and _eg_ret.get('decision') == 'block':
                         log.info('[Proxy] egress scan block -> %s | %s' % (str(target_url or '')[:80], _eg_ret.get('reason', '')))
                         self._send_json({'ok': False, 'error': '出网内容扫描拦截: %s' % _eg_ret.get('reason', '')}, 503)
                         return
                 except Exception as _eg_e:
-                    log.info('[Proxy] egress scan skip (fail-open): %r' % _eg_e)
+                    # 【P2#67 修复 2026-12-04 delta】扫描已显式开启（ZF_EGRESS_SCAN=1）时
+                    # 扫描器异常改 fail-closed（原 fail-open 静默放行：高敏环境开关开着
+                    # 却因异常失控出域，违背开关初衷）。
+                    log.warning('[Proxy] egress scan error -> fail-closed 拒绝出网: %r' % _eg_e)
+                    self._send_json({'ok': False, 'error': '出网内容扫描器异常，已按安全策略拒绝本次出网（fail-closed）'}, 503)
+                    return
             try:
                 import roles_db as _rdb
                 _bid = str(body.get('_box_id') or body.get('box_id')
                            or payload.get('_box_id') or payload.get('box_id') or '')
                 _rdb.inject_role_into_payload(payload, _bid)
                 payload.pop('_box_id', None); payload.pop('box_id', None)
-            except Exception as _re_err:
+            except (ImportError, OSError, AttributeError, TypeError, ValueError, KeyError) as _re_err:
                 log.info('[RolesDB] proxy inject skip: %s' % _re_err)
 
             # [2026-09-11 fix3] 思考型模型兜底：max_tokens 过小会被 reasoning 耗尽，
@@ -377,7 +442,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                     if _mt and int(_mt) < 8192:
                         payload['max_tokens'] = 8192
                         log.info('[Proxy][fix3] max_tokens %s -> 8192 (model=%s)' % (_mt, payload.get('model')))
-            except Exception as _e:
+            except (TypeError, ValueError, KeyError, AttributeError) as _e:
                 log.info('[Proxy][fix3] skip: %s' % _e)
 
             # 【2026-10-26 修复】官方中转线路（zf_models_relay）需要 X-ZF-Key + X-ZF-User 鉴权，
@@ -399,9 +464,9 @@ class MixinProxy(MixinProxyStream, MixinBase):
                             _ls, _lu, _zf_uid = _zf_gls()
                             if _zf_uid and int(_zf_uid) > 0:
                                 headers['X-ZF-User'] = str(_zf_uid)
-                        except Exception:
-                            pass
-                except Exception as _zf_e:
+                        except (ImportError, TypeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_proxy.py:L402", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+                except Exception as _zf_e:  # 宽捕理由：relay 状态未知时降级不注入，任何失败不得阻断代理主链（治理v2措施3登记）
                     log.info('[Proxy] relay header inject failed: %r' % _zf_e)
 
             if not target_url:
@@ -409,7 +474,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                 try:
                     body_keys = list(body.keys()) if isinstance(body, dict) else []
                     body_preview = json.dumps(body, ensure_ascii=False)[:500] if isinstance(body, dict) else str(body)[:500]
-                except Exception:
+                except (TypeError, ValueError):
                     body_keys = []
                     body_preview = '<无法序列化>'
                 header_names = list(headers.keys()) if isinstance(headers, dict) else []
@@ -436,7 +501,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                     from routes.mixin_base import db_write_log
                     db_write_log('info', str(body.get('_box_id') or ''), 'engine-request',
                                  '请求进入引擎: %s | target=%s' % (_eng_id, str(target_url)[:80]))
-                except Exception: logging.debug("swallow", exc_info=True)
+                except (ImportError, sqlite3.Error, OSError, TypeError): logging.debug("swallow", exc_info=True)
                 _eng_ctx = {'payload': payload, 'headers': headers,
                             'target_url': target_url, 'project_path': body.get('_project_path'),
                             '_box_id': str(body.get('_box_id') or ''),
@@ -486,8 +551,26 @@ class MixinProxy(MixinProxyStream, MixinBase):
                                      'project_path': body.get('_project_path'),
                                      '_session_id': str(body.get('_session_id') or body.get('session_id') or body.get('_box_id') or ''),
                                      '_box_id': str(body.get('_box_id') or '')}
+                        # ===== L5 trace 全链路（alpha 2026-12-06 组 collab_1796559924270_f5f0）=====
+                        # 生产 agent_loop 单点 trace 生命周期：run=trace，journal 起止行 +
+                        # trace JSONL（type=run_event 镜像 start/finish）。失败静默不伤主链路。
+                        try:
+                            import run_journal as _rj
+                            _loop_ctx['_trace_id'] = _rj.run_started(
+                                'al-%d' % int(time.time() * 1000), 'agent_loop',
+                                session=_loop_ctx.get('_session_id') or '',
+                                meta={'engine': _eng_id, 'box': str(body.get('_box_id') or '')})
+                        except Exception:
+                            _loop_ctx['_trace_id'] = ''
                         _final = _agent_loop.run_agent_loop(
                             _eng_id, _eng_mod, (payload or {}).get('messages'), _loop_ctx)
+                        try:
+                            import run_journal as _rj2
+                            _rj2.run_finished(_loop_ctx.get('_trace_id') or '', 'agent_loop', 'done',
+                                              result_snip=str((((_final or {}).get('choices') or [{}])[0].get('message') or {}).get('content') or '')[:400],
+                                              trace_id=_loop_ctx.get('_trace_id') or '')
+                        except Exception:
+                            pass
                         # ===== 引擎循环审计日志：把每轮工具调用写入 app_logs 便于排查 =====
                         try:
                             from routes.mixin_base import db_write_log
@@ -497,7 +580,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                                     _turns.append(str(_m.get('content') or '')[:120])
                             db_write_log('info', str(body.get('_box_id') or ''), 'engine-loop-done',
                                          '引擎 %s agent循环完成 | 工具结果数=%d' % (_eng_id, len(_turns)))
-                        except Exception: logging.debug("swallow", exc_info=True)
+                        except (TypeError, KeyError, AttributeError, sqlite3.Error, OSError): logging.debug("swallow", exc_info=True)
                         self._send_json({'ok': True, 'status': 200, 'data': _final})
                         return
                 except Exception as _le:
@@ -587,7 +670,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
             try:
                 import mode_loader as _ml
                 _plugin_limits = _ml.get_limits(loop_mode)
-            except Exception:
+            except (ImportError, AttributeError, TypeError, ValueError):
                 _plugin_limits = None
             if chat_mode_rules is not None:
                 try:
@@ -613,15 +696,36 @@ class MixinProxy(MixinProxyStream, MixinBase):
                         _relay_target = str(payload.get('_target_url') or '')
                     for _k in [k for k in payload if k.startswith('_')]:
                         payload.pop(_k, None)
-                except Exception:
+                except (TypeError, AttributeError):
                     logging.debug("swallow", exc_info=True)
             # 安全：请求头值必须可编码为 latin-1（HTTP 标准）。
             # 先尝试将掩码密钥（••••xxxx）还原为真实密钥（密钥—端点绑定：只对本线路主机还原），
             # 仍无法编码才报错。
             try:
                 self._unmask_auth_headers(headers, target_url)
-            except Exception as _um:
+            except (KeyError, TypeError, ValueError, AttributeError) as _um:
                 log.info('[Proxy] unmask headers error: %s' % _um)
+
+            # 【charlie 2026-11-29 课题A·辅助模型池韧性】跨请求 key 轮换：
+            # unmask 后按「模型名+目标主机」查 key 池，换上池中最健康的 key
+            # （跳过冷却中的），并发请求天然分摊到不同 key；成功/失败回填见
+            # _kp_mark：429/401/403/5xx 冷却退避，实现轮换+退避+健康检查。
+            # 池空/异常零打扰（密钥池防线在 _unmask_auth_headers，本层只做轮换）。
+            _kp_reqid = ''
+            try:
+                import key_pool as _kp
+                _kp_reqid = _kp.pick_for_request(
+                    _kp.model_host(str(payload.get('model') or ''),
+                                   str(target_url or '')))
+                if _kp_reqid:
+                    _newk = _kp.pick_key(_kp_reqid)
+                    if _newk:
+                        headers['Authorization'] = 'Bearer ' + _newk
+                        log.info('[Proxy][KeyPool] rotated key ...%s for %s'
+                                 % (_newk[-4:], _kp_reqid))
+            except Exception as _kpe:
+                _kp_reqid = ''
+                logging.debug('[KeyPool] rotate skip: %s' % _kpe)
 
 
             # 【2026-10-26 密钥健康闸门】空 key 前置拦截（单线路拒绝，无全局熔断）：
@@ -638,7 +742,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
             try:
                 import urllib.parse as _up_kg
                 _kg_tgt_host = (_up_kg.urlparse(str(target_url or '')).hostname or '').lower()
-            except Exception:
+            except (ValueError, TypeError):
                 _kg_tgt_host = ''
             _is_relay = (_is_zf_relay_url(_relay_target)
                          or str(payload.get('model') or '').startswith('zf-')
@@ -693,7 +797,7 @@ class MixinProxy(MixinProxyStream, MixinBase):
                                 resp_status == 200,
                                 dur_ms=(time.time() - _mls_t0) * 1000.0,
                                 err=('HTTP %d' % resp_status) if resp_status != 200 else '')
-                except Exception:
+                except (sqlite3.Error, OSError, TypeError, ValueError):
                     logging.debug('[model_link_stats] proxy skip', exc_info=True)
                 if resp_status == 200:
                     try:

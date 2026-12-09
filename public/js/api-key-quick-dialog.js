@@ -108,7 +108,7 @@
   function open(model, onSave) {
     ensureStyles();
     // 【朱峰会员令牌线路】不走第三方 API Key，改用会员令牌文案 + aitoken 页直达
-    var isZf = !!(model && ((typeof Models !== 'undefined' && Models.isZfOfficial) ? Models.isZfOfficial(model) : (model.zfLine || model.zfManaged || model.zfPinned || model.keyRef === 'zf_token' || model.keyRef === 'server' || /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(model.endpoint||'') + String(model.baseUrl||'')))));
+    var isZf = !!(model && ((typeof Models !== 'undefined' && Models.isZfOfficial) ? Models.isZfOfficial(model) : (model.zfLine || model.zfManaged || model.zfPinned || model.keyRef === 'zf_token' || model.keyRef === 'server' || (typeof Models !== 'undefined' && Models.ZF_ENDPOINT_RE ? Models.ZF_ENDPOINT_RE.test(String(model.endpoint||'') + String(model.baseUrl||'')) : /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(model.endpoint||'') + String(model.baseUrl||'')))))); // 【fix2#180】端口正则引 Models.ZF_ENDPOINT_RE 正源
     var prov = detectProvider(model);
     var provName = (prov && prov.name) || '大模型服务商';
     if (isZf) {

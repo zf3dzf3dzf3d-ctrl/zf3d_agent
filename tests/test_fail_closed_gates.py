@@ -81,9 +81,23 @@ if syscall._enforce_on():
     ok, reason = sys_control._check('sys_reg')
     check('B 系统控制：闸门正常且未审批 → 仍拒绝（原有行为不变）',
           ok is False and 'SYSCALL_DANGEROUS_BLOCKED' in reason, repr((ok, reason)))
-    syscall.approve('sys_reg', by='test')
+    # 【P0#10 跟进 2026-12-05】approve 已强制审批码对账（无码自批被封死），原测试的
+    # approve(tool) 无码路径必然被拒——测试改为走真实对账通道：打桩 consume_pending
+    # 模拟「存在未决审批单且码匹配」，先验无码/错码必拒，再验持码放行。
+    from bot_gateway import approve_hook as _ah
+    _cp_pending = _ah.consume_pending
+    _ah.consume_pending = lambda tool, code: tool if str(code).strip().upper() == 'ZFTEST' else None
+    try:
+        r0 = syscall.approve('sys_reg', by='test')
+        check('B0 无审批码批准 → 拒绝（P0#10 自批封死）', r0.get('ok') is False, repr(r0))
+        r1 = syscall.approve('sys_reg', code='WRONG', by='test')
+        check('B1 错码批准 → 拒绝（一次性对账）', r1.get('ok') is False, repr(r1))
+        r2 = syscall.approve('sys_reg', code='ZFTEST', by='test')
+        check('B2 持码批准 → 接受', r2.get('ok') is True, repr(r2))
+    finally:
+        _ah.consume_pending = _cp_pending
     ok, reason = sys_control._check('sys_reg')
-    check('B 系统控制：人工审批后 → 放行（原有行为不变）', ok is True, repr((ok, reason)))
+    check('B 系统控制：持码审批后 → 放行（原有行为不变）', ok is True, repr((ok, reason)))
 else:
     print('[SKIP] 审批闸处于只审计模式（ZF_SYSCALL_ENFORCE=0），跳过"未审批拒绝"两项')
 
@@ -216,8 +230,8 @@ MUST_ALLOW = [
     'type private\\api_keys.json',
     'dir private\\db',
     "py -c \"import json;print(json.load(open('private/port.json'))['api_port'])\""
-    " && curl -s http://127.0.0.1:8620/api/health",
-    'curl http://localhost:8620/api/models/config',
+    " && curl -s http://127.0.0.1:8630/api/health",
+    'curl http://localhost:8630/api/models/config',
     'curl -s https://example.com/robots.txt',
     'Compress-Archive private\\api_keys.json out.zip',
 ]

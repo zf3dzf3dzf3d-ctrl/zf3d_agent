@@ -8,6 +8,16 @@
 设计原则：每个工具 = 一个纯函数 (PIL.Image, params) → (PIL.Image, meta)。
 新增工具只要在 TOOLS 注册即可，AI 通过注册表自主发现与调用。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import io
 import time
@@ -315,8 +325,8 @@ class MixinWorkbench(MixinBase):
             try:
                 if (conn.execute('PRAGMA journal_mode').fetchone() or ('',))[0] != 'wal':
                     conn.execute('PRAGMA journal_mode=WAL')
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_workbench.py:L318", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 conn.execute('CREATE TABLE IF NOT EXISTS saves (key TEXT PRIMARY KEY, data TEXT, updated REAL)')
                 conn.execute('INSERT OR REPLACE INTO saves (key, data, updated) VALUES (?,?,?)',
@@ -344,8 +354,8 @@ class MixinWorkbench(MixinBase):
             try:
                 if (conn.execute('PRAGMA journal_mode').fetchone() or ('',))[0] != 'wal':
                     conn.execute('PRAGMA journal_mode=WAL')
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_workbench.py:L347", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 conn.execute('CREATE TABLE IF NOT EXISTS saves (key TEXT PRIMARY KEY, data TEXT, updated REAL)')
                 row = conn.execute('SELECT data FROM saves WHERE key=?', ('workbench_state_' + slot,)).fetchone()
@@ -416,5 +426,5 @@ class MixinWorkbench(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_workbench.py:L419", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】

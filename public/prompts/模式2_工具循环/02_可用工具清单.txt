@@ -1,14 +1,15 @@
 # 02 可用工具清单
 
-> 来源:`tool/` 目录下各分类源文件(minimal/coding/writing)的实际部署数量。下方「共 X 个」为**源文件口径**，与各分类正文「(N 个,启用)」的**categories.js 启用数组口径**不同源——以启用数组为准；二者不可混读。
+> 来源:`tools/` 目录下各分类源文件(minimal/coding/writing)的实际部署数量。下方「共 X 个」为**源文件口径**，与各分类正文「(N 个,启用)」的**categories.js 启用数组口径**不同源——以启用数组为准；二者不可混读。
+> 数字真源与校验方法：`node -e "global.window={registerToolDefs:o=>global.D=o};require('./public/js/tools-defs-categories.js');for(const[k,v]of Object.entries(global.D.categories))console.log(k,v.tools.length)"`（2026-12-02 实测：极简21/编程35/写作41，小节加总必须等于分类总数）。
 > 默认分类为**极简**(task_complete + 读/写/运行)。
 > 复杂任务用 `switch_tool_category` 切换分类加载更多工具。
 
 ---
 
-## 一、极简(19 个,默认)
+## 一、极简(21 个,默认)
 
-> 口径：以运行时 `public/js/tools-defs-categories.js` 各分类「启用数组」为唯一真源（极简当前 19 个）；`tool/` 源目录文件数与启用数可能不同，勿混读。
+> 口径：以运行时 `public/js/tools-defs-categories.js` 各分类「tools 数组」为唯一真源（极简当前 21 个）；`tools/` 源目录文件数与启用数可能不同，勿混读。
 
 ### 收尾与交互
 - `task_complete` - 结束任务,终止循环(必用)
@@ -33,6 +34,8 @@
 
 ### 任务与计划管理
 - `project_record` - 项目记录管理
+- `capability_tree` - 能力进化树管理
+- `collab` - 多路协作报话(多AI窗同组协作)
 - `long_plan` - 超长计划管理
 - `plan_batch` - 计划分批执行
 - `task_list` - 任务清单
@@ -43,7 +46,7 @@
 
 ---
 
-## 二、编程(27 个,需切换)
+## 二、编程(35 个,需切换)
 
 ### 对话数据库(6)
 - `chat_context` `chat_manage` `chat_summary` `search_chat` `recent_questions` `query_answers`
@@ -62,21 +65,30 @@
 ### 目录与搜索(2)
 - `list_dir` `regex_search`
 
-### AI 多模态(4)
-- `image_gen` `video_gen` `send_email` `net`
+### AI 多模态(5)
+- `image_gen` `video_gen` `video_edit` `send_email` `net`
 
-### 上下文管理(0)
-（已删除 set_tool_result_config：压缩决策现由用户通过任务完成后的三档选择器手动控制）
+### 工单(1)
+- `work_order` - 多轮任务工单
 
-### 画布与界面(3)
-- `set_camera` `locate_mouse` `pixel_display`
+### 画布与设备(4)
+- `set_camera` `locate_mouse` `control_keyboard` `mobile_control`
 
-### 工具集切换(2)
-- `switch_tool_category` `switch_port`
+### 表格与记忆地图(3)
+- `table_memory` `memory_map` `table_viewer`
+
+### 版本与回滚(3)
+- `timeline` `undo_changes` `undo_step`
+
+### 自检(1)
+- `self_check` - AI 轻量自验收
+
+### 工具集切换(1)
+- `switch_port`
 
 ---
 
-## 三、写作(40 个,需切换)
+## 三、写作(41 个,需切换)
 
 ### 转换(4)
 - `convert_chars` `fix_punctuation` `format_beautify` `color_text`
@@ -90,8 +102,8 @@
 ### 分析检测(7)
 - `analyze_sentiment` `analyze_text_metrics` `detect_style` `detect_sensitive` `fact_check` `rate_article` `compare_text`
 
-### 创作生成(7)
-- `quick_article` `write_outline` `generate_title` `generate_hook` `generate_quotes` `translate_text` `list_formats`
+### 创作生成(8)
+- `quick_article` `write_outline` `generate_title` `generate_description` `generate_hook` `generate_quotes` `translate_text` `list_formats`
 
 ### 多角色视角(8)
 - `novice_view` `expert_review` `bystander_view` `opposing_view` `play_devil_advocate` `adapt_audience` `role_brainstorm` `group_discussion`

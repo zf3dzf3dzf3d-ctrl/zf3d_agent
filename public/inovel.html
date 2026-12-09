@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <link rel="icon" href="/assets/favicon.png?v=2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>i小说 · 播放器</title>
@@ -113,6 +114,9 @@
   .tag { display:inline-block; background:var(--btn); border:1px solid var(--border); border-radius:3px; padding:4px 12px; font-size:12px; margin:0 6px 6px 0; cursor:pointer; letter-spacing:1px; }
   .tag:hover, .tag.on { background:var(--accent); border-color:var(--accent); color:#f8f4e9; }
 </style>
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/confirm-dialog.js?v=zfdlg1"></script>
+    <script src="/js/zf-dialog-shim.js?v=zfdlg1"></script>
 </head>
 <body>
 <header>
@@ -149,7 +153,7 @@
 <div id="importPanel" style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:99">
   <div id="importBox" style="width:600px;max-width:92vw;max-height:80vh;display:flex;flex-direction:column;padding:28px">
     <h3 style="margin-bottom:16px;color:var(--accent)">🏆 小说排行榜</h3>
-    <input id="rankSearch" placeholder="🔍 搜索书名/作者…" oninput="renderRank(this.value)"><div id="impList" style="flex:1;overflow-y:auto"></div>
+    <input id="rankSearch" placeholder="🔍 搜索书名/作者…" oninput="renderRank(this.value)" style="width:100%;padding:9px 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:14px;outline:none;margin-bottom:10px"><div id="impList" style="flex:1;overflow-y:auto"></div>
     <div id="impStatus" style="color:var(--h3);font-size:13px;display:none;margin-top:10px"></div>
     <div style="display:flex;justify-content:flex-end;margin-top:14px">
       <button onclick="closeImport()">关闭</button>
@@ -266,25 +270,34 @@ function togglePlay() {
 function saveProgress() { if(cur){ localStorage.setItem('inovel_pos_'+cur.file, $('content').scrollTop); serverSaveProgress(); } }
 $('content').style.fontSize = (localStorage.getItem('inovel_font')||17)+'px';
 
-/* 主题跟随宿主界面（parent html[data-theme]，与全站黑/白风格统一）；宿主无主题时兜底跟随系统 */
+/* 主题跟随宿主界面（parent html[data-theme] / quiet-theme，大师墨黑·纸白）；无宿主时读本域 quiet-theme，
+   均无时兜底跟随系统 prefers-color-scheme */
 document.body.dataset.theme = 'auto';
 (function syncHostTheme(){
   function hostTheme(){
     try {
       var p = window.parent;
-      // 优先读宿主 localStorage quiet-theme（ink=墨黑），与主界面风格一致
+      // 读宿主 localStorage quiet-theme（ink=墨黑 / paper=纸白，大师主题真源）
       var qt = null;
       try { qt = p.localStorage.getItem('quiet-theme'); } catch(e2){}
       if (qt === 'ink' || qt === 'dark') return 'dark';
       if (qt === 'light' || qt === 'paper') return 'light';
       var dt = (p && (p.document.documentElement.getAttribute('data-theme') || p.document.body && p.document.body.getAttribute('data-theme'))) || '';
-      if (dt === 'light' || dt === 'dark' || dt === 'ink') return (dt === 'ink') ? 'dark' : dt;
+      if (dt === 'light' || dt === 'dark' || dt === 'ink' || dt === 'paper') return (dt === 'ink') ? 'dark' : (dt === 'paper' ? 'light' : dt);
     } catch(e){}
+    // 独立直开（无宿主）：读本域 quiet-theme
+    try {
+      var s2 = localStorage.getItem('quiet-theme');
+      if (s2 === 'ink' || s2 === 'dark') return 'dark';
+      if (s2 === 'paper' || s2 === 'light') return 'light';
+    } catch(e4){}
     return null;
   }
   function apply(){
     var t = hostTheme();
     if (!t) { try { t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch(e){ t='dark'; } }
+    /* 值域直译：宿主/系统返回 dark/light → 本页 CSS 值域 ink/paper（修复 'dark' 无对应选择器导致暗色失效的旧问题） */
+    if (t === 'dark') t = 'ink'; else if (t === 'light') t = 'paper';
     document.body.dataset.theme = t;
   }
   apply();
@@ -306,10 +319,10 @@ function bookText() {
   return curData.content||curData.text||'';
 }
 function toggleTTS() {
-  if (!('speechSynthesis' in window)) { alert('当前浏览器不支持语音合成'); return; }
+  if (!('speechSynthesis' in window)) { _dlgAlert('当前浏览器不支持语音合成'); return; }
   if (ttsOn) { speechSynthesis.cancel(); ttsOn=false; $('ttsBtn').textContent='🔊 听书'; return; }
   const txt = bookText().slice(0, 30000);
-  if (!txt) { alert('本书暂无内容'); return; }
+  if (!txt) { _dlgAlert('本书暂无内容'); return; }
   const u = new SpeechSynthesisUtterance(txt);
   u.lang = 'zh-CN'; u.rate = 1;
   u.onend = ()=>{ ttsOn=false; $('ttsBtn').textContent='🔊 听书'; };
@@ -319,7 +332,7 @@ function toggleTTS() {
 /* 导出 TXT */
 function exportTxt() {
   const txt = bookText();
-  if (!txt) { alert('本书暂无内容'); return; }
+  if (!txt) { _dlgAlert('本书暂无内容'); return; }
   const name = ((curData&&curData.title)||'小说') + '.txt';
   const blob = new Blob([txt], {type:'text/plain;charset=utf-8'});
   const a = document.createElement('a');

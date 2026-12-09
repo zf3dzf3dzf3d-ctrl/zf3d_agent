@@ -1,49 +1,106 @@
-# 运行时数据与私有数据（本仓库只含源码，永不收录以下内容）
-private/
-data/
-python/
-tmp/
-system/
-svg_icons/
-matrix/
-server/archive/
-server/data/
-server/logs/
-server/private/
-public/audio/
-public/music/
-public/canvas/
-public/data/
-public/项目记录/
-plugins/*/data/
-plugins/*/private/
-plugins/*/uploads/
-plugins/*/logs/
+# ===== 朱峰智能体无限 6.3.0 gitignore（2026-12-08 瘦身版，基线 2026-11-24） =====
+# 原则：收源码与文档；排内嵌运行时、用户隐私数据、媒体库、运行时状态
+# 瘦身说明：删除死路径/冗余规则（路径已不存在且代码零引用，或被目录级规则覆盖的子规则）；
+# 运行时种子类规则（产品一跑即生成的路径，如 __pycache__/.venv/uploads 等）全部保留。
 
-# 数据库与运行痕迹
-*.db
-*.db-shm
-*.db-wal
+# --- 内嵌 Python 运行时（322MB，解释器自带，不入库） ---
+/python/
+
+# --- 用户隐私与运行时数据（private/记忆 内含独立 .git 仓库，整目录排除防嵌套） ---
+/private/
+
+# --- 媒体库 / 大文件 ---
+/public/canvas/漫画柜/
+/public/i桌面/i桌面视频/
+
+# --- 运行时用户数据 / 输出 ---
+/data/
+/exports/
+/public/uploads/
+/server/cache/
+/server/data/
+/server/.zf-trash/
+/server/browser_plugin/data/
+
+# --- 日志与崩溃转储 ---
 *.log
-*.jsonl
+*.crash
+/server/logs/
+/server/engines/common/logs/
 
-# 备份与临时文件
+# --- Python 缓存 ---
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# --- 自动备份残留（.bak 及带时间戳备份） ---
 *.bak
 *.bak.*
+*.bak_*
+
+# --- 运行时状态文件（server 根的易变状态） ---
+server/*.jsonl
+server/chat_now.json
+server/.combo_state.json
+server/.restart_result.json
+server/_zf_gate_status.json
+server/_sentinel_fails.txt
+server/_sentinel_last.txt
+server/_sentinel_pending.txt
+server/zf_models_cache.json
+
+# --- 技能路由运行时数据（2026-12-05 bravo·技能体系进化 B3/B4） ---
+extensions/skills/_stats.json
+extensions/skills/_gate.json
+extensions/skills/**/_learned.json
+
+# --- 系统杂项 ---
+Thumbs.db
+Desktop.ini
+
+# --- 缓冲垃圾箱（30天过期自动清理，不入库） ---
+/system/trash/
+
+# === 20261125 永不停机改造: 运行时产物不入库 ===
+*.db-shm
+*.db-wal
+system/
+tmp/
+temp/
+
+# === 20261125 安全自检(bravo): 隐私与内部文件永不入库 ===
+/plugins/private/
+/plugins/data/
+/server/private/
+/server/*.db
+
+# === 20261207 git重建(alpha): 轮转日志退出跟踪（.log.1 等） ===
+*.log.*
 tmp_*
+_diag*
+
+# === 运行时产物模式（录屏/录音/.old滚动备份/隔离区/安装器虚拟环境/临时调试件） ===
+屏幕录制_*.mkv
+屏幕录制_*.mp4
+录音_*.mp3
+录音_*.wav
+录音_*.m4a
+*.old
+*.old.*
+/.quarantine/
+.venv/
+/蜂群回收/
 _tmp_*
 debug_*
 
-# Python
-__pycache__/
-*.pyc
-.pytest_cache/
+# golf 措施9相关：i内核POC构建产物（路由 domain_ikernel.py 活跃，保守保留）
+i-kernel-poc/target/
 
-# Node
-node_modules/
+# pixel-forge selftest runtime output
+tools/pixel_forge/_selftest_out/
 
-# 环境与密钥（双保险：源码里也不应有任何真实密钥）
-.env
-.env.*
-*.key
-*.pem
+# === 20261202 体检P2: 运行目录退出跟踪 ===
+/matrix/runs/
+
+.ruff_cache/

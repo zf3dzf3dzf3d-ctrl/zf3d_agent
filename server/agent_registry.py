@@ -75,13 +75,13 @@ def load_port_cfg():
     with _write_lock:
         if _port_cache['v'] and now - _port_cache['t'] < 5:
             return dict(_port_cache['v'])
-    cfg = {'host': '127.0.0.1', 'api_port': 8620, 'ws_port': 8621}  # 兜底默认与 6.2.0 端口段一致
+    cfg = {'host': '127.0.0.1', 'api_port': 8630, 'ws_port': 8631}  # 兜底默认与 6.3.0 端口段一致
     try:
         with io.open(_PORT_JSON, 'r', encoding='utf-8-sig') as f:
             data = json.load(f) or {}
         cfg['host'] = data.get('host') or '127.0.0.1'
-        cfg['api_port'] = int(data.get('api_port') or 8620)
-        cfg['ws_port'] = int(data.get('ws_port') or 8621)
+        cfg['api_port'] = int(data.get('api_port') or 8630)
+        cfg['ws_port'] = int(data.get('ws_port') or 8631)
         if isinstance(data.get('tts_stream'), dict):
             cfg['tts_port'] = int(data['tts_stream'].get('port') or 0) or None
         if data.get('remote_ws_port'):

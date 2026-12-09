@@ -17,7 +17,25 @@ import threading
 # 记忆目录（server 进程直读直写，与 town_events 同一红线口径）
 import os as _os
 _MEM_DIR = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.dirname(
+
+
+
+
     _os.path.abspath(__file__)))), 'private', '记忆', '小镇')
+
+
+def _mem_guard(role):
+    """【fix3#160】记忆路径守卫（fail-closed）：role 只允许安全字符，realpath 后
+    必须仍在 _MEM_DIR 内，防 "../"/绝对路径穿越读写 private/ 任意文件。"""
+    role = str(role or '')
+    if not role or any(c in role for c in '\\/:*?"<>|') or role in ('.', '..') or role.startswith('.'):
+        raise PermissionError('illegal memory role: %r' % role)
+    p = _os.path.realpath(_os.path.join(_MEM_DIR, role + '.md'))
+    root = _os.path.realpath(_MEM_DIR)
+    if p != root and not p.startswith(root + _os.sep):
+        raise PermissionError('memory path escapes _MEM_DIR: %r' % role)
+    return p
+
 
 # 单文件单写者互斥（策划案 S2：同一角色同时只接一单）
 _mem_locks = {}
@@ -46,11 +64,12 @@ def filter_voided(text):
 
 def read_memory(role, max_chars=2000):
     """读角色记忆（已过滤作废条目）。只读。"""
-    fp = _os.path.join(_MEM_DIR, role + '.md')
+    # 【fix3#160】记忆文件路径过守卫（realpath+白名单前缀绑定，防 role 穿越出 private/）
+    fp = _mem_guard(role)
     try:
         with open(fp, 'r', encoding='utf-8-sig') as f:
             return filter_voided(f.read(max_chars * 8))[:20]
-    except Exception:
+    except OSError:
         return []
 
 
@@ -63,19 +82,27 @@ def write_memory(role, entry):
     entry = str(entry).lstrip(' 　-*•-')
     if '[VOIDED]' in entry[:12]:
         return {'ok': False, 'err': '禁止外部写入 VOIDED 标记'}
+    # 【fix4 F-04 2026-12-05】写路径补 _mem_guard（对齐 read/void 的 fix3#160 口径）：
+    # 原 write_memory 用 HTTP body 里的 role 裸拼路径（/api/town/memory-write → write_memory），
+    # role 含 ../ 或 \\ 时可越出 private/记忆/小镇/ 写任意 .md——三个入口中唯一漏守卫的写路径。
+    try:
+        fp = _mem_guard(role)
+    except PermissionError as e:
+        return {'ok': False, 'err': str(e)}
     with _lock_for(role):
         try:
             _os.makedirs(_MEM_DIR, exist_ok=True)
-            with open(_os.path.join(_MEM_DIR, role + '.md'), 'a', encoding='utf-8') as f:
+            with open(fp, 'a', encoding='utf-8') as f:
                 f.write('\n- %s\n' % str(entry)[:500])
             return {'ok': True}
-        except Exception as e:
+        except OSError as e:
             return {'ok': False, 'err': str(e)}
 
 
 def void_memory(role, keyword):
     """E3 作废操作：给命中关键词的记忆条目行加 [VOIDED] 前缀（原地改写，唯一允许的非追加写）。"""
-    fp = _os.path.join(_MEM_DIR, role + '.md')
+    # 【fix3#160】记忆文件路径过守卫（realpath+白名单前缀绑定，防 role 穿越出 private/）
+    fp = _mem_guard(role)
     with _lock_for(role):
         try:
             with open(fp, 'r', encoding='utf-8-sig') as f:
@@ -89,7 +116,7 @@ def void_memory(role, keyword):
             with open(fp, 'w', encoding='utf-8') as f:
                 f.writelines(lines)
             return {'ok': True, 'voided': n}
-        except Exception as e:
+        except OSError as e:
             return {'ok': False, 'err': str(e)}
 
 
@@ -107,10 +134,11 @@ def _read_events(limit=50):
                 continue
             try:
                 out.append(_json.loads(ln))
-            except Exception:
-                pass
+            except ValueError as e:
+                _dbg("town_routes.py:L110", e)
         return out
-    except Exception:
+    except (OSError, ValueError) as _e:
+        _dbg("town_routes.py:L113", _e)
         return []
 
 
@@ -138,7 +166,8 @@ def _read_chat(limit=120):
                                 continue
                             try:
                                 o = _json.loads(ln)
-                            except Exception:
+                            except ValueError as _e:
+                                _dbg("town_routes.py:L141", _e)
                                 continue
                             msgs.append({
                                 'ts': o.get('ts') or 0,
@@ -146,10 +175,10 @@ def _read_chat(limit=120):
                                 'kind': str(o.get('type') or 'chat'),
                                 'text': str(o.get('text') or '')[:300],
                             })
-                except Exception:
-                    pass
-    except Exception:
-        pass
+                except (AttributeError, TypeError, KeyError, ValueError) as e:
+                    _dbg("town_routes.py:L149", e)
+    except (OSError, ValueError) as e:
+        _dbg("town_routes.py:L151", e)
     # 村民记忆（作为工作日志类消息）
     try:
         for fn in sorted(_os.listdir(_MEM_DIR)):
@@ -158,8 +187,8 @@ def _read_chat(limit=120):
             role = fn[:-3]
             for m in read_memory(role):
                 msgs.append({'ts': 0, 'from': role, 'kind': 'memory', 'text': m[:300]})
-    except Exception:
-        pass
+    except (OSError, TypeError, KeyError, AttributeError) as e:
+        _dbg("town_routes.py:L161", e)
     # 2026-11-20 去重：同 (from,kind,text) 只保留最早一条，消掉 bus.jsonl/记忆追加式带来的重复刷屏
     seen = set()
     uniq = []
@@ -179,8 +208,8 @@ def _route_get_chat(self, path, parsed):
         if path == '/api/town/chat':
             self._send_json({'ok': True, 'messages': _read_chat()})
             return True
-    except Exception:
-        pass
+    except Exception as e:
+        _dbg("town_routes.py:L182", e)
     return False
 
 
@@ -196,12 +225,12 @@ def _read_outputs(limit=60):
             try:
                 st = _os.stat(fp)
                 out.append({'file': fn, 'size': st.st_size, 'mtime': st.st_mtime})
-            except Exception:
-                pass
+            except OSError as e:
+                _dbg("town_routes.py:L199", e)
             if len(out) >= limit:
                 break
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L203", e)
     return out
 
 
@@ -214,7 +243,8 @@ def _read_output_file(fn, max_chars=4000):
     try:
         with open(fp, 'r', encoding='utf-8-sig') as f:
             return f.read(max_chars * 4)
-    except Exception:
+    except (OSError, ValueError) as _e:
+        _dbg("town_routes.py:L217", _e)
         return None
 
 
@@ -258,7 +288,8 @@ def _route_get(self, path, parsed):
         else:
             return False
         return True
-    except Exception:
+    except Exception as _e:
+        _dbg("town_routes.py:L261", _e)
         return False
 
 
@@ -280,7 +311,8 @@ def _sync_crew_villagers():
             try:
                 with open(_os.path.join(crew_dir, fn), 'r', encoding='utf-8') as f:
                     board = json.load(f)
-            except Exception:
+            except (OSError, ValueError, TypeError) as _e:
+                _dbg("town_routes.py:L283", _e)
                 continue
             wins = board.get('windows') or board.get('members') or {}
             roles = []
@@ -294,10 +326,11 @@ def _sync_crew_villagers():
                     try:
                         _ts.bump_xp(r, 0, note='落户建档')  # xp+0 首次自动建卡
                         have.add(r)
-                    except Exception:
+                    except (OSError, ValueError, TypeError) as _e:
+                        _dbg("town_routes.py:L297", _e)
                         continue
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L299", e)
 
 def _route_get_state(self, path, parsed):
     """S2.5 自知层只读端点：/api/town/state[?role=x]——列出全村村民或读指定村民状态卡。"""
@@ -319,8 +352,8 @@ def _route_get_state(self, path, parsed):
         else:
             try:
                 _sync_crew_villagers()
-            except Exception:
-                pass
+            except (OSError, TypeError, ValueError, KeyError, AttributeError) as e:
+                _dbg("town_routes.py:L322", e)
             out = []
             try:
                 from engines.common.town_state import _STATE_DIR as _SD
@@ -328,11 +361,12 @@ def _route_get_state(self, path, parsed):
                 for fn in sorted(_os.listdir(d)):
                     if fn.endswith('.md'):
                         out.append(_read_state(fn[:-3]) or '')
-            except Exception:
-                pass
+            except OSError as e:
+                _dbg("town_routes.py:L331", e)
             self._send_json({'ok': True, 'villagers': len(out), 'states': out})
         return True
-    except Exception:
+    except Exception as _e:
+        _dbg("town_routes.py:L335", _e)
         return False
 
 
@@ -347,7 +381,8 @@ def _route_post(self, path, parsed):
         else:
             return False
         return True
-    except Exception:
+    except Exception as _e:
+        _dbg("town_routes.py:L350", _e)
         return False
 
 
@@ -373,8 +408,8 @@ def _job_ledger(job_id, role, source, state, review_state='', task='', result=''
         _os.makedirs(_os.path.dirname(_JOB_LEDGER_PATH), exist_ok=True)
         with open(_JOB_LEDGER_PATH, 'a', encoding='utf-8') as f:
             f.write(_json.dumps(rec, ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError) as e:
+        _dbg("town_routes.py:L376", e)
 
 
 # ---------- P0 工单持久化+重启复活（2026-11-23） ----------
@@ -461,7 +496,7 @@ def _revive_scan_once():
         _revive_scan_done = True
         try:
             dead_jobs = _store().mark_stale_dead()
-        except Exception:
+        except OSError:
             _revive_scan_done = False  # 失败置回：允许后续小镇接口触发重试（boot 早期环境未就绪场景）
             return
         for j in dead_jobs:
@@ -469,8 +504,8 @@ def _revive_scan_once():
                 from engines.common.town_events import emit
                 emit('镇长', 'system', {'text': '工单 %s（%s…）因重启中断，已标记死亡'
                                             % (j.get('job_id'), str(j.get('task') or '')[:40])})
-            except Exception:
-                pass
+            except AttributeError as e:
+                _dbg("town_routes.py:L472", e)
         if not TOWN_REVIVE_ENABLE or not dead_jobs:
             return
 
@@ -489,8 +524,8 @@ def _revive_scan_once():
                 from engines.common.town_events import emit
                 emit('镇长', 'system', {'text': '工单 %s 已自动复活为 %s，村民重新开工'
                                             % (rec.get('job_id'), new_id)})
-            except Exception:
-                pass
+            except AttributeError as e:
+                _dbg("town_routes.py:L492", e)
 
         # FIFO 旧单先复活（dead_jobs 最新在头部，reversed 后先派的先回来）；
         # 复活过的单（revived_from 已存在）不套娃——预算纪律在 steady_store.revive 内执行
@@ -569,7 +604,7 @@ def _deliverable_gate(ov_dir, job_ts):
         if _biggest < 100:
             return '新产出最大文件仅 %d 字节，不足成稿' % _biggest
         return None
-    except Exception as _ve:
+    except (OSError, ValueError, TypeError) as _ve:
         return '交付物闸异常: %s' % _ve
 
 
@@ -597,14 +632,14 @@ def _manual_impl(role, task, output=''):
             safe_out = (output or task).replace('\r', ' ').replace('\n', ' ')\
                 .replace('#', '\\#').strip() or task
             f.write('# %s 的产出（任务：%s）\n\n- 时间：%s\n\n%s\n' % (role, task, ts, safe_out))
-    except Exception as e:
+    except OSError as e:
         return {'ok': False, 'err': '产出落盘失败: %s' % e}
     steps = {}
     # 2) 记忆追加（经历入档）
     try:
         mem = write_memory(role, '- 【派工完成】%s（job=%s）' % (task, job_id))
         steps['memory'] = {'ok': bool(mem.get('ok')), 'err': mem.get('err', '')}
-    except Exception as e:
+    except (OSError, TypeError) as e:
         steps['memory'] = {'ok': False, 'err': str(e)}
         mem = {'ok': False}
     # 3) XP +1
@@ -612,7 +647,7 @@ def _manual_impl(role, task, output=''):
         from engines.common.town_state import bump_xp
         bump_xp(role, 1, note='manual %s' % job_id)
         steps['xp'] = {'ok': True}
-    except Exception as e:
+    except (OSError, TypeError, ValueError, KeyError) as e:
         steps['xp'] = {'ok': False, 'err': str(e)}
     # 4) 事件总线
     try:
@@ -620,7 +655,7 @@ def _manual_impl(role, task, output=''):
         emit('dispatch_post', 'dispatch', {'job_id': job_id, 'role': role, 'task': task[:200], 'output_path': out_path})
         ensure_flusher()
         steps['event'] = {'ok': True}
-    except Exception as e:
+    except (ImportError, TypeError, ValueError, OSError, AttributeError) as e:
         steps['event'] = {'ok': False, 'err': str(e)}
     # B5 旁挂记账：手动派工销账一行（异常全吞，不影响返回）
     _job_ledger(job_id, role, 'manual', 'done' if steps.get('event', {}).get('ok') else 'error',
@@ -640,8 +675,9 @@ def _route_post_manual(self, path, parsed):
                 str(body.get('task') or ''),
                 str(body.get('output') or '')))
             return True
-    except Exception:
-        pass
+    except Exception as _e:
+        _dbg("town_routes.py:L643", _e)
+        pass  # 有意静默：展示层兜底【整改B 2026-12-02】
     return False
 
 
@@ -676,7 +712,8 @@ def _llm_generate(system, user, max_tokens=700):
         # 线程的相对路径 I/O 全指错地方），且与启动 cwd 纠缠不清。绝对路径一次根除。
         _root = _os.path.dirname(_srv)
         return _call(_root, msgs, max_tokens=max_tokens, temperature=0.7)
-    except Exception:
+    except OSError as _e:
+        _dbg("town_routes.py:L688", _e)
         return None
 
 
@@ -691,8 +728,8 @@ def _crew_chat_bus(who, txt):
         with open(_os.path.join(crew_dir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': int(_tt.time()), 'from': who,
                                 'type': 'chat', 'text': txt}, ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError) as e:
+        _dbg("town_routes.py:L694", e)
 
 
 def _pick_all_villagers(exclude=()):
@@ -703,14 +740,14 @@ def _pick_all_villagers(exclude=()):
         for fn in _os.listdir(_SD):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L706", e)
     try:
         for fn in _os.listdir(_MEM_DIR):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L712", e)
     pool -= set(exclude)
     return sorted(pool)
 
@@ -723,14 +760,14 @@ def _pick_villagers(n=2, exclude=()):
         for fn in _os.listdir(_SD):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L726", e)
     try:
         for fn in _os.listdir(_MEM_DIR):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L732", e)
     pool -= set(exclude)
     pool = sorted(pool)
     _random.shuffle(pool)
@@ -744,8 +781,8 @@ def _ai_line(role, buddy, context_hint):
     try:
         from engines.common.town_state import get_soulcard
         soul = get_soulcard(role)
-    except Exception:
-        pass
+    except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError) as e:
+        _dbg("town_routes.py:L747", e)
     mems = read_memory(role, max_chars=600)
     last = ''
     for m in mems:
@@ -774,7 +811,7 @@ def _social_impl(a, b, rounds=3):
         return {'ok': False, 'err': '需要两名不同村民'}
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     dialogue = []
     # v3 真 LLM 引擎：一次调用生成整段对话（含村民灵魂+记忆人设）；失败回退模板兜底
@@ -785,8 +822,8 @@ def _social_impl(a, b, rounds=3):
             try:
                 from engines.common.town_state import get_soulcard as _gs
                 soul = _gs(r) or {}
-            except Exception:
-                pass
+            except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError) as e:
+                _dbg("town_routes.py:L788", e)
             mems = read_memory(r, max_chars=300)
             return {'name': r, '灵魂': soul.get('creed') or soul.get('mission') or '',
                     '最近经历': mems[0][:120] if mems else ''}
@@ -815,7 +852,7 @@ def _social_impl(a, b, rounds=3):
                 write_memory(who, '【和%s聊天】%s' % ((b if who == a else a), body))
             if dialogue:
                 used_llm = True
-    except Exception:
+    except (TypeError, ValueError, KeyError, AttributeError, OSError, ImportError):
         dialogue = []
     if not used_llm:
         for i in range(rounds):
@@ -827,8 +864,8 @@ def _social_impl(a, b, rounds=3):
                 write_memory(who, '【和%s聊天】%s' % (buddy, line))
     try:
         ensure_flusher()
-    except Exception:
-        pass
+    except (ImportError, AttributeError, TypeError, OSError) as e:
+        _dbg("town_routes.py:L830", e)
     return {'ok': True, 'rounds': rounds, 'dialogue': dialogue, 'engine': 'llm' if used_llm else 'template'}
 
 
@@ -858,11 +895,11 @@ def _roundtable_impl(topic='', host='', members=None):
             with open(_os.path.join(cdir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'ts': int(_tt.time()), 'from': who,
                                     'type': 'chat', 'text': txt}, ensure_ascii=False) + '\n')
-        except Exception:
-            pass
+        except OSError as e:
+            _dbg("town_routes.py:L861", e)
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     host_r = panel[0]
     speeches = []
@@ -874,8 +911,8 @@ def _roundtable_impl(topic='', host='', members=None):
             try:
                 from engines.common.town_state import get_soulcard as _gs
                 soul = _gs(r) or {}
-            except Exception:
-                pass
+            except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError) as e:
+                _dbg("town_routes.py:L877", e)
             mems = read_memory(r, max_chars=300)
             return {'name': r, '使命': soul.get('mission') or '', '信条': soul.get('creed') or '',
                     '最近经历': mems[0][:120] if mems else ''}
@@ -900,7 +937,7 @@ def _roundtable_impl(topic='', host='', members=None):
                 write_memory(who, '- 【圆桌发言】%s' % body)
             if speeches:
                 used_llm = True
-    except Exception:
+    except (TypeError, ValueError, KeyError, AttributeError, OSError, ImportError):
         speeches = []
     if not used_llm:
         for r in panel:
@@ -908,8 +945,8 @@ def _roundtable_impl(topic='', host='', members=None):
             try:
                 from engines.common.town_state import get_soulcard
                 soul = get_soulcard(r)
-            except Exception:
-                pass
+            except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError) as e:
+                _dbg("town_routes.py:L911", e)
             mems = read_memory(r, max_chars=400)
             base = '关于「%s」' % topic
             if mems:
@@ -934,13 +971,13 @@ def _roundtable_impl(topic='', host='', members=None):
         with open(_os.path.join(d, job_id + '.md'), 'w', encoding='utf-8') as f:
             safe = conclusion.replace('\r', ' ').replace('\n', ' ').replace('#', '\\#')
             f.write('# 圆桌结论\n\n- 议题：%s\n\n%s\n' % (topic.replace('#', '\\#'), safe))
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError) as e:
+        _dbg("town_routes.py:L937", e)
     emit(host_r, 'roundtable_conclusion', {'topic': topic, 'text': conclusion})
     try:
         ensure_flusher()
-    except Exception:
-        pass
+    except (ImportError, AttributeError, TypeError, OSError) as e:
+        _dbg("town_routes.py:L942", e)
     return {'ok': True, 'topic': topic, 'panel': panel, 'speeches': speeches,
             'conclusion': conclusion, 'engine': 'llm' if used_llm else 'template'}
 
@@ -961,8 +998,8 @@ def _system_memory_brief():
                 for fn in sorted(_os.listdir(d))[:30]:
                     if fn.endswith('.md') and not fn.startswith('_'):
                         names.append(fn[:-3])
-        except Exception:
-            pass
+        except OSError as e:
+            _dbg("town_routes.py:L964", e)
     if not names:
         return ''
     return ('另外，你知道本系统（朱峰智能体无限）的项目记忆有这些条目：%s。'
@@ -979,7 +1016,7 @@ def _user_speak_impl(text, target=''):
         return {'ok': False, 'err': '发言内容为空'}
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     import time as _t
     import threading as _th
@@ -991,8 +1028,8 @@ def _user_speak_impl(text, target=''):
         with open(_os.path.join(crew_dir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': int(_t.time()), 'from': from_name,
                                 'type': 'chat', 'text': text}, ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L994", e)
     emit(from_name, 'chat', {'role': from_name, 'text': text})
 
     # 回应者：target='all' 全员广播；否则指定村民或随机一名
@@ -1008,12 +1045,12 @@ def _user_speak_impl(text, target=''):
         for buddy in buddies:
             try:
                 _reply_one(buddy, text, crew_dir)
-            except Exception:
-                pass
+            except OSError as e:
+                _dbg("town_routes.py:L1011", e)
         try:
             ensure_flusher()
-        except Exception:
-            pass
+        except (OSError, TypeError) as e:
+            _dbg("town_routes.py:L1015", e)
     if buddies:
         _th.Thread(target=_gen, daemon=True).start()
     return {'ok': True, 'from': from_name, 'reply_from': '、'.join(buddies),
@@ -1028,13 +1065,13 @@ def _reply_one(buddy, text, crew_dir):
     try:
         from engines.common.town_state import get_soulcard
         soul = get_soulcard(buddy) or {}
-    except Exception:
-        pass
+    except AttributeError as e:
+        _dbg("town_routes.py:L1031", e)
     own_mem = []
     try:
         own_mem = read_memory(buddy, max_chars=600)[:5]
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L1036", e)
     sys_mem = _system_memory_brief()
     sys_p = ('你是小镇村民「%s」。信条：%s。镇长刚才说：%s。'
              '你真实做过的事（记忆，禁止编造）：%s。'
@@ -1059,8 +1096,8 @@ def _reply_one(buddy, text, crew_dir):
         with open(_os.path.join(crew_dir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': int(_t.time()), 'from': buddy,
                                 'type': 'chat', 'text': reply}, ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L1062", e)
     write_memory(buddy, '【和镇长聊天】%s' % reply)
 
 
@@ -1074,7 +1111,7 @@ def _route_post_speak(self, path, parsed):
                 str(body.get('target') or '')))
             return True
     except Exception:
-        pass
+        pass  # 有意静默：展示层兜底【整改B 2026-12-02】
     return False
 
 
@@ -1105,7 +1142,7 @@ def _route_post_social(self, path, parsed):
             self._send_json({'ok': False, 'err': str(e)})
             return True
         except Exception:
-            pass
+            pass  # 有意静默：展示层兜底【整改B 2026-12-02】
     return False
 
 
@@ -1114,6 +1151,17 @@ from routes.dispatcher import route_get, route_post  # noqa: E402
 # 插件路径适配（T2.4 批量）：副本位于 plugins/route.town/，重指 __file__ 到源路径，
 # 使全部 dirname 链（server/routes → server → 项目根）与源文件语义一致，逻辑零改动
 import os as _pf_os  # noqa: E402  适配器自持导入（插件副本路径重指）
+
+
+def _dbg(where, e):
+    """受控调试钩子【代码质量整改B 2026-12-02】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。"""
+    if _os.environ.get("ZF_DEBUG"):
+        try:
+            print(f"[zf-dbg] {where}: {type(e).__name__}: {e}", flush=True)
+        except Exception:
+            pass  # 有意静默：展示层兜底【整改B 2026-12-02】
+
 __file__ = _pf_os.path.join(_pf_os.path.dirname(_pf_os.path.abspath(__file__)),
                             '..', '..', 'server', 'routes', 'domain_town.py')
 
@@ -1151,8 +1199,8 @@ def _crew_emit(from_who, kind, text, ts=None):
             f.write(json.dumps({'ts': ts or _t.time(), 'from': from_who,
                                 'type': kind, 'text': str(text)[:300]},
                                ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+    except OSError as e:
+        _dbg("town_routes.py:L1165", e)
 
 def _assign_lock_for(role):
     with _assign_locks_guard:
@@ -1165,32 +1213,29 @@ def _town_model_call(messages, ctx):
     """v6 村民引擎的模型调用：复用 main_brain._call_llm 线路（默认对话线路+relay鉴权头）。
     loop_s 的 default_model_call 需要 ctx._target_url/_headers，这里直接桥接：
     main_brain._call_llm 返回 message dict 或 None——None 时抛错交给 loop_s 的退避重试。"""
-    try:
-        import sys as _sys
-        _srv = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-        if _srv not in _sys.path:
-            _sys.path.insert(0, _srv)
-        from brain import main_brain as _mb
-        _call = getattr(_mb, '_call_llm', None)
-        if not _call:
-            raise RuntimeError('main_brain._call_llm 不可用')
-        # 第4轮（2026-11-23）：base 传项目根【绝对路径】根除 os.chdir 兜底——
-        # chdir 是进程全局态，两个村民线程同时干活互相踩 cwd，且与其他线程相对 I/O 竞态
-        _root = _os.path.dirname(_srv)
-        # 第6轮冷启动容错（E2E 实锤：无感重启后 ~30s 内线路未热，smoke-final 在 T+11s
-        # 派单即"模型线路不可用"；且 loop_s 对 RuntimeError 不重试直接上抛）。None=线路
-        # 暂不可用（区别于参数错误），本层退避 3 次×4s 再放弃，总容忍 ~12s。
-        for _attempt in range(3):
-            msg = _call(_root, messages, max_tokens=2000, temperature=0.4, tools=ctx.get('tools'))
-            if msg:
-                break
-            if _attempt < 2:
-                _time.sleep(4)
-        if not msg:
-            raise RuntimeError('模型线路不可用（models.json/api_keys 未配置或线路 401，已冷启动重试3次）')
-        return {'choices': [{'message': msg, 'finish_reason': 'stop'}]}
-    except Exception:
-        raise
+    import sys as _sys
+    _srv = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    if _srv not in _sys.path:
+        _sys.path.insert(0, _srv)
+    from brain import main_brain as _mb
+    _call = getattr(_mb, '_call_llm', None)
+    if not _call:
+        raise RuntimeError('main_brain._call_llm 不可用')
+    # 第4轮（2026-11-23）：base 传项目根【绝对路径】根除 os.chdir 兜底——
+    # chdir 是进程全局态，两个村民线程同时干活互相踩 cwd，且与其他线程相对 I/O 竞态
+    _root = _os.path.dirname(_srv)
+    # 第6轮冷启动容错（E2E 实锤：无感重启后 ~30s 内线路未热，smoke-final 在 T+11s
+    # 派单即"模型线路不可用"；且 loop_s 对 RuntimeError 不重试直接上抛）。None=线路
+    # 暂不可用（区别于参数错误），本层退避 3 次×4s 再放弃，总容忍 ~12s。
+    for _attempt in range(3):
+        msg = _call(_root, messages, max_tokens=2000, temperature=0.4, tools=ctx.get('tools'))
+        if msg:
+            break
+        if _attempt < 2:
+            _time.sleep(4)
+    if not msg:
+        raise RuntimeError('模型线路不可用（models.json/api_keys 未配置或线路 401，已冷启动重试3次）')
+    return {'choices': [{'message': msg, 'finish_reason': 'stop'}]}
 
 
 def _town_assign_impl(role, task, meta=None):
@@ -1207,7 +1252,7 @@ def _town_assign_impl(role, task, meta=None):
     from datetime import datetime as _dt
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     if not role:
         pool = _pick_villagers(1)
@@ -1253,8 +1298,8 @@ def _town_assign_worker(role, task, job_id, job_ts, lk):
             try:
                 from engines.common.town_state import get_soulcard
                 soul = get_soulcard(role) or {}
-            except Exception:
-                pass
+            except AttributeError as e:
+                _dbg("town_routes.py:L1267", e)
             own_mem = '；'.join(read_memory(role, max_chars=400)[:5]) or '（暂无）'
             sys_mem = _system_memory_brief()
             proj_root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
@@ -1388,8 +1433,8 @@ def _town_assign_worker(role, task, job_id, job_ts, lk):
                                 if _ftxt:
                                     review_full = review_full + '\n[格式化判定] ' + _ftxt[:80]
                                     _crew_emit(_rev, 'system', '审单判定格式化: %s' % _ftxt[:40])
-                            except Exception:
-                                pass
+                            except OSError as e:
+                                _dbg("town_routes.py:L1402", e)
                         _calls = getattr(_rev_engine, 'calls', 0)
                         _rev_pass = _review_pass_evidence(review_state, review_full, _calls)
                         if (not _rev_pass and review_state == 'done'
@@ -1404,8 +1449,8 @@ def _town_assign_worker(role, task, job_id, job_ts, lk):
                         try:
                             write_memory(_rev, '【审单%s】%s 的活：%s' % (
                                 job_id, role, '通过' if _rev_pass else '未过(%s): %s' % (review_state, review_txt[:80])))
-                        except Exception:
-                            pass
+                        except OSError as e:
+                            _dbg("town_routes.py:L1418", e)
                         ok_flag = ok_flag and _rev_pass
                     else:
                         review_state = 'no-reviewer'
@@ -1418,8 +1463,8 @@ def _town_assign_worker(role, task, job_id, job_ts, lk):
             try:
                 write_memory(role, '【派单%s】%s → %s' % (
                     job_id, task[:60], '完成：%s' % result[:120] if ok_flag else '失败(%s): %s' % (state, result[:80])))
-            except Exception:
-                pass
+            except Exception as e:
+                _dbg("town_routes.py:L1432", e)
             # v6 收尾同步：把 outputs_villager 产出复制进展廊目录（展廊读 _MEM_DIR/outputs）
             # 审单硬闸配套：只有 ok_flag（干成且审单通过）的产出才进展廊，未过验收不上墙
             _sync_err = ''
@@ -1439,13 +1484,13 @@ def _town_assign_worker(role, task, job_id, job_ts, lk):
             try:
                 if _sync_err:
                     write_memory(role, '【派单%s】产出同步展廊失败：%s' % (job_id, _sync_err[:150]))
-            except Exception:
-                pass
+            except OSError as e:
+                _dbg("town_routes.py:L1453", e)
             try:
                 from engines.common.town_state import bump_xp
                 bump_xp(role, 2 if ok_flag else 0, note='assign %s' % job_id)
-            except Exception:
-                pass
+            except AttributeError as e:
+                _dbg("town_routes.py:L1458", e)
             emit(role, 'done' if ok_flag else 'system',
                  {'role': role, 'job_id': job_id, 'state': state,
                   'text': ('干完了！%s' % result) if ok_flag else ('这单没干成（%s）：%s' % (state, result))})
@@ -1465,7 +1510,7 @@ def _town_assign_worker(role, task, job_id, job_ts, lk):
             _prev = str(next((j for j in _town_jobs_snapshot()
                               if j.get('job_id') == job_id), {}).get('result') or '')
         except Exception:
-            pass
+            pass  # 有意静默：展示层兜底【整改B 2026-12-02】
         _msg = 'worker异常: %s' % _we
         _job_state(job_id, 'failed',
                    result=(_prev + ' | ' + _msg) if _prev and _prev != _msg else _msg)
@@ -1484,7 +1529,7 @@ def _route_post_assign(self, path, parsed):
                 str(body.get('task') or '')))
             return True
     except Exception:
-        pass
+        pass  # 有意静默：展示层兜底【整改B 2026-12-02】
     return False
 
 
@@ -1510,8 +1555,8 @@ def _route_get_villager_pool(self, path, parsed):
             for fn in _os.listdir(_SD):
                 if fn.endswith('.md'):
                     in_town.add(fn[:-3])
-        except Exception:
-            pass
+        except OSError as e:
+            _dbg("town_routes.py:L1524", e)
         roles = _rdb.list_roles() or []
         out = []
         for r in roles:
@@ -1528,7 +1573,7 @@ def _route_get_villager_pool(self, path, parsed):
             self._send_json({'ok': False, 'err': str(e)})
             return True
         except Exception:
-            pass
+            pass  # 有意静默：展示层兜底【整改B 2026-12-02】
         return False
 
 
@@ -1572,8 +1617,8 @@ def _route_post_villager_add(self, path, parsed):
                 if txt2 != txt:
                     with open(fp, 'w', encoding='utf-8') as f:
                         f.write(txt2)
-            except Exception:
-                pass
+            except OSError as e:
+                _dbg("town_routes.py:L1586", e)  # 数据持久化：信条写入失败需可排查
         _ts.bump_xp(slug, 0, note='落户建档（来自角色库：%s）' % name)
         _crew_emit(slug, 'chat', '大家好，我是新村民「%s」，从角色库落户进村啦！（信条：%s）' % (name, creed or card.get('creed') or '热心帮衬'))
         from engines.common.town_events import emit, ensure_flusher
@@ -1581,7 +1626,7 @@ def _route_post_villager_add(self, path, parsed):
             emit(slug, 'system', {'role': slug, 'text': '新村民落户：%s' % name})
             ensure_flusher()
         except Exception:
-            pass
+            pass  # 有意静默：展示层兜底【整改B 2026-12-02】
         self._send_json({'ok': True, 'slug': slug, 'name': name,
                         'creed': creed or card.get('creed') or '',
                         'note': '已落户，去聊天室打招呼吧'})
@@ -1591,7 +1636,7 @@ def _route_post_villager_add(self, path, parsed):
             self._send_json({'ok': False, 'err': str(e)})
             return True
         except Exception:
-            pass
+            pass  # 有意静默：展示层兜底【整改B 2026-12-02】
         return False
 
 

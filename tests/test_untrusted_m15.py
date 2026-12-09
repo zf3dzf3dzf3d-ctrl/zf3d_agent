@@ -31,8 +31,18 @@ def check(name, cond, detail=''):
 
 
 RULES = os.path.join(ROOT, 'private', 'policy', 'rules.json')
-RULES_BAK = open(RULES, 'rb').read()
-REG = os.path.join(ROOT, 'private', 'policy', 'untrusted_domains.json')
+# 【负载闪红根治 2026-12-05】两处共享状态曾致本测试在门禁序列里间歇红：
+# ① import 期无保护读真实 rules.json——policy 席并发重写文件的瞬间本测试启动即炸；
+# ② 登记簿直接读写生产共享文件（untrusted_domains.json）——运行中的服务器持续
+#    mark_from_text 并发写同一文件，B1 强制重读盘/C1 容量计数/D 组升级判定全踩竞态，
+#    且测试域名（evil.example 等）永久污染生产登记簿。现：rules 备份加存在性保护，
+#    登记簿整体重定向到 tmp/ 临时路径（测试后清理），与生产完全隔离。
+try:
+    RULES_BAK = open(RULES, 'rb').read()
+except OSError:
+    RULES_BAK = None   # 规则文件此刻缺失（在途重写）：不备份也不复原，避免覆盖他人新文件
+REG = os.path.join(ROOT, 'tmp', 'untrusted_reg_test_%d.json' % os.getpid())
+uu._registry_path = lambda: REG   # 登记簿重定向：测试全程不触碰生产登记簿
 
 uu.reset_for_tests()
 try:
@@ -62,19 +72,28 @@ try:
     uu.mark(['linked.example'], source='test')   # 容量测试挤掉的登记域名补回（D 组要用）
 
     # ===== D 策略升级 =====
-    rules_path = os.path.join(work := (ROOT + os.sep + 'tmp' + os.sep + 'zfsbx'), 'rules_u.json') \
-        if False else os.path.join(ROOT, 'tmp', 'zfsbx', 'rules_u.json')
+    rules_path = os.path.join(ROOT, 'tmp', 'zfsbx', 'rules_u.json')
     os.makedirs(os.path.dirname(rules_path), exist_ok=True)
+    # 【D1 语义更新 2026-12-05】升级范围已收窄到"默认层放行"（分级修正：显式 allow 是
+    # 用户的主动安全决策，不可被页面内容隔空打死）。新契约两条都钉：
+    #   默认层 allow + 已登记域名 → 升级 ask；用户显式 allow + 已登记域名 → 保持 allow。
+    with open(rules_path, 'w', encoding='utf-8') as f:
+        json.dump({'defaults': {'*': 'allow'}, 'rules': []}, f)
+    eng = up.PolicyEngine(rules_path)
+    time.sleep(1.05)
+    d = eng.decide('net', 'linked.example')
+    check('D1 默认层放行 + 已登记域名 → 升级 ask（untrusted，收窄后契约）',
+          d.action == 'ask' and d.layer == 'untrusted', d)
     with open(rules_path, 'w', encoding='utf-8') as f:
         json.dump({'defaults': {'*': 'ask'}, 'rules': [
             {'capability': 'net', 'target': 'denied.example', 'action': 'deny'},
             {'capability': 'net', 'target': 'linked.example', 'action': 'allow'},
             {'capability': 'net', 'target': 'trusted.example', 'action': 'allow'}]}, f)
-    eng = up.PolicyEngine(rules_path)
+    eng._ensure(force=True)
     time.sleep(1.05)
-    d = eng.decide('net', 'linked.example')
-    check('D1 登记域名：规则 allow → 升级 ask（untrusted）',
-          d.action == 'ask' and d.layer == 'untrusted', d)
+    d1b = eng.decide('net', 'linked.example')
+    check('D1b 用户显式 allow + 已登记域名 → 保持 allow（升级不覆盖显式规则）',
+          d1b.action == 'allow' and d1b.layer == 'user', d1b)
     d2 = eng.decide('net', 'clean.example')
     check('D2 未登记域名保持默认 ask（不变）', d2.action == 'ask' and d2.layer == 'default')
     d3 = eng.decide('net', 'trusted.example')
@@ -111,8 +130,13 @@ try:
 
 finally:
     os.environ.pop('ZF_DESKTOP_CONFIRM', None)
-    with open(RULES, 'wb') as f:
-        f.write(RULES_BAK)
+    if RULES_BAK is not None:
+        with open(RULES, 'wb') as f:
+            f.write(RULES_BAK)
+    try:
+        os.remove(REG)   # 临时登记簿清理（生产登记簿全程未被触碰）
+    except OSError:
+        pass
     os.utime(RULES, (time.time() + 2, time.time() + 2))
     up.set_mode('standard')
     if os.path.isfile(REG):

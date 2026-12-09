@@ -311,6 +311,25 @@ window.registerToolDefs({
         }
       }
     },
+    "ivideo_analyze": {
+      "type": "function",
+      "cost_hint": "free",
+      "risk_level": "medium",
+      "function": {
+        "name": "ivideo_analyze",
+        "description": "视频理解：对本地视频（项目目录内路径）或 https 视频直链抽取关键帧（不超过8张，场景检测优先）+ faster-whisper 本地语音转写（免费离线）+ 视觉大模型汇总，返回结构化内容摘要/关键词/字幕时间线。用来回答「这个视频讲了什么/有没有出现XX」类问题。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "source": { "type": "string", "description": "视频来源：项目目录内本地路径（支持 private/）或 https 直链（mp4/webm/mov）" },
+            "question": { "type": "string", "description": "想问的问题，如「总结内容/有没有出现XX/讲了什么」；缺省为整体总结" },
+            "max_frames": { "type": "number", "description": "抽帧上限 1~16，默认 8" },
+            "with_asr": { "type": "boolean", "description": "是否转写语音，默认 true；纯画面视频可传 false 省时间" }
+          },
+          "required": ["source"]
+        }
+      }
+    },
     "mobile_control": {
       "type": "function",
       "cost_hint": "local",

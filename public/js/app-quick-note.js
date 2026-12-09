@@ -2,7 +2,8 @@
  * app-quick-note.js - 随手标题（画布便签标记）
  * 功能：在创建对话框中点击「随手标题」，在画布对应位置创建一个小标签；
  *      回车确认 / 双击可再编辑 / 空内容回车取消 / 悬停出 ✕ 直接删除 / 可拖动。
- * 节点挂在 canvasContent 内，随画布平移缩放（用户确认：跟随画布）。
+ * 节点挂在 canvasContent 内，随画布平移；【v9.0】大小恒定：scale(1/k) 反向补偿，
+ * 摄像机拉远（i缩小整理模式）标题屏幕字号恒定清晰可读（用户令 2026-12-06）。
  * 持久化：UserSettings（localStorage + 服务器 user_settings.json），键 zf3d_quick_notes。
  * 加载顺序：放在 app-kite-links.js 之后即可（仅依赖 window.UserSettings 延迟取用）。
  * ============================================================ */
@@ -13,6 +14,21 @@
   var _notes = [];        // [{id, x, y, text}]
   var _seq = 0;
   var _saveTimer = null;
+  /* 【v9.1 墓碑机制·用户令 2026-12-17"关闭就是关闭"】删除的 id 写入 localStorage 墓碑（24h 过期），
+   * 堵死一切复活路径：服务器 GET 回程旧值覆盖 cache 后的 _safeRestoreAll 重放、多标签页旧数据回写、
+   * 撤销栈意外回放等——只要 id 在墓碑里，loadAll 直接过滤；唯一例外是撤销"恢复已删标题"的显式回放，
+   * render 收到墓碑 id 时按显式恢复处理（撤销墓碑放行），"关闭就是关闭"与"撤销可救回"并存。
+   * 墓碑只走 localStorage（同源多标签共享），不进 UserSettings，避免被服务器旧值反向覆盖。 */
+  var TOMB_KEY = 'zf3d_quick_notes_tombstones';
+  var _tombs = {};
+  function loadTombs() {
+    try { _tombs = JSON.parse(localStorage.getItem(TOMB_KEY) || '{}') || {}; } catch (e) { _tombs = {}; }
+    var cutoff = Date.now() - 24 * 3600 * 1000, dirty = false;
+    for (var k in _tombs) { if (_tombs[k] < cutoff) { delete _tombs[k]; dirty = true; } }
+    if (dirty) saveTombs();
+  }
+  function saveTombs() { try { localStorage.setItem(TOMB_KEY, JSON.stringify(_tombs)); } catch (e) {} }
+  loadTombs();
 
   function hostEl() {
     return document.getElementById('canvasContent') || document.body;
@@ -22,7 +38,7 @@
     try {
       var raw = (window.UserSettings && UserSettings.get(LS_KEY, null)) || localStorage.getItem(LS_KEY);
       if (typeof raw === 'string') raw = JSON.parse(raw);
-      if (Array.isArray(raw)) _notes = raw.filter(function (n) { return n && typeof n.x === 'number' && typeof n.y === 'number'; });
+      if (Array.isArray(raw)) _notes = raw.filter(function (n) { return n && typeof n.x === 'number' && typeof n.y === 'number' && !_tombs[n.id]; });
     } catch (e) { _notes = []; }
     return _notes;
   }
@@ -30,12 +46,18 @@
   function saveAll() {
     // 防抖 300ms 合并写
     if (_saveTimer) clearTimeout(_saveTimer);
-    _saveTimer = setTimeout(function () {
-      try {
-        if (window.UserSettings) UserSettings.set(LS_KEY, _notes);
-        else localStorage.setItem(LS_KEY, JSON.stringify(_notes));
-      } catch (e) {}
-    }, 300);
+    _saveTimer = setTimeout(function () { _doSave(); }, 300);
+  }
+  /* 【修复 2026-12-17】删除走即时写（跳过防抖窗口）：
+   * 此前 removeNote 只排队 300ms 防抖写，期间若 user-settings-refreshed 触发 _safeRestoreAll 全量重放，
+   * 会从旧存储把刚删的标题复活重渲染，随后防抖定时器又把"复活后"的数组写回 → 删除被回滚、
+   * 且重放的新元素缺恒定大小补偿（transform）→ 表现为"点关闭后又冒出一个小号随手标题"。 */
+  function _doSave() {
+    _saveTimer = null;
+    try {
+      if (window.UserSettings) UserSettings.set(LS_KEY, _notes);
+      else localStorage.setItem(LS_KEY, JSON.stringify(_notes));
+    } catch (e) {}
   }
 
   function esc(s) {
@@ -54,7 +76,18 @@
 
   // ---- 渲染单个节点 ----
   function render(note) {
+    /* 【v9.1 墓碑守卫】loadAll 已把墓碑 id 挡在重放数据之外，能带着墓碑 id 走到这里的只有
+     * 撤销"恢复已删标题"的显式回放——按显式恢复处理：撤销墓碑再正常渲染（关闭就是关闭≠不许撤销救回） */
+    if (_tombs[note.id]) { delete _tombs[note.id]; saveTombs(); }
     var host = hostEl();
+    /* 【修复 2026-12-17】防重守卫：同一 note 已有挂载元素时直接复用（补齐恒定大小补偿后返回），
+     * 消灭"重复渲染产生第二份 DOM"——第二份不带 transform 补偿，在 i缩小整理模式下就是小号标题；
+     * restoreAll 重放 / 撤销回放 / create 三条路径全部受益。 */
+    if (note._el && note._el.isConnected) {
+      qnFollowScale();
+      return note._el;
+    }
+    if (note._el && note._el.parentNode) note._el.remove(); // 同 ID 残留死元素先摘掉
     var el = document.createElement('div');
     el.className = 'quick-note';
     el.dataset.qnId = note.id;
@@ -132,6 +165,9 @@
     note._el = el;
     // 【v7】右键菜单已彻底移除（与对话框右键冲突）；颜色走编辑态、列表走 Shift+L
     applyQnState(note);
+    /* 【v9.1】渲染完立即对齐恒定大小补偿：新建/重放元素不再裸奔 0~700ms，
+     * i缩小整理模式下杜绝"先出现小号标题、兜底定时器才补 scale"的变小闪烁 */
+    qnFollowScale();
     return el;
   }
 
@@ -171,12 +207,11 @@
       '.quick-note.qn-c-pink{background:#f08bb4;color:#4a0a24;}' +
       '.quick-note.qn-c-purple{background:#a78bdc;color:#25124a;}' +
       '.quick-note.qn-flash{animation:qnFlash 1s ease 2;}' +
-      '@keyframes qnFlash{0%,100%{transform:scale(1);}50%{transform:scale(1.18);}}' +
-      // 【v7.3】水吸动画：被磁吸时像水珠一样"啪"地贴上并轻微回弹
+      /* 【v9.0】flash 动画改 filter 通道：transform 已被恒定大小补偿占用（inline scale），动画若再用 transform 会把补偿清零导致闪动时尺寸跳变 */
+      '@keyframes qnFlash{0%,100%{filter:brightness(1);}50%{filter:brightness(1.6);}}' +
+      // 【v7.3】水吸动画：被磁吸时像水珠一样"啪"地贴上并轻微回弹（v9.0 同改 filter 通道，不碰 transform）
       '.quick-note.qn-snap-in{animation:qnSnapIn .45s cubic-bezier(.34,1.56,.64,1);}' +
-      '@keyframes qnSnapIn{0%{transform:translateY(10px) scaleY(.82) scaleX(1.08);opacity:.55;}' +
-      '55%{transform:translateY(-3px) scaleY(1.08) scaleX(.96);opacity:1;}' +
-      '100%{transform:translateY(0) scale(1);}}' +
+      '@keyframes qnSnapIn{0%{filter:brightness(.6);}55%{filter:brightness(1.35);}100%{filter:brightness(1);}}' +
       '#qn-list-panel{position:fixed;right:16px;top:64px;width:260px;max-height:60vh;overflow:auto;z-index:9999;' +
       'background:#fff;border:1px solid #d5d9e0;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.2);font-size:13px;color:#222;}' +
       '#qn-list-panel .qnlp-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;' +
@@ -264,23 +299,41 @@
     return 1;
   }
 
-  /* ---- 【v7.8】随手标题回归「跟随画布摄像机」（用户拍板，推翻 v7.5~v7.7 反向补偿）----
-   * i缩小整理模式里标题就是世界坐标元素：随 z 轴滚轮缩放一起缩小/放大——
-   * 整理时缩小让位不挡缩略对话框，想看清哪条就滚轮放大到哪里再读（缩小后放大才看得到）。
-   * 实现：平时不再给节点叠加 scale 补偿（transform 留空），left/top 世界坐标不动，
-   * 拖动/双击定位/小地图/持久化与画布其它节点行为完全一致。
-   * 唯一例外：正在编辑的标题（.qn-input 已插入）仍按 1/画布scale 反向补偿（夹 1~14），
-   * 否则总览态 0.12 缩放下输入框只有约 1.6px 高没法打字（v7.6 中键双击总览创建依赖此通道）。 */
+  /* ---- 【v9.0 恒定大小·用户令 2026-12-06】随手标题屏幕字号恒定，不随摄像机拉远变小 ----
+   * 范式照抄 app-canvas-groups.js L48-69（组名 scaleComp 反向补偿，用户已验收的同类效果）：
+   * 节点仍在 canvasContent 世界坐标（left/top 不动，拖动/双击定位/小地图/持久化全兼容），
+   * 但给节点叠加 scale(1/k) 反向补偿：画布缩到多小（i缩小整理总览 k≈0.1），屏幕上标题恒定基准大小可读。
+   * 编辑态输入框（.qn-input）在补偿内一并放大，无需 v7.8 的单独分支。
+   * 补偿上限夹 10 倍，防异常 k 把标题撑爆屏幕。 */
+  function qnComp() {
+    var host = hostEl();
+    try {
+      var r = host.getBoundingClientRect();
+      var k = (host.offsetWidth > 0 && r.width > 0) ? r.width / host.offsetWidth : 1;
+      if (k > 0.001) return Math.min(10, Math.max(1, 1 / k));
+    } catch (e) {}
+    return 1;
+  }
   function qnFollowScale() {
+    var comp = qnComp();
     for (var i = 0; i < _notes.length; i++) {
       var el = _notes[i]._el;
       if (!el || !el.isConnected) continue;
-      var t = '';
-      if (el.querySelector('.qn-input')) {
-        var s = Math.max(1, Math.min(14, 1 / _scale()));
-        t = s > 1.01 ? 'scale(' + s.toFixed(3) + ')' : '';
-      }
+      var t = comp > 1.01 ? 'scale(' + comp.toFixed(3) + ')' : '';
       if (el._qnS !== t) { el.style.transform = t; el._qnS = t; }
+    }
+    /* 【修复 2026-12-17】兜底收割：清点画布上全部 .quick-note——
+     * ① 无数据对应的孤儿元素（撤销回放/竞态产生的"幽灵小标题"）直接摘除；
+     * ② 有数据但缺 transform 补偿的（回放新元素）补齐。
+     * 本函数每 700ms 由 setInterval 兜底调用，孤儿最多存活 0.7s，视觉上即点即消。 */
+    var all = hostEl().querySelectorAll('.quick-note');
+    for (var j = 0; j < all.length; j++) {
+      var g = all[j];
+      var id = g.dataset && g.dataset.qnId;
+      var owner = id ? _notes.find(function (n) { return n.id === id; }) : null;
+      if (!owner) { g.remove(); continue; }
+      var tt = comp > 1.01 ? 'scale(' + comp.toFixed(3) + ')' : '';
+      if (g._qnS !== tt) { g.style.transform = tt; g._qnS = tt; owner._el = g; }
     }
   }
   /* 触发源：滚轮缩放（rAF 对齐缩放帧）+ 窗口尺寸变化 + 摄像机程序化变化 + 700ms 兜底 */
@@ -342,7 +395,7 @@
     textSpan.parentNode.insertBefore(input, textSpan);
     input.focus();
     input.select();
-    qnFollowScale(); /* 【v7.8】编辑态反向补偿即时生效：不等下一次滚轮/700ms 兜底，总览态下输入框立刻可用 */
+    qnFollowScale(); /* 【v9.0】补偿即时生效：不等下一次滚轮/700ms 兜底，总览态下输入框立刻可用 */
 
     var _committed = false;
     function commit() {
@@ -352,7 +405,7 @@
       input.remove();
       textSpan.style.display = '';
       el.classList.remove('qn-editing');
-      qnFollowScale(); /* 【v7.8】编辑结束立刻撤掉反向补偿，标题回到跟随摄像机缩放 */
+      qnFollowScale(); /* 【v9.0】编辑结束立刻刷新恒定补偿 */
       if (!v) {
         // 新建时空内容回车 → 取消；已有内容时空回车 → 保留原文
         if (!note.text) remove(id);
@@ -399,7 +452,11 @@
     if (el && el.parentNode) el.remove();
     var snapshot = JSON.parse(JSON.stringify({ note: _notes[idx], index: idx }));
     _notes.splice(idx, 1);
-    saveAll();
+    /* 【v9.1 墓碑】记录已删 id（localStorage 同源多标签共享，24h 过期），任何重放路径不得复活 */
+    _tombs[id] = Date.now(); saveTombs();
+    _doSave(); /* 【修复 2026-12-17】删除即时落盘，不留 300ms 竞态窗口（详见 _doSave 注释） */
+    /* 【v9.1】立即推送服务器（跳过 400ms 防抖）：压掉"旧值仍在服务器、被 GET 回程/别的标签页写回"的覆盖窗口 */
+    try { if (window.UserSettings && typeof UserSettings.flushNow === 'function') UserSettings.flushNow(); } catch (e) {}
     return snapshot;
   }
   function remove(id) {

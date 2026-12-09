@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 在线升级器/一键重启/备用版本/网络守护/修复请求（由 mixin_settings.py 拆出，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -59,8 +69,8 @@ class MixinSettingsUpdater(MixinBase):
             if 'check_interval_hours' in body:
                 try:
                     cfg['check_interval_hours'] = max(0.0, float(body['check_interval_hours']))
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_settings_updater.py:L62", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             updater.save_cfg(cfg)
             self._send_json({'ok': True, 'config': cfg})
         except Exception as e:
@@ -140,8 +150,8 @@ class MixinSettingsUpdater(MixinBase):
                 try:
                     with open(rr_path, 'r', encoding='utf-8-sig') as f:
                         info['repair_requests'].append(json.load(f))
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_settings_updater.py:L143", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # 同时读取本版本发往其他版本的通知队列
             for nb in info['backups']:
                 npath = os.path.join(nb['dir'], 'private', 'repair_request.json')
@@ -150,8 +160,8 @@ class MixinSettingsUpdater(MixinBase):
                         with open(npath, 'r', encoding='utf-8-sig') as f:
                             info['notifications'].append(
                                 {'target': nb['name'], 'content': json.load(f)})
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_settings_updater.py:L153", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self._send_json(info, 200)
         except Exception as e:
             self._send_json({'ok': False, 'error': str(e)}, 500)
@@ -159,6 +169,18 @@ class MixinSettingsUpdater(MixinBase):
     # ===== 手动触发升级流程（拉起备用版本并写修复请求） =====
     def _handle_backup_escalate(self):
         try:
+            # 【fix2#132b 2026-12-04】手动升级闸门收紧：仅本机回环来源 + 显式 confirm=true
+            # （原任何能打到端口的进程/页面都能触发拉起兄弟版本 python.exe）
+            _peer = (self.client_address[0] if self.client_address else '')
+            if _peer not in ('127.0.0.1', '::1', 'localhost'):
+                self._send_json({'ok': False, 'error': 'escalate 仅允许本机触发'}, 403)
+                return
+            length = int(self.headers.get('Content-Length', 0) or 0)
+            payload = json.loads((self._cached_body(length) if length > 0 else b'{}').decode('utf-8') or '{}')
+            if not payload.get('confirm'):
+                self._send_json({'ok': False,
+                                 'error': '手动升级需请求体带 confirm=true 显式确认'}, 400)
+                return
             import threading as _th
             import backup_version
             self._send_json({'ok': True,

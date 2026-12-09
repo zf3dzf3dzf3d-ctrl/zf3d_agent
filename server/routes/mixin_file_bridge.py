@@ -35,8 +35,9 @@ _IMG_EXTS = _THUMB_EXTS
 _SKIP_NAMES = {'desktop.ini', 'thumbs.db'}
 _SKIP_DIRS = {'__pycache__', 'node_modules', '.git', 'browser_profile'}
 
-# 访问密钥：private\fk_key.txt 存在时强制校验 X-FK-Key 头（公网/跨网段场景开启）；
-# 文件不存在则放行（局域网默认）。不自动生成——开启鉴权须手动执行
+# 访问密钥：private\fk_key.txt 存在时强制校验 X-FK-Key 头；文件不存在时
+# 默认拒绝（fix3#22 方案A；放行须设 ZF_FB_ALLOW_NOKEY=1，见 docs/文件桥-鉴权说明.md）。
+# 不自动生成——开启鉴权须手动执行
 # python server\gen_fk_key.py 生成 key，再配到手机端 X-FK-Key 头。
 def _get_fk_key():
     p = os.path.join(BASE_DIR, 'private', 'fk_key.txt')
@@ -48,12 +49,23 @@ def _get_fk_key():
 
 
 def _fk_auth_ok(self):
-    """fk_key.txt 存在且非空时校验 X-FK-Key；否则放行。"""
+    """fk_key.txt 存在且非空时校验 X-FK-Key；否则默认拒绝。
+    【P1#22 修复 2026-12-04】比较改 hmac.compare_digest 常量时间比较，
+    防逐字节计时侧信道逐位猜 key。
+    【fix3#22 方案A 2026-12-05 charlie·用户拍板】无 key 文件改为默认拒绝
+    （原局域网放行=无凭据可读写服务器白名单目录）；需要放行设环境变量
+    ZF_FB_ALLOW_NOKEY=1 显式开启（步骤与风险见 docs/文件桥-鉴权说明.md）。"""
     want = _get_fk_key()
     if not want:
-        return True  # 未开启鉴权模式，局域网放行
+        # 【fix3#22 方案A 2026-12-05 charlie·用户拍板】默认拒绝：无凭据的局域网
+        # 访问可读写服务器白名单目录，风险不可接受；需放行设环境变量
+        # ZF_FB_ALLOW_NOKEY=1 显式开启（见 docs/文件桥-鉴权说明.md）。
+        if str(os.environ.get('ZF_FB_ALLOW_NOKEY', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
+            return True  # 显式放行（用户已知晓风险）
+        return False
     got = (self.headers.get('X-FK-Key') or '').strip()
-    return got == want
+    import hmac
+    return hmac.compare_digest(got, want)
 
 
 def _resolve_allow(self, raw):

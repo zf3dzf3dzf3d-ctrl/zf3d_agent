@@ -86,13 +86,13 @@ def _heal_local_gateway(url):
     # 【8527 保留】8527 现为主服务 server.py 监听端口，不处理对话接口；
     # 下发 8527 一律视为旧网关地址，强制改写为实际 AI 网关端口。
     if port_n in (8527,):
-        for cand in (8624,):
+        for cand in (8634,):
             if _port_open(host, cand):
                 return "%s%s:%d%s" % (scheme, host, cand, rest)
-        return "%s%s:%d%s" % (scheme, host, 8624, rest)
+        return "%s%s:%d%s" % (scheme, host, 8634, rest)
     if _port_open(host, port_n):
         return url
-    for cand in (8624,):
+    for cand in (8634,):
         if cand != port_n and _port_open(host, cand):
             return "%s%s:%d%s" % (scheme, host, cand, rest)
     return url
@@ -129,7 +129,9 @@ def fetch_site_config(timeout=8):
         url += "&key=" + urllib.parse.quote(key)
     req = urllib.request.Request(url, headers={"User-Agent": "zf-agent-sync"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        # 【出域代理 Phase 2.5】换唯一推荐入口 gated_urlopen：闸+broker（URLError 异常族不变）
+        from util_net_guard import gated_urlopen
+        with gated_urlopen(req, timeout=timeout, actor='zf_model_sync') as r:
             raw = r.read()
             if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
                 raw = raw.decode('utf-16').encode('utf-8')
@@ -147,7 +149,8 @@ def fetch_site_config(timeout=8):
     try:
         url2 = _site() + "/api/zf_models_config.json"
         req2 = urllib.request.Request(url2, headers={"User-Agent": "zf-agent-sync"})
-        with urllib.request.urlopen(req2, timeout=timeout) as r:
+        from util_net_guard import gated_urlopen
+        with gated_urlopen(req2, timeout=timeout, actor='zf_model_sync') as r:
             raw = r.read()
             if raw[:3] == b'\xef\xbb\xbf':
                 raw = raw[3:]

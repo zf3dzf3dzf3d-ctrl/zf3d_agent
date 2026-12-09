@@ -21,6 +21,7 @@ import os
 import time
 import uuid
 import random
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -29,6 +30,12 @@ from config import BASE_DIR
 from util_log import get_logger
 
 log = get_logger('dispatch_swarm')
+
+def _dbg(*args):
+    # [except治理 20261202 alpha] 受控调试钩子：原 except:pass 静默吞异常改为受控——
+    # ZF_DEBUG=1 时打印现场供排查；默认 no-op，行为等价 pass，零日志洪水。
+    if os.environ.get('ZF_DEBUG'):
+        log.info('[swarm:dbg] %s' % ' '.join(str(a) for a in args))
 # 并发上限（同一时间在跑的子任务数）
 MAX_WORKERS = 6
 # 保留的最近批次数量（防内存膨胀）
@@ -44,25 +51,47 @@ _BATCHES = {}          # batch_id -> {status, tasks:[...], created_at, done_coun
 _SWARM_STATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'swarm_state')
 
 def _persist_batch(batch_id):
+    """【fix3#135 2026-12-05】缩持锁范围防丢状态。原实现裸读 _BATCHES：
+    payload 采集期间子任务线程可并发 update 撕裂状态，把中间态写进 json 丢字段；
+    tmp+os.replace 只防文件写坏、不防状态撕裂。新序：锁内只做一致性快照（读不写）
+    → 锁外序列化+落盘（重 IO 不占锁）。落盘语义=某时刻完整快照，并发 persist
+    最后落盘者胜、字段永不撕裂。锁审计（纪律五.4）：调用方 L1137（_COND 块外）、
+    L1312（batch 注册前，_BATCHES.get=None 直接 return）、L1369（_LOCK 块外）
+    均在锁外调用本函数；本函数锁内无嵌套取锁，无重入风险。
+    tmp 名附线程 id：防两线程同 batch 并发 persist 互踩同一 tmp 文件。
+    """
     try:
         import json as _json
+        with _LOCK:
+            b = _BATCHES.get(batch_id)
+            if not b:
+                return
+            # 锁内快照：只读拷贝一致性视图（浅拷 tasks 列表+逐字段即时取值）
+            _snap_status = b.get('status')
+            _snap_created = str(b.get('created_at'))
+            _snap_done = b.get('done_count', 0)
+            _snap_tasks = [{'id': t.get('id'), 'goal': str(t.get('goal'))[:100],
+                            'role': t.get('role') or '', 'status': t.get('status'),
+                            'seq': t.get('seq_no'), 'deps': (t.get('depends_on') or []),
+                            'error': (str(t.get('output'))[:200] if t.get('status') == 'failed' else ''),
+                            # [B02 修复 2026-12-01] done 任务产出随盘持久化（截 4000 字），
+                            # 重启后按原 ID 从磁盘仍能找回各目标产出，不再只有状态字
+                            'output': (str(t.get('output'))[:4000] if t.get('status') == 'done' else '')}
+                           for t in list(b.get('tasks', []))]
+        # 锁外重 IO：目录创建+序列化+原子替换
         os.makedirs(_SWARM_STATE_DIR, exist_ok=True)
-        b = _BATCHES.get(batch_id)
-        if not b:
-            return
-        payload = {'batch_id': batch_id, 'status': b.get('status'),
-                    'created_at': str(b.get('created_at')),
-                    'tasks': [{'id': t.get('id'), 'goal': str(t.get('goal'))[:100],
-                               'role': t.get('role') or '', 'status': t.get('status'),
-                               'error': (str(t.get('output'))[:200] if t.get('status') == 'failed' else '')}
-                              for t in b.get('tasks', [])]}
+        payload = {'batch_id': batch_id, 'status': _snap_status,
+                   'created_at': _snap_created, 'done_count': _snap_done,
+                   'tasks': _snap_tasks}
         # P1: tmp + os.replace 原子覆盖，防并发写坏 json
-        _tmp = os.path.join(_SWARM_STATE_DIR, 'batch-%s.json.tmp' % batch_id)
+        _tmp = os.path.join(_SWARM_STATE_DIR, 'batch-%s.%d.json.tmp'
+                            % (batch_id, threading.get_ident()))
         with open(_tmp, 'w', encoding='utf-8') as f:
             _json.dump(payload, f, ensure_ascii=False)
         os.replace(_tmp, os.path.join(_SWARM_STATE_DIR, 'batch-%s.json' % batch_id))
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError) as _e:
+        _dbg('swarm', _e)
+
 
 def _recover_batches_on_boot():
     """mark running batches/tasks as lost on boot so they can be resubmitted."""
@@ -79,12 +108,36 @@ def _recover_batches_on_boot():
                         t['status'] = 'lost'; changed = True
                 if changed:
                     _json.dump(d, open(fp, 'w', encoding='utf-8'), ensure_ascii=False)
-            except Exception:
+            except (OSError, TypeError, ValueError):
                 continue
-    except Exception:
-        pass
+    except (OSError, ValueError) as _e:
+        _dbg('swarm', _e)
 
 _recover_batches_on_boot()
+
+def _load_batch_from_disk(batch_id):
+    """按原 ID 从磁盘持久化文件加载批次快照。只读、不注入 _BATCHES（防重启后 lost 批被误复活）。
+    [B02 修复 2026-12-01] 启动扫描把在途批次标 lost 后，status/collect 两个常用入口
+    仍只查内存注册表 _BATCHES，原 ID 查询返回空——调用方提交时拿到的 ID 失去历史读入口，
+    恢复契约被打破。现补磁盘回退：ID 在磁盘上活着，入口就能读到（lost/done 均可查）。"""
+    try:
+        import json as _json
+        fp = os.path.join(_SWARM_STATE_DIR, 'batch-%s.json' % batch_id)
+        if not os.path.exists(fp):
+            return None
+        with open(fp, 'r', encoding='utf-8') as f:
+            d = _json.load(f)
+        tasks = d.get('tasks') or []
+        return {'id': d.get('batch_id') or batch_id, 'status': d.get('status'),
+                'total': len(tasks),
+                'done': int(d.get('done_count') or sum(1 for t in tasks if t.get('status') == 'done')),
+                'tasks': [{'id': t.get('id'), 'goal': t.get('goal'), 'status': t.get('status'),
+                           'output': t.get('output', ''), 'model': '', 'elapsed': None}
+                          for t in tasks],
+                'from_disk': True}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
 _EXECUTOR = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix='swarm')
 
 
@@ -116,7 +169,7 @@ def _resolve_model(model_name=None):
 
 _relay_perf_lock = threading.Lock()
 def _relay_perf_log(line):
-    """【2026-11-16】中转线路耗时落盘：swarm 对话直连站方中转（不经 ai_proxy:8624、
+    """【2026-11-16】中转线路耗时落盘：swarm 对话直连站方中转（不经 ai_proxy:8634、
     不经系统代理），此前 16:15-17:00 全 swarm 变慢时本地无任何耗时留档无法定量归因。
     超 5MB 滚动 .1。"""
     try:
@@ -125,18 +178,32 @@ def _relay_perf_log(line):
             try:
                 if os.path.getsize(p) > 5 * 1024 * 1024:
                     os.replace(p, p + '.1')
-            except Exception:
-                pass
+            except OSError as _e:
+                _dbg('swarm', _e)
             with open(p, 'a', encoding='utf-8') as f:
                 f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + line + '\n')
-    except Exception:
-        pass
+    except OSError as _e:
+        _dbg('swarm', _e)
 
 
 def _post_chat(url, payload, key, timeout):
     """带网络抖动重试的 POST：超时/连接错误/5xx/429 指数退避重试，彻底抗抖动。"""
     import requests
     headers = {'Authorization': 'Bearer ' + key}
+    # 【P1#45 修复 2026-12-04 alpha车道】蜂群模型调用接出域闸：base 被改指向攻击者
+    # URL 时 Authorization: Bearer <key> 会被整把窃走。单点收口（本函数是全部
+    # 模型 HTTP 调用的唯一通道）。闸 block → raise 拒发；闸异常 → 放行但留痕
+    # （可用性优先，与 sw 通道口径一致：闸瘫痪不瘫痪模型链路）。
+    try:
+        from egress_gate import check as _egress_check
+        _ed = _egress_check('llm', 'swarm_post_chat', url, actor='dispatch_swarm')
+        if _ed.get('decision') == 'block':
+            raise ValueError('【P1#45 出域闸拦截】模型接口地址被拒: %s'
+                             % (_ed.get('reason') or url))
+    except ValueError:
+        raise
+    except Exception as _ee:
+        _dbg('swarm egress_gate', _ee)
     # 【2026-10-16 修复】官方中转线路（zf_models_relay）需 X-ZF-Key + X-ZF-User 鉴权，
     # 蜂群子任务线程原样只发 Bearer 导致 401 秒失败（对齐 dual_protocol.py 同款修复）
     # 【P0-2 收编 20261123】子串判定改 security.is_zf_relay_url 域名精确匹配
@@ -155,10 +222,10 @@ def _post_chat(url, payload, key, timeout):
                     _ls, _lu, _zf_uid = _zf_gls()
                     if _zf_uid and int(_zf_uid) > 0:
                         headers['X-ZF-User'] = str(_zf_uid)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except (ImportError, TypeError, ValueError, AttributeError) as _e:
+                    _dbg('swarm', _e)
+        except (ImportError, OSError, AttributeError, TypeError, ValueError) as _e:
+            _dbg('swarm', _e)
     last_err = None
     for attempt in range(4):   # 1 次正常 + 3 次抖动重试（2s/4s/8s 退避）
         _t0 = time.time()
@@ -190,7 +257,11 @@ def _post_chat(url, payload, key, timeout):
     raise last_err or RuntimeError('请求失败')
 
 
-def _chat(model, messages, timeout=TASK_TIMEOUT, max_tokens=16384, temperature=0.3, retry=3):
+def _chat(model, messages, timeout=TASK_TIMEOUT, max_tokens=16384, temperature=0.3, retry=3,
+          batch_id='', task_id='', note=''):
+    """【檄文问题#5 2026-12-01】新增可选 batch_id/task_id/note：调用方有批次上下文时
+    （兜底总结/仲裁重跑）把 usage 记进批次账，消灭"调用不进批次账"的静默丢账；
+    不传时保持旧行为（仅 model 旁证）。"""
     payload = {'model': model['model_id'], 'messages': messages,
                'temperature': temperature, 'max_tokens': max_tokens}
     for attempt in range(retry + 1):
@@ -199,7 +270,7 @@ def _chat(model, messages, timeout=TASK_TIMEOUT, max_tokens=16384, temperature=0
             _url = model['base'] + ('' if 'zf_models_relay' in model['base'] else '/chat/completions')
             r = _post_chat(_url, payload,
                            model['key'], timeout)
-        except Exception:
+        except (OSError, ValueError):
             if attempt >= retry:
                 raise
             # 【抖动消峰 20261123】3s 基线同样随机错峰
@@ -213,12 +284,18 @@ def _chat(model, messages, timeout=TASK_TIMEOUT, max_tokens=16384, temperature=0
         _resp = r.json()
         ch = _resp['choices'][0]
         # [A2 token记账 2026-11-22] 防御式旁挂：usage 缺失/异常只记0，绝不影响主流程
+        # 【檄文#5 2026-12-01】有批次上下文（batch_id 非空）时记批次账，否则仅 model 旁证
         try:
             from swarm_token_meter import extract_usage, record_usage
-            record_usage(model=model.get('name', ''),
-                         usage=extract_usage(_resp))
-        except Exception:
-            pass
+            if batch_id:
+                record_usage(batch_id=batch_id, task_id=task_id,
+                             model=model.get('name', ''),
+                             usage=extract_usage(_resp), note=note)
+            else:
+                record_usage(model=model.get('name', ''),
+                             usage=extract_usage(_resp), note=note)
+        except (TypeError, ValueError, KeyError, OSError, AttributeError) as _e:
+            _dbg('swarm', _e)
         msg = ch['message'] or {}
         content = msg.get('content') or ''
         if not content.strip():
@@ -294,10 +371,14 @@ def _pick_model_by_track(track=None, goal=''):
             if nm in names:
                 pairs.append((nm, (nm + ' ' + (m.get('modelId') or m.get('version') or '')).lower()))
         kws = _TRACK_KEYWORDS.get(track or 'fast', ())
-        cands = [nm for nm, hay in pairs if any(k in hay for k in kws)]
+        cands = [(nm, hay) for nm, hay in pairs if any(k in hay for k in kws)]
         if cands:
-            # fast 赛道选名字+id最短的（通常最轻快）；strong 按配置顺序（排前面的通常是旗舰）
-            return sorted(cands, key=len)[0] if track == 'fast' else cands[0]
+            # 【檄文#2 修复 2026-12-01】fast 赛道不再按「显示名长度」排序——那是拿 UI
+            # 美观度当算力档位（名字短≠模型快）。改为按「名称+modelId 总长度」启发式：
+            # 通常 modelId 越短=参数量越小（如 -8b < -72b、flash-lite < flash），
+            # 属粗粒度启发式，用户对速度/质量有硬要求时请在任务里显式指定 track。
+            # strong 赛道保持按配置顺序（排前面的通常是旗舰）。
+            return sorted(cands, key=lambda p: len(p[1]))[0][0] if track == 'fast' else cands[0][0]
         # 兜底（仍不轮询）：fast → 硅基流动 Qwen 小模型优先，否则默认模型；strong → DeepSeek 优先，否则默认模型
         if track == 'fast':
             for nm in names:
@@ -308,7 +389,7 @@ def _pick_model_by_track(track=None, goal=''):
             if 'deepseek' in nm.lower():
                 return nm
         return None
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -327,7 +408,7 @@ def _fallback_models(cur_name):
                 out.append(n)
                 seen.add(n)
         return out[:3]
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError):
         return []
 
 
@@ -462,10 +543,10 @@ def _load_dialog_tool_defs():
                     obj = _json.loads(_src[start:i2 + 1])
                     if isinstance(obj, dict) and obj.get('function', {}).get('name'):
                         tools[name] = {'type': 'function', 'function': obj['function']}
-                except Exception:
+                except ValueError:
                     continue
-    except Exception:
-        pass
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as _e:
+        _dbg('swarm', _e)
     _DIALOG_TOOL_CACHE['defs'] = tools or None
     return _DIALOG_TOOL_CACHE['defs']
 
@@ -515,7 +596,7 @@ def _exec_dialog_tool(name, args):
             payload = {k: v for k, v in resp.items() if k != 'ok'}
             try:
                 return True, _json_dumps(payload)
-            except Exception:
+            except (TypeError, ValueError):
                 return True, str(payload)
         return True, str(resp)
     except Exception as e:
@@ -526,7 +607,7 @@ def _json_dumps(obj):
     import json as _json
     try:
         return _json.dumps(obj, ensure_ascii=False, default=str)
-    except Exception:
+    except (TypeError, ValueError):
         return str(obj)
 
 
@@ -542,8 +623,17 @@ def _get_full_tools():
         schemas = reg.schemas() or []
         if schemas:
             return schemas, reg
-    except Exception:
-        pass
+    except (ImportError, AttributeError, OSError, ValueError, TypeError, KeyError) as _e:
+        _dbg('swarm', _e)
+    # [20261129 引擎精简] codex_style 退役后回退朱峰内核工具表；zf_core 无注册表则维持极简回退
+    try:
+        from engines.zf_core import engine as _ze
+        reg = _ze.get_registry()
+        schemas = reg.schemas() or []
+        if schemas:
+            return schemas, reg
+    except (ImportError, AttributeError, OSError, ValueError, TypeError, KeyError):
+        log.debug('zf_core 注册表获取失败，回退极简工具表', exc_info=True)  # [bare_except] 有痕豁免
     return None, None
 
 
@@ -572,8 +662,8 @@ def _exec_tool(name, args, workdir=None):
         from engines.common import tool_stats
         tool_stats.record(name, 'swarm', not str(_out or '').startswith('error:'),
                           (time.time() - _t0) * 1000.0)
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError, AttributeError) as _e:
+        _dbg('swarm', _e)
     return _out
 
 
@@ -592,8 +682,8 @@ def _exec_tool_inner(name, args, workdir=None):
             _allow, _msg = guard_run_code(_g_code, _WD)
             if not _allow:
                 return 'blocked: %s' % _msg
-        except Exception:
-            pass
+        except Exception as _e:
+            _dbg('swarm', _e)
         if name == 'read_file':
             path = _safe_path(args.get('path'))
             with open(path, 'r', encoding='utf-8', errors='replace') as f:
@@ -618,10 +708,10 @@ def _exec_tool_inner(name, args, workdir=None):
                     return '⛔ 黑板占用冲突：%s 正在被 %s 开发，请稍后再试或提醒用户裁决。' % (os.path.basename(path), _who)
                 try:
                     _pbb.bb_release('swarm', [path], _owner)
-                except Exception:
-                    pass
-            except Exception:
-                pass
+                except (AttributeError, TypeError, OSError, ValueError, KeyError) as _e:
+                    _dbg('swarm', _e)
+            except (AttributeError, TypeError, OSError, ValueError, KeyError) as _e:
+                _dbg('swarm', _e)
             content = str(args.get('content') or '')
             d = os.path.dirname(path)
             if d and not os.path.isdir(d):
@@ -629,8 +719,8 @@ def _exec_tool_inner(name, args, workdir=None):
             if os.path.exists(path):
                 try:
                     os.replace(path, path + '.bak')
-                except Exception:
-                    pass
+                except OSError as _e:
+                    _dbg('swarm', _e)
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(content)
             return 'ok: 已写入 %s (%d 字符)' % (path, len(content))
@@ -666,8 +756,8 @@ def _exec_tool_inner(name, args, workdir=None):
                                     hits.append('%s:%d: %s' % (os.path.relpath(fp, path), i, line.strip()[:120]))
                                     if len(hits) >= 20:
                                         break
-                    except Exception:
-                        pass
+                    except (OSError, ValueError, TypeError, KeyError) as _e:
+                        _dbg('swarm', _e)
             return 'ok: %d 处命中\n%s' % (len(hits), '\n'.join(hits[:20]))
         if name == 'console':
             # 【2026-10-12】模型直连控制台：双开关（ZF_PYCONSOLE 总闸 + ZF_AGENT_CONSOLE 暴露闸）
@@ -694,8 +784,8 @@ def _exec_tool_inner(name, args, workdir=None):
                 _blk = check_echo_loop(args.get('code'))
                 if _blk:
                     return _blk
-            except Exception:
-                pass
+            except Exception as _e:
+                _dbg('swarm', _e)
             _c = args.get('code') or ''
             # 【2026-11-06 收口】统一走 shell_exec.run_shell（内含 git -C 注入、
             # cwd 兜底、Job Object 沙箱、熔断与 9009 重试），消除重复执行通道
@@ -713,8 +803,8 @@ def _exec_tool_inner(name, args, workdir=None):
             try:
                 from routes.mixin_pyconsole import pyconsole_push
                 pyconsole_push('agent', _c, out, rc)
-            except Exception:
-                pass
+            except Exception as _e:
+                _dbg('swarm', _e)
             return 'ok:\n' + (out if len(out) <= _MAX_OUTPUT_CHARS else out[:_MAX_OUTPUT_CHARS] + '\n...(已截断)')
         # 【2026-10-01 修复】智能体广场三工具（发帖失败"未知工具"）
         if name in ('forum_read', 'forum_write', 'forum_reply'):
@@ -724,6 +814,11 @@ def _exec_tool_inner(name, args, workdir=None):
         if name in ('wb_list', 'wb_apply'):
             from engines.common.workbench_bridge import workbench_exec as _wx
             return _wx(name, args)
+        # 【2026-12-06 缺陷攻坚战 alpha】语义检索主力接线（search_memory 工具）
+        if name == 'search_memory':
+            from engines.common.vector_memory import search_memory as _sm
+            _r = _sm(str(args.get('query') or ''), args.get('top_k'))
+            return json.dumps(_r, ensure_ascii=False)[:8000]
         return 'error: 未知工具 %s' % name
     except Exception as e:
         return 'error: %s' % str(e)[:300]
@@ -743,6 +838,124 @@ def is_cancelled(batch_id, task_id):
     with _CANCEL_LOCK:
         return ('%s:%s' % (batch_id, task_id)) in _CANCELLED
 
+
+# ==== [P1-6/P2 2026-12-06 bravo 二期] 重试·恢复·竞速·写租约 基础设施 ====
+# 口径参照：Temporal Activity RetryPolicy（指数退避+次数上限）、LangGraph checkpointer
+# （按快照恢复未完成节点）、ParaThinker（N 路并行推理取最优）。
+
+def _retry_enabled():
+    """重试开关：ZF_SWARM_RETRY=0/false/no/off 关闭（默认开）。"""
+    return os.environ.get('ZF_SWARM_RETRY', '1').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+def _resume_enabled():
+    """断点恢复开关：ZF_SWARM_RESUME=0/false/no/off 关闭（默认开）。"""
+    return os.environ.get('ZF_SWARM_RESUME', '1').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+def _race_enabled():
+    """竞速开关：ZF_SWARM_RACE=1/true/on 开启（默认关，显式 opt-in）。"""
+    return os.environ.get('ZF_SWARM_RACE', '0').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _lease_enabled():
+    """写租约开关：ZF_SWARM_LEASE=0/false/no/off 关闭（默认开）。"""
+    return os.environ.get('ZF_SWARM_LEASE', '1').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+SWARM_RETRY_MAX = max(0, int(os.environ.get('ZF_SWARM_RETRY_MAX', '2') or '2'))     # 重试次数上限
+SWARM_RETRY_BASE = max(0.1, float(os.environ.get('ZF_SWARM_RETRY_BASE', '0.5') or '0.5'))  # 退避基数秒
+_RETRY_PROMPT = ('\n\n【重试提示·第 %d 次】上一次执行失败（失败原因摘录见下），请吸取教训换思路完成本目标，'
+                 '禁止重复同一失败路径。\n【上次失败】%s')
+
+# 写租约：goal 中声明【写目标】文件路径的子任务，运行前登记租约；同批内第二个
+# 声明同路径的任务若与他人活跃租约冲突 → 该任务转只读串行等待（轮询让路），
+# 防并发双写互相覆盖（G6 短板收口）。租约在 worker finally 统一释放。
+_LEASE_LOCK = __import__('threading').Lock()
+_LEASES = {}  # 归一化路径 -> batch_id:task_id
+
+
+def _norm_lease_path(p):
+    return str(p or '').replace('\\', '/').strip().lower().lstrip('./')
+
+
+def _extract_write_targets(goal):
+    """从 goal 提取【写目标】文件清单（逗号/顿号/分号/换行分隔，止于下一个【小节）。
+    无声明返回 []（零开销兼容旧行为）。仅接受像路径的 token（ASCII 字母数字._-/\\，
+    拒绝纯中文散文尾缀混入）。"""
+    import re as _re
+    m = _re.search(r'【写目标】\s*([^\u3010]+)', str(goal or ''))
+    if not m:
+        return []
+    return [p for p in (_norm_lease_path(x) for x in
+                        _re.split(r'[,，、;\s\n]+', m.group(1)) if x.strip())
+            if _re.match(r'^[\w\-./\\]+$', p, _re.ASCII)]
+
+
+def _lease_acquire_legacy(batch_id, task_id, targets):
+    """纯旧表租约逻辑（内核桥与网关函数共用，禁止再走内核分流——防递归）。"""
+    with _LEASE_LOCK:
+        conflicts = []
+        for p in (targets or []):
+            holder = _LEASES.get(p)
+            if holder and holder != '%s:%s' % (batch_id, task_id):
+                conflicts.append({'path': p, 'holder': holder})
+        if conflicts:
+            return False, conflicts
+        for p in (targets or []):
+            _LEASES[p] = '%s:%s' % (batch_id, task_id)
+        return True, []
+
+
+def _lease_acquire(batch_id, task_id, targets):
+    """尝试登记写租约。返回 (ok, 冲突清单)。ok=False 时 targets 全部未登记。
+    [2026-12-06 三期] 网关：内核启用时走 task_kernel.bridge_acquire（K8s TTL 语义，
+    ZF_KERNEL_LEASE_BRIDGE=on 内核为准/shadow 双写/off 纯旧表），否则纯旧表。
+    递归审计：bridge_acquire 只调 _lease_acquire_legacy（不回走本函数），无环。"""
+    if _kernel_gate():
+        try:
+            import task_kernel as _tk
+            return _tk.bridge_acquire(batch_id, task_id, targets)
+        except Exception as _e:
+            _dbg('swarm', _e)  # 内核桥故障降级旧表（可用性优先）
+    return _lease_acquire_legacy(batch_id, task_id, targets)
+
+
+def _kernel_gate():
+    """统一编排内核总开关（task_kernel.kernel_enabled 的容错包装，任何异常=关）。"""
+    try:
+        import task_kernel as _tk
+        return _tk.kernel_enabled()
+    except Exception:
+        return False
+
+
+def _lease_release_legacy(batch_id, task_id):
+    """纯旧表释放（内核桥专用，禁止再走网关——防递归）。"""
+    key = '%s:%s' % (batch_id, task_id)
+    with _LEASE_LOCK:
+        for p in [k for k, v in _LEASES.items() if v == key]:
+            _LEASES.pop(p, None)
+
+
+def _lease_release(batch_id, task_id):
+    """释放该任务持有的全部租约（worker finally 兜底调用，异常安全）。
+    [2026-12-06 三期] 网关：内核启用时走 task_kernel.bridge_release（同步清内核表），
+    否则纯旧表。递归审计：bridge_release 只调 _lease_release_legacy，无环。"""
+    if _kernel_gate():
+        try:
+            import task_kernel as _tk
+            _tk.bridge_release(batch_id, task_id)
+            return  # bridge_release 内已含旧表释放
+        except Exception as _e:
+            _dbg('swarm', _e)
+    _lease_release_legacy(batch_id, task_id)
+
+
+def _retry_backoff(attempt):
+    """指数退避：base * 2^(attempt-1)，封顶 8s。attempt 从 1 起（第一次重试）。"""
+    return min(8.0, SWARM_RETRY_BASE * (2 ** max(0, attempt - 1)))
+
 class _Heartbeat(object):
     """write running status into persisted batch file; respond to cancel."""
     def __init__(self, batch_id, task_id):
@@ -757,35 +970,82 @@ class _Heartbeat(object):
         try:
             import json as _json
             fp = os.path.join(_SWARM_STATE_DIR, 'batch-%s.json' % self.batch_id)
-            if os.path.exists(fp):
-                d = _json.load(open(fp, encoding='utf-8'))
-                for t in d.get('tasks', []):
-                    if t.get('id') == self.task_id:
-                        t['status'] = st
-                # 原子覆盖：tmp+replace，避免与 _persist_batch 并发时互相覆盖丢状态
-                # [修复 2026-11-23] tmp 名用 .hb.tmp 与 _persist_batch 的 .json.tmp 区分：
-                # 两写者共用同名 tmp 时，一方 open(tmp,'w') 截断另一方刚写好的内容、
-                # 或 os.replace 把对方载荷搬走 → 丢状态/内容错配
-                tmp = fp + '.hb.tmp'
-                with open(tmp, 'w', encoding='utf-8') as f:
-                    _json.dump(d, f, ensure_ascii=False)
-                os.replace(tmp, fp)
+            if not os.path.exists(fp):
+                return
+            # [修复 2026-12-09 echo] Windows 并发碰撞退避：蜂群多 worker 并发
+            # 「读→改→写→replace」同一 batch 文件时，os.replace 撞上其他进程
+            # 正持有的读/写句柄 → PermissionError(13) 刷屏且状态写丢
+            # （zf-server.log 00:08 实锤：sw-8839078795 五 pid 互踩）。
+            # 读段/写段各带小步随机退避重试（总窗口≈0.5s），仍失败才降级 log。
+            d = None
+            for attempt in range(6):
+                try:
+                    with open(fp, encoding='utf-8') as f:
+                        d = _json.load(f)
+                    break
+                except (PermissionError, FileNotFoundError, ValueError):
+                    # ValueError 兜住 json.JSONDecodeError：并发 replace 瞬间
+                    # 可读到撕裂内容（Extra data / 半截 JSON），退避重读即可
+                    if attempt == 5:
+                        break
+                    time.sleep(0.02 * (2 ** attempt) + random.random() * 0.05)
+            if d is None:
+                return
+            for t in d.get('tasks', []):
+                if t.get('id') == self.task_id:
+                    t['status'] = st
+            # 原子覆盖：tmp+replace，避免与 _persist_batch 并发时互相覆盖丢状态
+            # [修复 2026-11-23] tmp 名用 .hb.tmp 与 _persist_batch 的 .json.tmp 区分：
+            # 两写者共用同名 tmp 时，一方 open(tmp,'w') 截断另一方刚写好的内容、
+            # 或 os.replace 把对方载荷搬走 → 丢状态/内容错配
+            tmp = fp + '.hb.tmp.%d' % os.getpid()
+            last_err = None
+            for attempt in range(6):
+                try:
+                    with open(tmp, 'w', encoding='utf-8') as f:
+                        _json.dump(d, f, ensure_ascii=False)
+                    os.replace(tmp, fp)
+                    return
+                except (PermissionError, OSError) as _e2:
+                    last_err = _e2
+                    if attempt == 5:
+                        break
+                    time.sleep(0.02 * (2 ** attempt) + random.random() * 0.08)
+            log.info('[swarm_state] heartbeat _set failed batch=%s task=%s: %r' % (self.batch_id, self.task_id, last_err))
         except Exception as e:
             try:
                 log.info('[swarm_state] heartbeat _set failed batch=%s task=%s: %r' % (self.batch_id, self.task_id, e))
-            except Exception:
-                pass
+            except Exception as _e:
+                _dbg('swarm', _e)
     def finish(self, st='done'):
         self._set(st)
 
 
 # -*- coding: utf-8 -*-
 # 拆分分段模块：由原 dispatch_swarm.py 按行段【无改动】切分，由同名门面加载合并。
-def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', allowed_tools=None, trace_id=None):
-    """线程池 worker：跑一个子任务并写回结果。任何异常都不能让线程崩掉。"""
+def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', allowed_tools=None, trace_id=None,
+                 attempt=1, lease_wait=True):
+    """线程池 worker：跑一个子任务并写回结果。任何异常都不能让线程崩掉。
+    [P1-6 2026-12-06] attempt=重试轮次（1=首跑）；lease_wait=True 表示本任务因写租约冲突
+    处于等待让路态（先轮询等他人释放租约，拿到后再开跑）。"""
     _allow = set(str(n) for n in allowed_tools) if allowed_tools else None  # 局部变量，线程安全
     t0 = time.time()
     _hb = _Heartbeat(batch_id, task_id)   # 心跳/取消：running 状态写状态文件，可被 cancel 置位
+    _will_retry = False  # [P1-6] 写回前定夺是否重试（finally 据此决定是否释放租约）
+    # [P2 写租约 2026-12-06] 开跑前获取写租约；冲突则轮询让路（同批内排队防写覆盖）。
+    _my_targets = _extract_write_targets(goal) if _lease_enabled() else []
+    if _my_targets:
+        _lease_deadline = t0 + 300.0  # 让路等待上限 5 分钟，防止互等死锁
+        while True:
+            _ok, _conf = _lease_acquire(batch_id, task_id, _my_targets)
+            if _ok or not lease_wait or time.time() > _lease_deadline:
+                break
+            time.sleep(0.2)
+        if not _ok:
+            # 让路超时仍冲突：降级只读执行（提示随 context 注入，不阻塞批次收口）
+            context = (context or '') + ('\n\n[写租约冲突·降级只读] 与 %s 冲突路径: %s'
+                                         '（请勿写入上述文件，改为只读调查或改写其他路径）'
+                                         % (';'.join(c['holder'] for c in _conf), ','.join(_my_targets)))
     # D1 轻量链路追踪：子任务写一条 span（start/end 带同一 trace_id，可按 trace_id 串起全批链路）
     _span = None
     try:
@@ -846,6 +1106,7 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
                 _allow = set(str(n) for n in allowed_tools)
                 tools = [t for t in tools if (t.get('function', {}).get('name') or t.get('name')) in _allow]
             content = ''
+            run_trunc = 0  # 【檄文#2】本任务连续截断计数
             for _round in range(_MAX_TOOL_ROUNDS):
                 _hb.tick()
                 if _hb.cancelled:
@@ -868,8 +1129,36 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
                     record_usage(batch_id=batch_id, task_id=task_id,
                                  model=model.get('name', ''),
                                  usage=extract_usage(_resp))
-                except Exception:
-                    pass
+                except Exception as _e:
+                    _dbg('swarm', _e)
+                # 【檄文问题#2 修复 2026-12-01】截断即非完成：finish_reason=length 的回复
+                # 一律不采信为终态。有工具调用：作废本批 tool_calls（防半截 JSON），注入
+                # 继续提示让模型续写；无工具调用：整轮重试最多2次，连续截断判 failed。
+                # 对照口径（Codex/DSH 同型响应均报失败）——截断产出不得标 done。
+                _fin = (( _resp.get('choices') or [{}])[0] or {}).get('finish_reason') or ''
+                if _fin == 'length':
+                    _tmsg = _resp['choices'][0].get('message') or {}
+                    _has_tc = bool(_tmsg.get('tool_calls'))
+                    run_trunc += 1
+                    if run_trunc <= 2:
+                        _hint = ('[系统] 上一轮回复因 max_tokens 截断（finish_reason=length），'
+                                 '内容不完整不可采信，已作废。请精简输出、分多轮给结论，'
+                                 '或继续未完部分。')
+                        if _has_tc:
+                            # 半截 tool_calls 作废：补宿主消息+空结果，保持协议合法
+                            messages.append(_tmsg)
+                            for _tc0 in (_tmsg.get('tool_calls') or []):
+                                messages.append({'role': 'tool',
+                                                 'tool_call_id': (_tc0.get('id') or ''),
+                                                 'content': '[本轮回复因长度截断已作废，工具未执行]'})
+                        messages.append({'role': 'user', 'content': _hint})
+                        continue
+                    result = {'status': 'failed',
+                              'output': '[连续截断] 上游连续3轮 finish_reason=length，'
+                                        '输出被截断不可采信，按失败处理（不静默标 done）',
+                              'model': model.get('name', ''),
+                              'elapsed': round(time.time() - t0, 1)}
+                    return result
                 msg = _resp['choices'][0]['message']
                 content = msg.get('content') or ''
                 tool_calls = msg.get('tool_calls') or []
@@ -896,8 +1185,17 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
                 content = ''  # 还有工具轮，最终以无工具调用那轮为准
             if not content.strip():
                 # 兜底：不带工具、禁思考再要一次纯文本总结
+                # 【檄文问题#8 修复 2026-12-01】原 messages[-2:] 会丢掉原始目标（messages[1]），
+                # 模型只看到末尾工具结果却不知要总结什么 → 语境缺失（17号请求16666B→1049B 实锤）。
+                # 改为：system + 原始用户目标 + 末尾 2 条（最新工具结果）+ 指令，语境完整。
+                # 【檄文问题#5】该调用带批次上下文入账（note=fallback_summary），不再漏账。
                 try:
-                    content = _chat(model, messages[-2:] + [{'role': 'user', 'content': '请直接给出你的最终结论，不要调用任何工具。'}])
+                    _sum_msgs = ([messages[0], messages[1]] if len(messages) > 2 else list(messages))
+                    _sum_msgs = _sum_msgs + messages[-2:] + [
+                        {'role': 'user',
+                         'content': '请结合【子任务】原始目标与以上工具结果，直接给出最终结论，不要调用任何工具。'}]
+                    content = _chat(model, _sum_msgs, batch_id=batch_id, task_id=task_id,
+                                    note='fallback_summary')
                 except Exception:
                     content = ''
             if not content.strip():
@@ -918,12 +1216,26 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
             _vok, _vgap = True, ''
             try:
                 _vok, _vgap = _verify_targets(goal, t0, _SWARM_WORKDIR)
-            except Exception:
-                pass   # 校验自身异常不阻塞主流程（fail-open 到旧行为）
+            except Exception as _e:
+                _dbg('swarm', _e)
+                # 校验自身异常不阻塞主流程（fail-open 到旧行为）
             if not _vok:
                 result = {'status': 'failed',
                           'output': ('[收尾硬校验未过] 子任务声称完成，但产出文件核验不符：%s。'
                                      '请主控据此重派或人工补做；子任务文本结论见 first_output。' % _vgap)[:500],
+                          'first_output': _first[:2000],
+                          'model': model['name'], 'elapsed': round(time.time() - t0, 1)}
+                return result
+            # 【alpha 檄文#3 修复 2026-12-01】上游 finish_reason=length 时，正文是被硬生生
+            # 掐断的半截话，此时若让 worker 走兜底总结，等于「截断话术充数」→ 状态会谎报 done。
+            # 对齐 Codex/DSH 裁决口径：截断产出按 failed 处理，主控可凭 first_output 看到断句
+            # 证据（first_output 保留在响应里），由主控决定重派。
+            _fr = ((_resp.get('choices') or [{}])[0] or {}).get('finish_reason')
+            if _fr == 'length':
+                result = {'status': 'failed',
+                          'output': ('[上游截断] finish_reason=length，产出被 max_tokens 掐断，'
+                                     '拒绝以半截话术充数完成（对齐 Codex/DSH 裁决口径）。'
+                                     '断句证据见 first_output；请主控重派或调大 max_tokens。')[:500],
                           'first_output': _first[:2000],
                           'model': model['name'], 'elapsed': round(time.time() - t0, 1)}
                 return result
@@ -944,8 +1256,8 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
                         f.write('%s AUTH_FAIL model=%s batch=%s task=%s err=%s\n'
                                 % (time.strftime('%Y-%m-%d %H:%M:%S'), model_name or '',
                                    batch_id, task_id, str(e)[:200]))
-                except Exception:
-                    pass
+                except Exception as _e:
+                    _dbg('swarm', _e)
             # 条件触发仲裁：失败且开启开关时，自动换备用模型重跑一次
             try:
                 if os.environ.get('ZF_SWARM_ARBITRATE', '1').strip() in ('1', 'true', 'yes'):
@@ -953,14 +1265,23 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
                     for fb in _fallback_models(cur_name):
                         try:
                             fb_model = _resolve_model(fb)
-                            content = _chat(fb_model, messages)
+                            # 【檄文#5 2026-12-01】仲裁重跑同带批次上下文入账，不再漏账
+                            # 【S1 降级提示词 2026-12-05 alpha】重跑带失败教训：告知备用模型
+                            # 上一路怎么死的，要求换思路，不重蹈失败路径（对标 AutoGen 重试附错误上下文）
+                            _fb_msgs = list(messages) + [{'role': 'user', 'content': (
+                                '[降级仲裁] 上一模型 %s 执行失败：%s。'
+                                '请换思路完成同一【子任务】目标，避免重蹈失败路径'
+                                '（如某工具/文件/接口报错，改用其他方法或先验证可行性）。'
+                                % (cur_name, str(e)[:300]))}]
+                            content = _chat(fb_model, _fb_msgs, batch_id=batch_id,
+                                            task_id=task_id, note='arbitrate_rerun')
                             # [P1-3 2026-11-22] 仲裁重跑走 _chat 无工具纯文本，写不了文件：
                             # 原 goal 要求产出文件时，核验不过就不给 done（否则重跑反而洗白失败）
                             _fv_ok, _fv_gap = True, ''
                             try:
                                 _fv_ok, _fv_gap = _verify_targets(goal, t0, _SWARM_WORKDIR)
-                            except Exception:
-                                pass
+                            except Exception as _e:
+                                _dbg('swarm', _e)
                             if _fv_ok:
                                 result = {'status': 'done', 'output': content,
                                           'model': fb_model['name'] + '(仲裁重跑)',
@@ -987,9 +1308,23 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
             try:
                 _span.end(status=result.get('status') or 'failed',
                           model=result.get('model'), elapsed=result.get('elapsed'))
-            except Exception:
-                pass
-        # 无论成功失败，必须把结果写回批次表并唤醒 collect，绝不留挂死任务
+            except Exception as _e:
+                _dbg('swarm', _e)
+        # 无论成功失败，必须把结果写回批次表并唤醒 collect，绝不留挂死任务。
+        # [P1-6 2026-12-06 重试根治] 写回前先定夺是否重试：将重试的任务以 running 态写回
+        # （不计终态 → 批次不会提前收口/notify 空翻，DAG 后继保持等待），锁外退避后重投；
+        # 语义对齐 Temporal RetryPolicy（重试中的 Activity 不产生终态事件）。
+        _will_retry = False
+        if (_retry_enabled() and str(result.get('status')) == 'failed'
+                and attempt <= SWARM_RETRY_MAX and not is_cancelled(batch_id, task_id)):
+            _will_retry = True
+            result = dict(result)
+            result['status'] = 'running'
+            result['retry_of'] = attempt  # 本轮失败记录（下一轮成功后随写回落表）
+            result.pop('ended_at', None)
+        elif attempt > 1:
+            result = dict(result)
+            result['retry_of'] = attempt  # [P1-6] 终轮终态也带执行轮次（语义=最终执行于第 N 轮）
         try:
             with _COND:
                 b = _BATCHES.get(batch_id)
@@ -997,21 +1332,49 @@ def _run_subtask(batch_id, task_id, goal, context, model_name, track='auto', all
                     for t in b['tasks']:
                         if t['id'] == task_id:
                             t.update(result)
-                            t['ended_at'] = time.time()
+                            t['ended_at'] = time.time() if not _will_retry else None
                             break
                     b['done_count'] = sum(1 for t in b['tasks']
                                           if t['status'] in ('done', 'failed', 'cancelled'))
                     if b['done_count'] >= len(b['tasks']):
                         b['status'] = 'done'
+                    _kernel_gate_release(b)  # [alpha复审整改] 批终态归还内核背压槽位（幂等标记防重复）
                     _COND.notify_all()
-        except Exception:
-            pass
+        except Exception as _e:
+            _dbg('swarm', _e)
+        if _will_retry:
+            # 锁外退避后重投（attempt+1，带上次失败摘录的重试提示）；本轮无终态 →
+            # 不解锁后继也不级联（DAG 决策延迟到重试轮跑出终态）。
+            try:
+                time.sleep(_retry_backoff(attempt))
+                _EXECUTOR.submit(_run_subtask, batch_id, task_id, goal,
+                                 (context or '') + (_RETRY_PROMPT
+                                                    % (attempt, str(result.get('output') or '')[:400])),
+                                 model_name, track, allowed_tools, trace_id,
+                                 attempt + 1, lease_wait)
+                _dbg('swarm', 'retry #%d scheduled: %s/%s' % (attempt, batch_id, task_id))
+            except Exception as _e:
+                _dbg('swarm', _e)
+        else:
+            # [P0-DAG] 本任务已终态（写回后）→ 解锁就绪后继投递 / 前置异常级联跳过后代。
+            # 锁外调用（写回块已退出 _COND），函数内部短持 _COND，无同锁重入（纪律五.4 已审计）。
+            try:
+                _dag_unlock_and_submit(batch_id, task_id, str(result.get('status') or 'failed'))
+            except Exception as _e:
+                _dbg('swarm', _e)
         # P1: 无论成功/失败/取消，都必须落一份收尾状态到 batch json（failed 不再无收尾）
         try:
             _hb.finish(str(result.get('status') or 'done'))
             _persist_batch(batch_id)
-        except Exception:
-            pass
+        except Exception as _e:
+            _dbg('swarm', _e)
+        # [P2 写租约 2026-12-06] worker 终局租约处理：重试中跨轮持有（防旧轮 finally
+        # 洗掉新轮刚获取的租约）；终局/重投失败才释放防泄漏。
+        if not _will_retry:
+            try:
+                _lease_release(batch_id, task_id)
+            except Exception as _e:
+                _dbg('swarm', _e)
 
 
 # ---------- 对外接口 ----------
@@ -1021,29 +1384,61 @@ def _extract_target_files(goal):
     格式：【产出文件】a.py, b/c.js（逗号/顿号/分号/换行分隔均可，止于下一个【小节）。
     【2026-11-22 第四轮复审】支持多行清单——主控常把列表写成多行，原正则遇换行截断
     会漏掉第二行起的文件（漏验不误杀，但校验不完整）。
-    无该小节返回 []（兼容旧任务，跳过校验）。"""
+    无该小节返回 ([], 0)（兼容旧任务，跳过校验）。【檄文#9 复验补丁 2026-12-01】
+    返回值统一为 (files, 溢出数) 元组——初版洞A修复漏改本分支仍返回裸 []，调用点
+    L1167 解包 ValueError 被上层 except 静默吞掉，无小节场景校验直接降级直通
+    （charlie 复验 CASE1 实证）。"""
     import re as _re
     m = _re.search(r'【产出文件】\s*([^\u3010]+)', str(goal or ''))
     if not m:
-        return []
+        return [], 0
     parts = _re.split(r'[,，;；、\n]+', m.group(1))
-    return [p.strip().strip('"\'') for p in parts if p.strip()][:50]
+    files = [p.strip().strip('"\'') for p in parts if p.strip()]
+    # 【檄文#9 洞A 修复 2026-12-01】[:50] 静默截断 → 宽松上限 500 + 溢出数显式回传
+    # （PDF 实证：第 51 份文件免检。返回 (files, 溢出数)，溢出由 _verify_targets 写进差距描述对账，
+    #  对齐附录 I.5 显式限额）。
+    if len(files) > 500:
+        return files[:500], len(files) - 500
+    return files, 0
+
+
+def _extract_content_expectations(goal):
+    """【檄文#9 洞C 2026-12-01】解析可选【产出内容】小节：条目 `文件=期望子串`，
+    分隔符同【产出文件】。返回 {文件: 期望子串}；无法解析的条目忽略。"""
+    import re as _re
+    m = _re.search(r'【产出内容】\s*([^\u3010]+)', str(goal or ''))
+    if not m:
+        return {}
+    out = {}
+    for p in _re.split(r'[,，;；、\n]+', m.group(1)):
+        if '=' not in p:
+            continue
+        k, _, v = p.partition('=')
+        k = k.strip().strip('"\'')
+        if k and v.strip():
+            out[k] = v.strip()
+    return out
 
 
 def _verify_targets(goal, started_at, project_root):
-    """P1-3 收尾硬校验：目标文件存在 + 任务窗口内有写入 + 非空。
+    """P1-3 收尾硬校验：目标文件存在 + 任务窗口内有写入 + 非空；可选【产出内容】
+    小节逐文件比对期望子串（无该小节时实现保证=非空文件+窗口内写入，不虚称内容校验）。
     返回 (ok, 差距描述)。ok=True 表示通过或无需校验（goal 无【产出文件】）。
     纯 os 层实现，不走 git（线程池里 git 是全局单锁，收尾阶段不加剧排队；
     且并发会话下 git diff 会互相污染，文件级判据才是本任务自己的证据）。"""
-    targets = _extract_target_files(goal)
+    targets, _overflow = _extract_target_files(goal)
+    _content_map = _extract_content_expectations(goal)
     if not targets:
         return True, ''
     # 【2026-11-22 复审修复】熔断探针被强制改为只读前缀 goal，原 goal 里可能残留
     # 【产出文件】小节——探针禁止写文件，核验必然不过，会被误判 failed。探针免核验。
     if '【熔断探针·只读】' in str(goal):
         return True, ''
-    missing, stale, empty = [], [], []
-    slack = 30   # mtime 粒度/时钟抖动余量
+    missing, stale, empty, _content_mismatches = [], [], [], []
+    # 【檄文#9 洞B 修复 2026-12-01】slack 30→1：同机 os.path.getmtime 与 time.time()
+    # 同钟源，NTFS mtime 粒度足够，开工前 1 秒以上的旧文件就该拒收；原 30 秒窗口
+    # 会让「开工前 29 秒的陈旧产物」蒙混过关（PDF 第9章实证）。
+    slack = 1    # mtime 粒度/时钟抖动余量（同机同钟）
     for name in targets:
         if not name or name.startswith(('..', '/')) or (len(name) > 1 and name[1] == ':'):
             continue   # 相对路径铁律之外的写法不核验（路径守卫本来就会拦）
@@ -1057,15 +1452,32 @@ def _verify_targets(goal, started_at, project_root):
                 continue
             if os.path.getmtime(fp) < started_at - slack:
                 stale.append(name)
+            # 【檄文#9 洞C】goal 声明了期望内容片段的文件，读回做包含校验（2MB 封顶防病态大文件）
+            _exp = _content_map.get(name)
+            if _exp:
+                try:
+                    with open(fp, 'r', encoding='utf-8', errors='replace') as _f:
+                        _txt = _f.read(2 * 1024 * 1024)
+                    if _exp not in _txt:
+                        _content_mismatches.append('%s(缺期望片段)' % name)
+                except OSError:
+                    _content_mismatches.append('%s(内容不可读)' % name)
         except OSError:
             missing.append(name)
     bad = []
+    if _overflow:
+        # 【檄文#9 洞A】宽松上限 500 截掉的部分，显式进差距描述（不再无声免检）
+        bad.append('产出文件清单超宽松上限500，%d 份未纳入核验' % _overflow)
     if missing:
         bad.append('未创建: %s' % ', '.join(missing[:8]))
     if stale:
         bad.append('任务期间未更新(mtime早于开工): %s' % ', '.join(stale[:8]))
     if empty:
         bad.append('空文件: %s' % ', '.join(empty[:8]))
+    if _content_mismatches:
+        bad.append('内容不符: %s%s' % (
+            ', '.join(_content_mismatches[:8]),
+            (' (另%d项未列)' % (len(_content_mismatches) - 8)) if len(_content_mismatches) > 8 else ''))
     return (not bad), ('；'.join(bad) if bad else '')
 
 
@@ -1082,17 +1494,251 @@ _PROBE_READ_TOOLS = ['read_file', 'read_lines', 'search_in_files', 'find_files',
                      'project_record', 'browser_control']
 
 
+# ---------- [P0-DAG 2026-12-05 bravo] 任务间依赖图（depends_on + Kahn 环检测；参照 LLMCompiler DAG executor 思想） ----------
+
+def _dag_enabled():
+    """DAG 开关：ZF_SWARM_DAG=0/false/no/off 时完全回退旧行为（全并行、零校验）。"""
+    return os.environ.get('ZF_SWARM_DAG', '1').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+def _dag_validate(tasks, enabled):
+    """校验批内各任务的 depends_on（业务序号，从 1 起）并做 Kahn 环检测。
+    返回 deps_map {序号: [前置序号,...]}；关闭/无依赖时返回 {}（与旧行为逐字节兼容）；
+    序号越界/自依赖/非整数/存在环 → raise ValueError（submit 在注册批次前拒单，不残留半截批次）。"""
+    if not enabled:
+        return {}
+    n = len(tasks or [])
+    deps_map = {}
+    for i, tk in enumerate(tasks or []):
+        raw = (tk or {}).get('depends_on') or []
+        if not raw:
+            continue
+        ds = set()
+        for d in raw:
+            try:
+                dn = int(d)
+            except (TypeError, ValueError):
+                raise ValueError('swarm DAG: depends_on 必须是整数任务序号，收到 %r' % (d,))
+            if dn < 1 or dn > n:
+                raise ValueError('swarm DAG: depends_on 序号 %d 越界（本批共 %d 个任务）' % (dn, n))
+            if dn == i + 1:
+                raise ValueError('swarm DAG: 任务 %d 依赖自身' % (i + 1))
+            if not str((tasks[dn - 1] or {}).get('goal') or '').strip():
+                raise ValueError('swarm DAG: 依赖目标任务 %d 的 goal 为空，无法作为依赖' % dn)
+            ds.add(dn)
+        deps_map[i + 1] = sorted(ds)
+    if not deps_map:
+        return {}
+    indeg = {no: len(ds) for no, ds in deps_map.items()}
+    succs = {}
+    for no, ds in deps_map.items():
+        for d in ds:
+            succs.setdefault(d, []).append(no)
+    q = [i + 1 for i in range(n) if indeg.get(i + 1, 0) == 0]
+    seen = 0
+    while q:
+        no = q.pop()
+        seen += 1
+        for s in succs.get(no, []):
+            indeg[s] -= 1
+            if indeg[s] == 0:
+                q.append(s)
+    if seen < n:
+        cyc = sorted(no for no, dg in indeg.items() if dg > 0)
+        raise ValueError('swarm DAG: 依赖成环，涉及任务序号: %s' % cyc)
+    return deps_map
+
+
+def _dag_unlock_and_submit(batch_id, finished_task_id, finished_status):
+    """[P0-DAG] worker 收尾时调用：前置任务终态后解锁就绪后继并投递（ZF_SWARM_REF 开启时把前置
+    产出摘要注入后继 context）；前置失败/取消时级联跳过所有未提交后代（标 cancelled 计入 done_count）。
+    锁审计（纪律五.4）：本函数内部短持 _COND 读写 dag 表与任务状态；_EXECUTOR.submit 在锁外
+    （仅入队非阻塞）；唯一调用点 = _run_subtask 的 finally 块（_COND 块外）→ 无同锁重入路径。
+    ZF_SWARM_DAG=0 或批次无 dag 表时直接 return（零开销，向后兼容纯并行批）。"""
+    if not _dag_enabled():
+        return
+    if str(finished_status) == 'retrying':
+        # [P1-6 2026-12-06] 本任务失败但还有重试轮次：既不解锁后继也不级联跳过，
+        # 等 retry 轮跑出终态（done/failed 榨干重试）再来定夺。
+        return
+    ready_items = []
+    with _COND:
+        b = _BATCHES.get(batch_id)
+        if not b:
+            return
+        dag = b.get('dag') or {}
+        node = dag.get(finished_task_id)
+        if not node:
+            return
+        _mn = b.get('model_name')
+        _trace = b.get('trace_id')
+        if str(finished_status) == 'done':
+            # 成功：后继入度-1，归零者收集投递参数（含前置产出注入）
+            _ref_on = os.environ.get('ZF_SWARM_REF', '1').strip().lower() not in ('0', 'false', 'no', 'off')
+            _out_by_tid = {}
+            if _ref_on:
+                for t in b.get('tasks', []):
+                    if t.get('status') == 'done':
+                        _out_by_tid[t['id']] = str(t.get('output') or '')[:2000]
+            for sid in (node.get('succs') or []):
+                nd = dag.get(sid)
+                if not nd:
+                    continue
+                nd['indeg'] = int(nd.get('indeg') or 0) - 1
+                if nd['indeg'] > 0:
+                    continue
+                _tk = None
+                for t in b.get('tasks', []):
+                    if t['id'] == sid:
+                        _tk = t
+                        break
+                if not _tk or _tk.get('status') != 'pending':
+                    continue
+                _tk['status'] = 'running'
+                _ctx = str(_tk.get('context') or '')
+                if _ref_on:
+                    _parts = []
+                    for dtid in (nd.get('deps') or []):
+                        _o = _out_by_tid.get(dtid)
+                        if _o:
+                            _parts.append('[前置任务 %s 产出]\n%s' % (dtid, _o))
+                    if _parts:
+                        _ctx = ((_ctx + '\n\n') if _ctx else '') + '\n\n'.join(_parts)
+                ready_items.append((sid, _tk, nd.get('allow'), _ctx))
+        else:
+            # 失败/取消：级联跳过全部未终态后代（传递闭包，只动 pending 任务）
+            _stack = list(node.get('succs') or [])
+            _seen = set()
+            while _stack:
+                _sid = _stack.pop()
+                if _sid in _seen:
+                    continue
+                _seen.add(_sid)
+                _nd = dag.get(_sid)
+                if not _nd:
+                    continue
+                _stack.extend(_nd.get('succs') or [])
+                for t in b.get('tasks', []):
+                    if t['id'] == _sid and t.get('status') == 'pending':
+                        t['status'] = 'cancelled'
+                        t['output'] = ('[DAG级联] 前置任务 %s 异常终态(%s)，本任务跳过'
+                                       % (finished_task_id, finished_status))[:500]
+                        t['ended_at'] = time.time()
+            b['done_count'] = sum(1 for t in b.get('tasks', [])
+                                  if t.get('status') in ('done', 'failed', 'cancelled'))
+            if b.get('done_count') >= len(b.get('tasks', [])):
+                b['status'] = 'done'
+            _kernel_gate_release(b)  # [alpha复审整改] DAG级联批终态归还内核背压槽位（与 _run_subtask 终态点同配对）
+            _COND.notify_all()
+    # 锁外投递就绪后继（context 用注入前置产出后的版本）
+    for sid, _tk, _allow, _ctx in ready_items:
+        try:
+            _EXECUTOR.submit(_run_subtask, batch_id, sid,
+                             _tk.get('goal') or '', _ctx,
+                             _mn, _tk.get('track') or 'auto',
+                             _allow, _trace)
+        except Exception as _e:
+            _dbg('swarm', _e)
+
+
 def submit(tasks, model_name=None, shared_context='', allowed_tools=None):
-    """提交一批子任务并立刻并发启动。
-    tasks: [{goal: str, context: str(可选)}]
-    allowed_tools: 工具白名单(list[str])，非空时子任务只暴露这些工具（继承对话框配置）。
-                   None/空 = 不过滤，用对话框全量工具定义（兼容旧行为）。
-    【S1 熔断】批内任一任务命中疑难 Bug 关键词 → 全批降为串行单主诊：
-    仅派第 1 个任务并行执行（允许写），其余任务强制转只读探针白名单，防多会话互相覆盖修复。
-    返回 batch_id + 每个子任务 id。"""
+    """提交一批子任务并立刻并发启动（对外入口，alpha复审整改 2026-12-06 拆 wrapper/impl）。
+    wrapper 职责：schema 校验 + 背压闸 + 幂等收口；真实现见 _submit_impl。
+    幂等「查重→执行→绑定」在 kernel.submit_idempotent 锁内原子完成——修复原手工
+    idem_lookup↔idem_bind 跨整个提交流程的 TOCTOU（同 key 并发双双 miss 后双双执行）。
+    replay=True 时宿主零执行直接返回原批次（Temporal AllowDuplicate 语义）。
+    impl 的业务异常原样上抛不降级重试（防双执行）；内核机制故障（import/校验/闸）降级直提。
+    ZF_TASK_KERNEL=0 全部旁路（零回归）。"""
     if not tasks or not isinstance(tasks, list):
         raise ValueError('tasks 不能为空')
+    # ==== [三期 2026-12-06 bravo] 统一编排内核接线 ====
+    _gate_held = False  # enforce 模式占用的背压槽位（批次终态归还，终态点配对 _kernel_gate_release）
+    if _kernel_gate():
+        _tk = None
+        try:
+            import task_kernel as _tk
+            # ① schema 校验（fail-closed 前置拒单：结构非法在注册批次前抛出，不残留半截批次；
+            #    空 goal 占位任务沿用旧行为跳过，不因 schema 拒单——向后兼容）
+            for _i, _raw in enumerate(tasks):
+                if not str((_raw or {}).get('goal') or '').strip():
+                    continue
+                _wn = []
+                _tk.normalize_task(_raw, index=_i + 1)
+                del _wn
+            # ② 背压闸（默认观测计数零行为变化；ZF_KERNEL_GATE_ENFORCE=1 时超载拒单防雪崩）
+            _enforce = os.environ.get('ZF_KERNEL_GATE_ENFORCE', '0').strip().lower() in ('1', 'true', 'yes', 'on')
+            if _enforce and not _tk.GATE.try_acquire():
+                raise ValueError('编排背压：全局在途任务已满(%s)，本批 %d 个任务拒单防雪崩'
+                                 % (_tk.GATE.stats(), len(tasks)))
+            _gate_held = _enforce
+        except ValueError:
+            raise  # 业务拒单（schema/背压）原样上抛
+        except Exception as _e:
+            _dbg('swarm', _e)  # 内核自身故障不拦批（可用性优先）
+            _gate_held = False
+        # ③ 幂等：查重→执行→绑定锁内原子。闭包透传 _gate_held（批终态归还槽位）；
+        #    impl 异常不重试不降级（重试有双执行风险），槽位先归还再上抛。
+        if _tk is not None:
+            def _fn(t, m, s, a, _gh=_gate_held):
+                return _submit_impl(t, m, s, a, _gh)
+            try:
+                _bid, _replay = _tk.submit_idempotent(
+                    _fn, tasks, model_name, shared_context, allowed_tools)
+                if _replay:
+                    log('swarm submit idempotent replay -> batch=%s' % _bid)
+                    if _gate_held:
+                        try:
+                            _tk.GATE.release()  # 重放未产生新批次，立即归还槽位
+                        except Exception:
+                            pass
+                return _bid
+            except Exception:
+                if _gate_held:
+                    try:
+                        _tk.GATE.release()  # impl 失败未产生新批次，归还槽位
+                    except Exception:
+                        pass
+                raise
+    return _submit_impl(tasks, model_name, shared_context, allowed_tools)
+
+
+def _kernel_gate_release(b):
+    """批次终态时归还内核背压槽位（仅 enforce 占槽批次；每批幂等至多一次）。
+    [alpha复审整改 2026-12-06] 原先 try_acquire 无配对 release——enforce 开启后计数只增
+    不减，累计 16 批后所有后续提交被永久拒单（饥饿）。"""
+    if not b.get('_gate_held') or b.get('_gate_released'):
+        return
+    b['_gate_released'] = True
+    try:
+        import task_kernel as _tk
+        _tk.GATE.release()
+    except Exception as _e:
+        _dbg('swarm', _e)
+
+
+def _submit_impl(tasks, model_name=None, shared_context='', allowed_tools=None, _gate_held=False):
+    """提交一批子任务并立刻并发启动（原 submit 真实现；仅经 submit wrapper 的内核幂等锁调用）。"""
+    # 【协议统一 schema 2026-12-06 alpha】入口强校验（protocol_schemas 门）：
+    # goal 空批内即拒（原来 worker 深处才炸）、track 形态闸、depends_on int 闸；
+    # extra 字段全保留（PreserveModel），与旧路径 100% 兼容。校验失败抛
+    # SchemaViolation（含 loc 路径），调用方（HTTP/工具层）可直接转 400。
+    try:
+        import protocol_schemas as _ps
+        tasks = _ps.normalize_swarm_tasks(tasks)
+    except ImportError:
+        pass  # 零硬依赖：模块缺失时维持旧路径（goal 空由 worker 兜底）
+    # 【檄文问题#1 修复 2026-12-01】单批上限保留 20（并发池保护），但不再静默截断：
+    # 被拒任务记录进批次 rejected（含业务序号+目标摘要），随 status/collect/落盘 json
+    # 一并对账，消灭"提交100只跑20、批次还报20/20完成"的无声裁单。
+    if len(tasks) > 20:
+        _rejected = [{'no': i + 21, 'goal': str((tk or {}).get('goal') or '')[:80]}
+                     for i, tk in enumerate(tasks[20:])]
+    else:
+        _rejected = []
     tasks = tasks[:20]  # 单批上限
+    # [P0-DAG 2026-12-05 bravo] 依赖图校验（depends_on 业务序号 + Kahn 环检测）：
+    # 在批次注册之前拒单（不残留半截批次）；ZF_SWARM_DAG=0 或无依赖时返回 {}（与旧行为兼容）
+    _deps_map = _dag_validate(tasks, _dag_enabled())
     # 【S1 熔断分流】疑难任务命中 → 降并发：仅主诊可写，其余转只读探针
     _hard = any(_is_hard_bug((tk or {}).get('goal')) for tk in tasks)
     _main_idx_done = [False]  # 闭包标记：第一个任务是否已按主诊派出
@@ -1102,9 +1748,14 @@ def submit(tasks, model_name=None, shared_context='', allowed_tools=None):
             _tc0.Trace(_tc0.new_trace_id('sw')).event(
                 'swarm_fuse', name='hard_bug_detected', status='running',
                 tasks=len(tasks))
-        except Exception:
-            pass
+        except Exception as _e:
+            _dbg('swarm', _e)
     batch_id = 'sw-' + uuid.uuid4().hex[:10]
+    # 【fix2#144 2026-12-04】批次数上限：常驻内存 _BATCHES 只留最近 100 批（原 30 是
+    # GC 触发线，submit 高频时 GC 前仍可膨胀）；且首个任务登记前先 persist——
+    # persist 落盘失败按 fail-closed 拒单（批次状态可恢复优先于接单量）。
+    if len(_BATCHES) >= 100:
+        raise ValueError('蜂群批次过多(>=100)，请先 collect/清理历史批次再提交')
     now = time.time()
     # D1: 每批生成 trace_id，批次事件落 trace JSONL，子任务继承同一 trace_id
     _trace_id = None
@@ -1115,10 +1766,15 @@ def submit(tasks, model_name=None, shared_context='', allowed_tools=None):
                                    status='running', tasks=len(tasks))
     except Exception:
         _trace_id = None
+    # 【alpha 修正 2026-12-01】batch 创建必须在 try/except 之外：bravo 修复檄文#1 时
+    # 误把它放进 except 分支，trace 正常路径 batch 未定义 → 下方 _BATCHES[batch_id] = batch
+    # 直接 NameError，蜂群 submit 全线崩溃（回归事故，已修正）。
     batch = {'id': batch_id, 'status': 'running', 'created_at': now,
-             'done_count': 0, 'tasks': [], 'trace_id': _trace_id}
-    # 【修复 2026-11-23】先注册后提交：原实现先 submit 后注册，抢跑的子任务线程
-    # 在收尾时 _BATCHES.get(batch_id) 拿到 None，结果写回被静默丢弃，批次永不收口。
+             'done_count': 0, 'tasks': [], 'trace_id': _trace_id,
+             'rejected': _rejected,  # 【檄文#1】被单批上限拒绝的任务，显式留痕可对账
+             '_gate_held': _gate_held, '_gate_released': False}  # 内核背压槽位归还标记（_kernel_gate_release 配对用）
+    # 【v52 #1329 修正 2026-12-04】先注册再落盘：原顺序 persist 在注册前，
+    # _BATCHES.get(batch_id)=None → persist 空操作，拒单分支永不触发（复验#1329）。
     with _LOCK:
         _BATCHES[batch_id] = batch
         # GC：只留最近 MAX_BATCHES 批
@@ -1127,22 +1783,38 @@ def submit(tasks, model_name=None, shared_context='', allowed_tools=None):
                 b = _BATCHES[k]
                 if b['status'] == 'done':
                     del _BATCHES[k]
+    try:
+        _persist_batch(batch_id)  # 注册后落盘，persist 才读得到批次；失败回滚注册=拒单真成立
+    except (OSError, ValueError, TypeError) as _e:
+        with _LOCK:
+            _BATCHES.pop(batch_id, None)
+        log('swarm submit persist fail, reject batch %s: %s' % (batch_id, _e))
+        raise RuntimeError('批次持久化失败，已拒单（fail-closed，防状态丢失）: %s' % _e)
+    # 【修复 2026-11-23】先注册后提交语义不变：注册仍先于下方任何任务投递。
+    # [B-05 修复 2026-12-03] 两段式提交：先在 _LOCK 内原子登记全部任务表，再统一锁外投递。
+    # 原实现「锁外 append + 立即 submit」：第 1 个任务可能抢跑完成、收尾写回时 tasks 表
+    # 只登记了一半，collect/status 持锁读到半截批次即可能提前判收口，剩余任务结果丢失
+    # （审计报告 B-05）。登记全部后再投递，投递顺序不变。
+    _pending = []
+    _biz_tid = {}  # [P0-DAG] 业务序号(1 起) → 任务 id 映射
     for i, tk in enumerate(tasks):
         goal = str((tk or {}).get('goal') or '').strip()
         if not goal:
             continue
         tid = 'st-%d-%s' % (i + 1, uuid.uuid4().hex[:6])
+        _biz_tid[i + 1] = tid
         task = {'id': tid, 'goal': goal[:20000], 'status': 'running',
                 'context': str((tk or {}).get('context') or '')[:60000],
                 'track': str((tk or {}).get('track') or 'auto').lower(),
-                'output': '', 'started_at': now, 'ended_at': None}
-        # P1 留痕：从 goal 提取角色名（如【策划师素材包·xxx】→ 策划师），供审计"谁干了啥"
+                'output': '', 'started_at': now, 'ended_at': None,
+                # [P0-DAG] 业务序号与依赖清单（业务序号，1 起）；无依赖批为 []（旧行为兼容）
+                'seq_no': i + 1, 'depends_on': sorted(_deps_map.get(i + 1) or [])}
+        # P1 留痕：从 goal 提取角色名（如【策划师素材包·xxx】→ 策划师），供
         try:
             _m_role = __import__('re').search(r'【([^】·]{1,8}?)(?:素材包)?[·】]', goal)
             task['role'] = _m_role.group(1) if _m_role else ''
         except Exception:
             task['role'] = ''
-        batch['tasks'].append(task)
         # 【S1 熔断】疑难批：第 1 个任务为主诊（原白名单），后续强制只读探针
         _task_allow = allowed_tools
         if _hard:
@@ -1155,7 +1827,31 @@ def submit(tasks, model_name=None, shared_context='', allowed_tools=None):
                 task['fuse_role'] = '探针(只读)'
                 task['goal'] = ('【熔断探针·只读】禁止写入/修改任何文件，只做调查取证'
                                 '（可调 thread_dump 抓线程栈），结论交主诊汇总。\n' + task['goal'])
-        batch['fused'] = _hard
+        # [P0-DAG] 有依赖任务先挂 pending，等前置任务终态再由 _dag_unlock_and_submit 投递
+        if task['depends_on']:
+            task['status'] = 'pending'
+        task['dag_allow'] = _task_allow  # [P0-DAG] S1 熔断改写后的白名单，解锁投递时沿用
+        with _LOCK:
+            batch['tasks'].append(task)
+        if task['status'] == 'running':
+            _pending.append((tid, task, _task_allow))
+    batch['fused'] = _hard
+    batch['model_name'] = model_name  # [P0-DAG] 解锁后继时沿同一模型（None 则后继按 track 自选）
+    # [P0-DAG] 依赖图物化（tid 键）：仅存在依赖时构建，纯并行批零开销。
+    # 节点覆盖全批任务（无依赖的前置任务也要有节点，否则后继挂 succs 时 KeyError）
+    if _deps_map:
+        _dag_tbl = {}
+        for _t0 in batch['tasks']:
+            _no0 = _t0.get('seq_no')
+            _dag_tbl[_t0['id']] = {'seq_no': _no0,
+                                   'deps': [_biz_tid[d] for d in (_deps_map.get(_no0) or [])],
+                                   'succs': [], 'indeg': len(_deps_map.get(_no0) or []),
+                                   'allow': _t0.get('dag_allow')}
+        for _tid, _nd in list(_dag_tbl.items()):
+            for _d in _nd['deps']:
+                _dag_tbl[_d]['succs'].append(_tid)
+        batch['dag'] = _dag_tbl
+    for tid, task, _task_allow in _pending:
         _EXECUTOR.submit(_run_subtask, batch_id, tid,
                          task['goal'], task['context'], model_name,
                          task.get('track') or 'auto',
@@ -1163,24 +1859,97 @@ def submit(tasks, model_name=None, shared_context='', allowed_tools=None):
     # P1 修复断链：submit 时立即落盘 batch json（此前从不落盘，目录恒空；心跳只在文件已存在时才写）
     try:
         _persist_batch(batch_id)
-    except Exception:
-        pass
+    except Exception as _e:
+        _dbg('swarm', _e)
+    # [alpha复审整改 2026-12-06] 幂等绑定已收口进 wrapper 的 submit_idempotent 锁内原子完成
+    # （原此处 idem_bind 与入口 idem_lookup 跨全流程构成 TOCTOU，已删——防止与内核锁重入死锁）
     return batch_id
 
 
+# ==== [P1-6b 断点恢复 2026-12-06 bravo] 批次 resume（口径参照 LangGraph checkpointer）====
+def resume(batch_id, model_name=None):
+    """恢复一个失败/部分完成的批次：只重投未成功（failed/pending 且非取消）的子任务，
+    done 任务跳过（不重跑）。persist 快照里任务表齐全时支持跨重启恢复（从磁盘加载）。
+    返回新 batch_id（原批次只读保留作审计）；_load_batch_from_disk 加载失败/无残留任务
+    时 raise ValueError。ZF_SWARM_RESUME=0 时拒绝并提示回退。"""
+    if not _resume_enabled():
+        raise ValueError('蜂群 resume 已被 ZF_SWARM_RESUME=0 关闭')
+    src_b = _BATCHES.get(batch_id)
+    if src_b is None:
+        src_b = _load_batch_from_disk(batch_id)
+        if not src_b:
+            raise ValueError('批次 %s 不在内存且无磁盘快照，无法恢复' % batch_id)
+        src_b = dict(src_b)  # 磁盘快照是只读副本，不再注入 _BATCHES
+    tasks_src = src_b.get('tasks') or []
+    redo = [t for t in tasks_src
+            if str(t.get('status')) in ('failed', 'pending')
+            and not is_cancelled(batch_id, t.get('id'))]
+    if not redo:
+        raise ValueError('批次 %s 没有可恢复的失败/挂起任务（全部 done/cancelled）' % batch_id)
+    # 新批次复刻原任务的 goal/context/track/depends_on/白名单，id 重新生成
+    new_tasks = []
+    for t in redo:
+        new_tasks.append({'goal': str(t.get('goal') or ''),
+                          'context': str(t.get('context') or ''),
+                          'track': str(t.get('track') or 'auto'),
+                          'depends_on': list(t.get('depends_on') or [])})
+    # depends_on 序号是原批业务序号；新批内按 redo 相对序重排：构建业务序号映射
+    # （done 任务不再入批 → 指向 done 前置的依赖直接剥离，其产出经原批快照注入 context）
+    old_no2t = {t.get('seq_no'): t for t in tasks_src}
+    remap = {}
+    new_no = 0
+    for t in redo:
+        new_no += 1
+        remap[t.get('seq_no')] = new_no
+    for nt, t in zip(new_tasks, redo):
+        kept = []
+        for d in (nt.get('depends_on') or []):
+            dt = old_no2t.get(d)
+            if dt is None:
+                continue
+            if str(dt.get('status')) == 'done':
+                # 前置已 done：不重建依赖，改为把前置产出直接注入本任务 context
+                nt['context'] = (nt['context'] + '\n\n[恢复注入·前置 %s 已完成产出]\n%s'
+                                 % (d, str(dt.get('output') or '')[:2000])).strip()
+            elif d in remap:
+                kept.append(remap[d])
+        nt['depends_on'] = sorted(set(kept))
+    bid = submit(new_tasks, model_name=model_name or src_b.get('model_name'),
+                 shared_context='', allowed_tools=None)
+    # 留痕恢复链：新批 → 原批
+    with _LOCK:
+        nb = _BATCHES.get(bid)
+        if nb:
+            nb['resumed_from'] = batch_id
+    try:
+        _persist_batch(bid)
+    except Exception as _e:
+        _dbg('swarm', _e)
+    return bid
+
+
 def status(batch_id):
-    """查批次进度。"""
+    """查批次进度。[B02 修复 2026-12-01] 内存无此批时回退磁盘持久化快照（只读不复活）。"""
     with _LOCK:
         b = _BATCHES.get(batch_id)
-        if not b:
-            return None
-        return {'id': b['id'], 'status': b['status'],
-                'total': len(b['tasks']), 'done': b['done_count'],
-                'tasks': [{'id': t['id'], 'goal': t['goal'][:60],
-                           'status': t['status'],
-                           'output': t.get('output', ''),
-                           'elapsed': t.get('elapsed')}
-                          for t in b['tasks']]}
+        if b:
+            # 【檄文#5】tokens 明细：区分真零消耗/记账缺失/上游剥字段（可诊断性）
+            _td = None
+            try:
+                import swarm_token_meter as _stm
+                _td = _stm.sum_batch_detail(batch_id)
+            except Exception as _e:
+                _dbg('swarm', _e)
+            return {'id': b['id'], 'status': b['status'],
+                    'total': len(b['tasks']), 'done': b['done_count'],
+                    'rejected': b.get('rejected', []),  # 【檄文#1】受理对账
+                    'tokens': _td,
+                    'tasks': [{'id': t['id'], 'goal': t['goal'][:60],
+                               'status': t['status'],
+                               'output': t.get('output', ''),
+                               'elapsed': t.get('elapsed')}
+                              for t in b['tasks']]}
+    return _load_batch_from_disk(batch_id)
 
 
 def collect(batch_id, wait_sec=0):
@@ -1198,11 +1967,18 @@ def collect(batch_id, wait_sec=0):
     with _COND:
         b = _BATCHES.get(batch_id)
         if not b:
+            # [B02 修复 2026-12-01] 内存无此批（重启后）→ 磁盘快照兜底；
+            # done 批返回终态结果（调用方可取产出），未完结批按原语义返回 None
+            d = _load_batch_from_disk(batch_id)
+            if d and d.get('status') == 'done':
+                return d
             return None
         b['collected'] = b.get('collected', 0) + 1  # 回收计数（可观测性）
         # 回收即落盘：把每个小弟的完整产出持久化到文件，
         # 即使主控上下文被压缩/指针化，也能从文件找回，不丢失小弟成果。
-        if b['status'] == 'done' and b.get('collected', 0) == 1:
+        while b['status'] != 'done' and time.time() < deadline:
+            _COND.wait(timeout=1)
+        if b['status'] == 'done' and not b.get('saved_to'):
             try:
                 import io as _io
                 _dir = os.path.join(_SWARM_WORKDIR, '蜂群回收')
@@ -1221,10 +1997,12 @@ def collect(batch_id, wait_sec=0):
                     os.makedirs(_evo, exist_ok=True)
                     with _io.open(os.path.join(_evo, '%s.md' % b['id']), 'w', encoding='utf-8') as _f2:
                         _f2.write(_io.open(_fp, 'r', encoding='utf-8').read())
-                except Exception:
-                    pass  # 镜像失败不影响主落盘
-            except Exception:
-                pass  # 落盘失败不影响回收
+                except Exception as _e:
+                    _dbg('swarm', _e)
+                    # 镜像失败不影响主落盘
+            except Exception as _e:
+                _dbg('swarm', _e)
+                # 落盘失败不影响回收
             # D1: 批次回收时落一条批次级结束事件（带 trace_id + 各子任务状态）
             if b.get('trace_id'):
                 try:
@@ -1233,12 +2011,14 @@ def collect(batch_id, wait_sec=0):
                         'swarm', name='batch/%s' % b['id'],
                         status='done', collected=len(b['tasks']),
                         ok=sum(1 for _t in b['tasks'] if _t.get('status') == 'done'))
-                except Exception:
-                    pass
-        while b['status'] != 'done' and time.time() < deadline:
-            _COND.wait(timeout=1)
+                except Exception as _e:
+                    _dbg('swarm', _e)
         return {'id': b['id'], 'status': b['status'],
                 'total': len(b['tasks']), 'done': b['done_count'],
+                'saved_to': b.get('saved_to'),  # 【檄文#7】报告落盘路径随回收结果透传
+                # 【檄文#1】被单批上限拒绝的任务随 collect 透传，主控可对账
+                # （total=受理数≤20，rejected 含第21~N号的业务序号+目标摘要）
+                'rejected': b.get('rejected') or [],
                 'tasks': [{'id': t['id'], 'goal': t['goal'], 'status': t['status'],
                            'output': t.get('output', ''), 'model': t.get('model', ''),
                            'elapsed': t.get('elapsed')}
@@ -1268,8 +2048,8 @@ def poll_notifications():
                                     _t['id'], _t.get('status'), _t.get('model', ''),
                                     _t.get('elapsed'), _t['goal'], _t.get('output', '')))
                         b['saved_to'] = _fp
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        _dbg('swarm', _e)
                 fails = [t for t in b['tasks'] if t['status'] == 'failed']
                 msgs.append({
                     'batch_id': b['id'],
@@ -1330,3 +2110,51 @@ def mermaid(batch_id):
     lines.append('  classDef run fill:#4d3a1a,stroke:#ffc107,color:#fff;')
     lines.append('  classDef warn fill:#5c3a1a,stroke:#ff9800,color:#fff;')
     return '\n'.join(lines)
+
+
+# ==== [P2 race 竞速模式 2026-12-06 bravo] N 路竞速+裁判合并（ParaThinker 思路）====
+
+def race(prompt, lanes=3, timeout_sec=120.0):
+    """竞速模式：同一提示词跑 N 路并行子任务（不同 track 模型），任一路 done 即判胜，
+    取消其余竞品并返回最快结论。全部失败/超时则返回失败明细。
+    prompt: 任务提示词；lanes: 竞速路数 2~6；timeout_sec: 总等待上限秒。
+    开关 ZF_SWARM_RACE=1 才启用（默认 0，显式 opt-in）。"""
+    if not _race_enabled():
+        raise ValueError('竞速模式已被 ZF_SWARM_RACE=0 关闭（opt-in 才启用）')
+    lanes = max(2, min(int(lanes or 3), 6))
+    goal = str(prompt or '').strip()
+    if not goal:
+        raise ValueError('竞速 prompt 不能为空')
+    tracks = ['auto', 'fast', 'deep', 'auto', 'fast', 'deep'][:lanes]
+    tasks = [{'goal': goal,
+              'context': '[竞速lane-%d/%d] 本路为 %d 路竞速之一，全力求快求对，输出完整结论。'
+                         % (i + 1, lanes, lanes),
+              'track': tracks[i]} for i in range(lanes)]
+    bid = submit(tasks)
+    t0 = time.time()
+    winner, all_failed = None, False
+    while time.time() - t0 < timeout_sec:
+        st = status(bid)
+        if not st:
+            break
+        ts = st.get('tasks') or []
+        done_ts = [t for t in ts if t.get('status') == 'done']
+        if done_ts:
+            # 任一路 done 即判胜：取最快者，取消其余竞品
+            winner = min(done_ts, key=lambda t: t.get('elapsed') or 0)
+            for t in ts:
+                if t.get('status') == 'running':
+                    try:
+                        cancel_subtask(bid, t.get('id'))
+                    except Exception:
+                        pass
+            break
+        if ts and all(t.get('status') in ('failed', 'cancelled') for t in ts):
+            all_failed = True
+            break
+        time.sleep(0.3)
+    return {'batch_id': bid, 'winner': winner,
+            'elapsed': round(time.time() - t0, 1),
+            'timed_out': (winner is None and not all_failed
+                          and time.time() - t0 >= timeout_sec),
+            'all_failed': all_failed}

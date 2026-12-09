@@ -63,7 +63,7 @@
 }
 
 .pixel-panel-info {
-    font-size: 9px;
+    font-size: 10px;
     color: #555;
     font-family: monospace;
     margin-left: 2px;
@@ -152,7 +152,7 @@
 }
 
 .pixel-panel-framelabel {
-    font-size: 9px;
+    font-size: 10px;
     color: #666;
     font-family: monospace;
     min-width: 32px;

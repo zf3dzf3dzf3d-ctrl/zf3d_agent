@@ -146,6 +146,74 @@ Object.assign(App, {
                 };
             }
 
+            if (action === 'batch') {
+                /* 【批量建组派窗 2026-12-06 alpha】一次调用建 N 个组、每组 M 窗，组壳/席位/文本全参数化：
+                   args.groups = [{ team:'gzNN', size:2, task:'组任务', seats:[{codename:'alpha', x:画布X, y:画布Y, message:'派单文本', model_id?}, ...] }, ...]
+                   时序保证（防混组的核心）：① 同步建组壳（size 个预留席，幂等）→ ② 逐席 createChatBox 第4参 trustedSpawn=true
+                   （跳过 chatbox-00-toast.js 的自动 autobind 抢绑）→ ③ 立即同步 XHR /api/collab/autobind {chat_id, team_id}
+                   显式领席（服务端按空席顺序领，先建先领 alpha 后建领 bravo；组满员即拒，绝不混组）→ ④ 回填身份落库 →
+                   ⑤ 填 message 自动发送。坐标为画布绝对坐标（与 create 的 args.x/y 同语义）。 */
+                var groups = args.groups || [];
+                if (!groups.length) return { success: false, message: 'batch 需要 groups 数组', tool: 'chat_manage' };
+                var _xsync = function (url, bodyObj) {
+                    try {
+                        var x2 = new XMLHttpRequest();
+                        x2.open('POST', url, false);
+                        x2.setRequestHeader('Content-Type', 'application/json');
+                        x2.send(JSON.stringify(bodyObj));
+                        return JSON.parse(x2.responseText || '{}');
+                    } catch (e) { return { ok: false, error: String(e) }; }
+                };
+                var _batchResults = [], _batchErrs = [];
+                groups.forEach(function (g, _gi) {
+                    /* 【防撞名 2026-12-06 alpha】同步循环内 Date.now() 同毫秒多组会生成同名 team →
+                       组壳幂等合并成一组导致混组，补组序号后缀保证唯一 */
+                    var team = g.team || ('gz' + Date.now() + '_' + (_gi + 1));
+                    var size = g.size || 2;
+                    // 1) 组壳（collab create 同 id 幂等）
+                    var shell = _xsync('/api/collab', { action: 'create', team: team, size: size, task: g.task || (team + ' 批量攻坚') });
+                    if (!shell || !shell.ok) _batchErrs.push(team + ' 组壳异常: ' + ((shell && (shell.error || shell.msg)) || '未知'));
+                    // 2) 逐席建窗+显式绑席（严格串行，席序=数组序）
+                    (g.seats || []).forEach(function (st) {
+                        /* 【坐标语义修正 2026-12-06 alpha】trustedSpawn=true 时 createChatBox 直用画布逻辑坐标
+                           （chatbox-00-toast.js 信任派单守卫），此前 +cRect.left/top 是把逻辑坐标又加一遍
+                           视口偏移（app-quick-create.js 同款漂移 bug），画布平移/缩放后子窗会飞出视口。 */
+                        var chatB = self.createChatBox(st.x || 0, st.y || 0, st.model_id || null, true);
+                        if (!chatB) { _batchErrs.push(team + '/' + (st.codename || '?') + ' 建窗失败'); return; }
+                        var bres = _xsync('/api/collab/autobind', { chat_id: chatB.id, team_id: team });
+                        var cnB = (bres && bres.codename) || '';
+                        try {
+                            if (bres && bres.ok && bres.bound) {
+                                chatB._collabTeam = team; chatB._collabCodename = cnB;
+                                if (chatB.el) { chatB.el._collabTeam = team; chatB.el._collabCodename = cnB; }
+                                Store.saveChatBox(chatB);
+                            }
+                        } catch (e2) {}
+                        // 3) 派单消息（默认自动发送，语义与 create 一致）
+                        if (st.message) {
+                            if (st.auto_send !== false) {
+                                var inputB = chatB.el.querySelector('textarea');
+                                if (inputB) inputB.value = st.message;
+                                self.addMsg(chatB.el, st.message, 'user', chatB.modelId);
+                                self.showQueryPin(chatB.el, st.message);
+                                self.updateChatTitle(chatB.el, st.message);
+                                chatB.history.push({ role: 'user', content: st.message });
+                                Store.addLog('info', chatB.id, 'send', 'batch 批量派单消息');
+                                self.sendToModel(chatB.el, chatB);
+                            }
+                        }
+                        _batchResults.push({ chat_id: chatB.id, team: team, codename: cnB, bound: !!(bres && bres.bound), x: st.x, y: st.y });
+                    });
+                });
+                var _okN = _batchResults.filter(function (r) { return r.bound; }).length;
+                return {
+                    success: _batchErrs.length === 0 && _okN === _batchResults.length && _batchResults.length > 0,
+                    message: '批量完成：建窗 ' + _batchResults.length + ' 个，绑席成功 ' + _okN + (_batchErrs.length ? '；错误：' + _batchErrs.join('；') : ''),
+                    tool: 'chat_manage',
+                    data: { results: _batchResults, errors: _batchErrs }
+                };
+            }
+
             if (action === 'wait') {
                 // 【指挥链 G1】异步等待目标对话空闲（返回 Promise，不冻结页面）
                 var wChat = self.findChat ? self.findChat(args.chat_id) : null;
@@ -661,9 +729,60 @@ Object.assign(App, {
             }
 
             if (action === 'approve_tool' || action === 'disable_tool') {
-                // 审核闸门：approve 必须带 approved:true；disable 随时禁用
-                if (action === 'approve_tool' && args.approved !== true) {
-                    return { success: false, message: 'approve_tool 需显式 approved:true（审核闸门：确认已人工/审核师复核代码）', tool: 'chat_manage' };
+                // 【P0#6 安全整改 2026-12-04】审核闸门改 fail-closed：args.approved 由模型自传不可信（审计报告区域①#6），
+                // 升级为必须经 window.confirm 人工同步确认——模型无法替用户点弹窗；无头环境/自动化里 confirm
+                // 不可用或被拒时一律拒绝（fail-closed）。disable 不涉危险放行，维持参数校验即可。
+                if (action === 'approve_tool') {
+                    if (args.approved !== true) {
+                        return { success: false, message: 'approve_tool 需显式 approved:true（审核闸门第一步：确认已人工/审核师复核代码）', tool: 'chat_manage' };
+                    }
+                    var tName = args.name || '';
+                    var tInfo = (self._userToolsLoad(true) || {})[tName] || null;
+                    if (!tInfo || !tInfo.code) {
+                        return { success: false, message: '未找到待审工具 [' + tName + ']（不存在或代码为空）', tool: 'chat_manage' };
+                    }
+                    if (tInfo.status === 'enabled') {
+                        return { success: true, message: '工具 [' + tName + '] 已是启用状态，无需重复审批', tool: 'chat_manage' };
+                    }
+                    // 幂等人机确认：同一工具同一代码摘要 10 分钟内已人工确认过则不再弹窗
+                    var codeDigest = String(tInfo.code.length) + ':' + (function (s) { var h = 0; for (var i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; } return String(h); })(String(tInfo.code));
+                    var apKey = 'zf3d_utl_appr_' + tName;
+                    var apMemo = null;
+                    try { apMemo = JSON.parse(localStorage.getItem(apKey) || 'null'); } catch (e0a) { apMemo = null; }
+                    var memoValid = !!(apMemo && apMemo.digest === codeDigest && (Date.now() - apMemo.ts) < 10 * 60 * 1000);
+                    if (memoValid) {
+                        // 同代码 10 分钟内已确认过：幂等放行，不重复打扰（同步路径）
+                        try { localStorage.setItem(apKey, JSON.stringify({ digest: codeDigest, ts: Date.now() })); } catch (e0c) {}
+                    } else {
+                        // 【自有弹窗统一 2026-12-07】window.confirm → 站内 _dlgConfirm（异步）。
+                        // 同步语义保持：chatManage 立即同步返回 pending_approval 结果（AI 工具调用/宏执行不被挂起）；
+                        // 用户在站内弹窗点「批准」后才真正完成审批（fail-closed 不变：模型无法自传 approved 绕过，
+                        // 弹窗点击即人工批准本身；无头环境弹窗无法交互 → 审批永不完成，等效拒绝）。
+                        var prev = String(tInfo.code || '');
+                        var showCode = prev.length > 600 ? prev.substring(0, 600) + '\n…（已截断，共 ' + prev.length + ' 字符）' : prev;
+                        var gateMsg = '【人工审核闸门】是否启用自定义工具 [' + tName + ']？\n\n'
+                            + '该工具代码将由 AI 在页面同源执行（可读全部对话缓存），请确认你已人工复核以下代码：\n\n'
+                            + showCode + '\n\n【批准=人工确认启用】【取消/关闭=拒绝】';
+                        var dlg = (typeof _dlgConfirm === 'function')
+                            ? _dlgConfirm(gateMsg)
+                            : (typeof ConfirmDialog !== 'undefined'
+                                ? ConfirmDialog.confirm({ title: '人工审核闸门', message: gateMsg, danger: true, okText: '批准', cancelText: '拒绝' })
+                                : null);
+                        if (dlg && typeof dlg.then === 'function') {
+                            dlg.then(function (ok) {
+                                if (!ok) return; // 用户拒绝/关闭：不审批（fail-closed）
+                                try { localStorage.setItem(apKey, JSON.stringify({ digest: codeDigest, ts: Date.now() })); } catch (e1) {}
+                                var apRes2 = self._userToolsSync('POST', { action: 'approve', name: args.name, approved: true });
+                                self._userToolCache = null;
+                                if (typeof showToast === 'function') {
+                                    showToast(apRes2 && apRes2.ok === true
+                                        ? '工具 [' + tName + '] 已批准启用'
+                                        : '工具 [' + tName + '] 审批失败: ' + (apRes2 && apRes2.error || '网络错误'), apRes2 && apRes2.ok === true ? 'ok' : 'err');
+                                }
+                            });
+                        }
+                        return { success: false, pending_approval: true, message: '工具 [' + tName + '] 待人工审批：已弹出站内审核框（【批准】=启用，【取消/关闭】=拒绝）。本次调用先返回，用户在弹窗中批准后自动完成审批；同代码 10 分钟内幂等免重复弹窗。approve 不能由模型自传 approved:true 绕过弹窗。', tool: 'chat_manage' };
+                    }
                 }
                 var apRes = self._userToolsSync('POST', { action: action === 'approve_tool' ? 'approve' : 'disable', name: args.name, approved: args.approved });
                 if (!apRes || apRes.ok !== true) {

@@ -1,18 +1,45 @@
 {
- "id": "route.legacy-get",
- "name": "GET巨链域路由（T2 尾巴）",
- "version": "1.0.0",
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "provides": "route_legacy_get",
- "depends": [],
- "zfVersion": ">=6.0.0",
- "description": "T2 尾巴（策划案v4）：GET巨链域逐字节插件化，源=domain_legacy_get.py；禁用经注册栈回栈恢复静态接线"
+  "id": "route.legacy-get",
+  "name": "GET巨链域路由（T2 尾巴）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "route_legacy_get",
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "description": "T2 尾巴（策划案v4）：GET巨链域逐字节插件化，源=domain_legacy_get.py；禁用经注册栈回栈恢复静态接线",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.legacy-get/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:7d89d614dc24f41e2778823bbf9607a265af8fa06e3e0b82af1dfce854acbe27",
+    "sig": "nxwC2+QF1ZOjPG2Q5/t71z0X8+e2askk2V2FBaOPfW/ZYpsmDOIEP+HE9CQcdYXY//lAjMwGewdfEenfxxbkCA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

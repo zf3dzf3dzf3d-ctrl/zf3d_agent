@@ -84,7 +84,7 @@
         }
         .pp-sort-btn:hover { color: var(--text); background: var(--bg-hover); }
         .pp-sort-btn.active { color: var(--blue); background: rgba(var(--blue-rgb), 0.1); border-color: rgba(var(--blue-rgb), 0.2); }
-        .pp-sort-btn .sort-arrow { font-size: 9px; opacity: 0.7; }
+        .pp-sort-btn .sort-arrow { font-size: 10px; opacity: 0.7; }
         .pp-count-badge {
             margin-left: auto;
             font-size: 10px;

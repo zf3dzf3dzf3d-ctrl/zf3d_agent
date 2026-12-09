@@ -22,6 +22,15 @@ import json
 import re
 import time
 
+
+TOOL_META = {
+    'capability': ['fs'],
+    'risk': 'medium',
+    'rw': 'w',
+    'idempotent': True,
+    'scope': 'save_skill handler',
+}
+
 TOOL_NAME = 'save_skill'
 
 SKILLS_ROOT = os.path.normpath(os.path.join(

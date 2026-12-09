@@ -175,8 +175,17 @@ def _remote_raw_url(cfg):
 
 
 def _http_get(url, timeout=10):
+    """拉取远程版本信息。【出域代理 Phase 2.5 2026-12-05】原先裸 urlopen（无闸无漏斗，
+    为修正后出网审计发现的漏网出口）：传输切到唯一漏斗 util_http——闸（kill_switch/
+    策略/敏感扫描）与真实出网（ZF_EGRESS_BROKER 开启时走独立 broker 进程）一并覆盖。
+    漏斗拦截语义是 ValueError，转成 URLError 维持调用方既有异常口径。"""
     req = urllib.request.Request(url, headers={'User-Agent': 'ZF3D-Agent-Updater'})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    try:
+        import util_http
+        resp = util_http.gate_and_open(req, timeout=timeout, actor='updater')
+    except ValueError as _blocked:
+        raise urllib.error.URLError('egress blocked: %s' % _blocked)
+    with resp:
         return resp.read().decode('utf-8', errors='replace')
 
 

@@ -185,8 +185,18 @@ def handle(body, ctx):
             step_no = _next_step(path)
         commit_message = '[step %d] %s' % (step_no, message)
 
-        safe_msg = commit_message.replace('"', '\\"')
-        steps.append(_git(path, 'git commit -m "%s"' % safe_msg))
+        # 【fix2#44 2026-12-04 delta车道】迁移到 git_async.build_commit（与 git_save 同源）：
+        # alpha 车道引号翻倍补丁仍走 -m + 手工转义，cmd 对双引号内 %VAR% 做环境变量
+        # 展开的注入面仍在（shquote/翻倍都挡不住）；build_commit 对含 % 消息改走
+        # -F 临时文件彻底绕开 shell 转义层，引号/换行/百分号三类注入一并消除。
+        _bc_cmd, _bc_cleanup = git_async.build_commit(commit_message)
+        steps.append(_git(path, _bc_cmd))
+        if _bc_cleanup:
+            try:
+                import os as _os
+                _os.remove(_bc_cleanup)
+            except OSError:
+                pass
 
         # 【2026-09-20 并发隔离】记录本步骤所属对话 chatId，撤销时按对话过滤
         chat_id = str(body.get('chatId') or '')
@@ -202,12 +212,30 @@ def handle(body, ctx):
             commit_hash = ''
 
         # 4. 写步骤日志（nothing_to_commit 也记录，避免步骤号跳号）
+        # 【P2 origin 三分类 2026-12-05 bravo（组 collab_1796475691352_e0c6）】
+        # 给每条台账记打「提交身份」标记：auto_snapshot=[自动快照] 会话结束快照 /
+        # ai=[AI] 语义推断/AI 主动保存 / human=人类手工或未知。
+        # 这是 undo_step scope=ai 过滤（alpha 同日实现）的数据地基：没有 origin，
+        # 过滤只能靠 message 前缀猜；有了 origin，按字段精确过滤，旧台账优雅降级。
+        def _classify_origin(_msg):
+            try:
+                if _msg.startswith('[自动快照]'):
+                    return 'auto_snapshot'
+                if _msg.startswith('[AI]') or _msg.startswith('auto:') \
+                        or _msg.startswith('[step'):
+                    return 'ai'
+                if not _msg or _msg.startswith('step save @'):
+                    return 'human'
+                return 'human'  # 保守默认：无法识别一律按人类提交，scope=ai 不碰它
+            except (OSError, ValueError):
+                return 'human'
         log_path = _steps_path(path)
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
         record = {
             'step': step_no,
             'message': message,
             'commit': commit_hash,
+            'origin': _classify_origin(commit_message),
             'nothing_to_commit': nothing_to_commit,
             'chatId': chat_id,
             'time': time.strftime('%Y-%m-%d %H:%M:%S')

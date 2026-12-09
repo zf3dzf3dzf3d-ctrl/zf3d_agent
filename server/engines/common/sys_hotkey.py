@@ -22,9 +22,33 @@ from engines.common.syscall import audit as _syscall_audit
 def _hotkey_gate():
     return os.environ.get('ZF_HOTKEY', '0') == '1'
 
-# 事件落盘目录
+# 事件落盘目录：【fix2#198 2026-12-04 charlie】迁 %TEMP%/zf_hotkey_events 保持不变，但加
+# 启动清扫（保 7 天+最近 200 个，防 evt_*.json 只增不减长期堆 积）。
 EVENT_DIR = os.path.join(os.environ.get('TEMP', '.'), 'zf_hotkey_events')
 os.makedirs(EVENT_DIR, exist_ok=True)
+
+
+def _sweep_old_events():
+    """清扫旧事件文件：保留最近 7 天且最多 200 个（按 mtime 新者优先）。"""
+    import time as _t
+    try:
+        files = [os.path.join(EVENT_DIR, n) for n in os.listdir(EVENT_DIR)
+                 if n.startswith('evt_') and n.endswith('.json')]
+        if len(files) <= 200:
+            return
+        files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        cutoff = _t.time() - 7 * 86400
+        for p in files[200:]:
+            try:
+                if os.path.getmtime(p) < cutoff:
+                    os.remove(p)
+            except OSError:
+                continue
+    except OSError:
+        pass
+
+
+_sweep_old_events()
 
 # 已注册热键表: id -> {modifiers, vk, name, event_file}
 _REGISTRY = {}

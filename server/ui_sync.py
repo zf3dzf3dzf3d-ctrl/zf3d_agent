@@ -101,6 +101,19 @@ def broadcast(etype, key='', data=None, cid='', debounce=0.0):
                 for kk in [kk for kk, ts in _last_emit.items() if ts < cutoff]:
                     _last_emit.pop(kk, None)
     payload = {'type': etype, 'key': key, 'data': data or {}, 'from': cid, 'ts': time.time()}
+    # 协议 schema 宽进观测（bravo 2026-12-06 §12）：SSE 广播边界过
+    # ui_sync_message 模型校验，违规【不拒发】（UI 同步为尽力而为通道，
+    # 坏帧宁可带 warn 发出也不卡刷新），告警写日志+帧尾附 schema_warn 字段，
+    # 前端可见可上报。pydantic 缺失时 validate 自动降级直通。
+    try:
+        from protocol_schemas import validate_ui_sync_message_lax, ZF_PROTOCOL_VERSION
+        _warns = validate_ui_sync_message_lax(payload)
+        if _warns:
+            payload['schema_warn'] = ' | '.join(_warns)[:300]
+            log.warning('[ui_sync] SSE 消息 schema 告警: %s %s' % (etype, payload['schema_warn']))
+        payload['protocol_version'] = ZF_PROTOCOL_VERSION
+    except Exception:  # zf-ok: broad-except: 观测门契约,任何意外异常不许穿透阻断SSE广播(尽力而为通道)
+        pass  # schema 库缺失/任何意外异常：观测降级，广播主流程绝不受影响
     # 【关键】锁内只做快照，发送放锁外：防止某个客户端 socket 写阻塞
     # （如手机峰控切后台暂停读网络）持锁卡死整个广播/发消息链路。
     with _lock:

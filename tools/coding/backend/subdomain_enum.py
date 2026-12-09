@@ -5,6 +5,15 @@
 import json
 import urllib.request
 
+
+TOOL_META = {
+    'capability': ['network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': True,
+    'scope': 'subdomain_enum handler',
+}
+
 TOOL_NAME = 'subdomain_enum'
 
 _UA = {'User-Agent': 'subdomain_enum/1.0'}

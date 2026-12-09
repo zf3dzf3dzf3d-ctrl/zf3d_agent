@@ -1,9 +1,11 @@
 /* =====================================================================
- * zf-organize-batch-entry.js  v3 【i缩小整理·右键呼出「批量问题」面板】
- * 用户令 2026-11-23（第2轮）：总览(缩小整理)态两个入口分工——
- *   左键双击空白 = 快速创建条（app-quick-create.js，app-quick-create 自带 dblclick 监听，本文件不管）
- *   右键空白     = 「📚 批量问题」面板（app-batch-questions.js 的 ZfBatchQuestions.open()，本文件负责）
- * 快速创建条（app-quick-create.js）零改动。
+ * zf-organize-batch-entry.js  v3.1 【右键空白呼出「批量问题」面板·总览态接管】
+ * 用户令 2026-11-23（第2轮）+ 手势统一 v1（2026-11-29）：全站统一手势表——
+ *   左键双击画布/总览空白 = 快捷创建条（app-quick-create.js，普通态双击通道已由 app-canvas.js 改走 QuickCreate.show）
+ *   右键空白（普通态/总览态/i整理面板）= 「📚 批量问题」面板；
+ *     普通态由 app-quick-create.js 右键监听调 ZFQuickCtxBatch.openBatch（→ ZfBatchQuestions.open）；
+ *     本文件继续负责总览态 window 捕获层接管，i整理面板由 app-minimap-organize.js 自行分流。
+ * 快速创建条（app-quick-create.js）除右键语义外零改动。
  *
  * 【为什么挂在 window 捕获】快速创建条在 document 捕获阶段监听 contextmenu
  * （其脚本先加载、监听器先注册，同层顺序无法反超）；捕获阶段 window 比

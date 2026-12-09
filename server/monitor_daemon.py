@@ -14,6 +14,13 @@ monitor_daemon — 队列消费哨兵（B方案·后台为脑前台为眼）2026
 import json
 import time
 import threading
+
+# 【fix3#151】心跳断供自动接管属无确认门的自动执行面：接管前需桌面真人拍板
+try:
+    from util_desktop_confirm import require_desktop_confirm
+except Exception:  # 确认工具不可用 = fail-closed，接管永不发生
+    def require_desktop_confirm(msg, endpoint=''):
+        return False
 import traceback
 
 import config as cfg
@@ -44,6 +51,33 @@ def touch():
     """mixin_static poll handler 调用：记录最近一次真实前端 poll 时刻。"""
     global _LAST_POLL_TS
     _LAST_POLL_TS = _now_ms()
+
+
+# 【v8.1 消费端在线名册 2026-11-30】mixin_static poll 时登记本次 poll 携带的 chat_id 集合——
+# 供 collab status 计算「该成员的画布消费端是否在线」（poll_ago_sec<20s=在线）。
+# AI 叫人前先看一眼对方画布开没开，不再盲叫傻等（诊断结论：叫不醒主因=信箱没人收信）。
+# 并发说明：单键 set/get 均为原子操作，无 check-then-act 复合逻辑 → 不新建锁（铁律4）。
+CHAT_PRESENCE = {}   # chat_id -> last_poll_ms
+
+
+def touch_chat(chat_ids):
+    """poll handler 调用：登记本批 chat_id 的最后 poll 时刻（chat_ids 为非空字符串集合）。"""
+    try:
+        now = _now_ms()
+        for cid in (chat_ids or ()):
+            if cid:
+                CHAT_PRESENCE[str(cid)] = now
+    except Exception:
+        log.debug('touch_chat 登记 poll 时刻异常（忽略）', exc_info=True)  # [bare_except] 有痕豁免
+
+
+def presence_ages():
+    """返回 {chat_id: 距上次 poll 的秒数}（深拷贝防遍历中被写脏）。"""
+    now = _now_ms()
+    try:
+        return {str(k): max(0, int((now - v) / 1000)) for k, v in list(CHAT_PRESENCE.items())}
+    except Exception:
+        return {}
 
 def _db_exec(sql, params=(), write=False):
     """DB 访问统一走 cfg._db_lock（与 mixin_static.poll 同一把锁，锁审计通过）。"""
@@ -219,6 +253,18 @@ def _maybe_takeover():
     if _now_ms() - _last_takeover_end < COOLDOWN_MS:
         return
     if not _queue_backlog():
+        return
+    # 【静默模式 2026-12-05】ZF_MONITOR_TAKEOVER=0：不弹确认框、不无头代跑，
+    # 队列等前端回场后自然消费（零丢失）。用户明确不需要此弹窗；默认 1 = 原行为。
+    import os as _os
+    if str(_os.environ.get('ZF_MONITOR_TAKEOVER', '1')).strip() in ('0', 'false', 'False'):
+        return
+    # 【fix3#151】确认门：无头接管=后台自动执行动作，需桌面真人拍板；
+    # 超时/拒绝/非图形环境=放弃本轮接管（保持心跳断供告警，不静默代跑）。
+    if not require_desktop_confirm(
+            '前端心跳已断供且队列有积压，是否允许无头浏览器自动接管消费？',
+            endpoint='monitor-takeover'):
+        _log_event('takeover_denied', 'desktop confirm rejected/timeout')
         return
     _taking_over = True
     _log_event('takeover_start', 'backlog=%s' % _queue_backlog())

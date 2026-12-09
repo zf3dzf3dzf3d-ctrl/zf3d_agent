@@ -43,8 +43,12 @@ console.log('--- 第一层：结构断言 ---');
 
 assert('消毒器不再用正则"过滤"属性（旧 sanTag 的 on* 黑名单已移除）',
     !/\son\[a-z\]\+\\s\*=/.test(md) && md.indexOf('function fallbackOpenTag') !== -1);
-assert('属性白名单 + 显式禁用 style / srcdoc / formaction',
-    md.indexOf("FORBID_ATTR: ['style', 'srcdoc', 'formaction', 'action', 'srcset', 'background']") !== -1);
+// 【fix4 F-21 2026-12-05】断言跟上 keepStyle 三元式（fix3 车道E 引入，原字面列表断言已过时）：
+// style 默认仍禁；keepStyle 豁免仅限第一方富文本出口，且三条放行路径必须共享危险 CSS 剥除。
+assert('属性白名单 + 显式禁用 style（keepStyle 豁免须伴随共享危险 CSS 净化）',
+    md.indexOf("FORBID_ATTR: (opts && opts.keepStyle) ? ['srcdoc', 'formaction', 'action', 'srcset', 'background'] : ['style', 'srcdoc', 'formaction', 'action', 'srcset', 'background']") !== -1
+    && md.indexOf('function dangerousStyleVal') !== -1
+    && md.indexOf('function stripDangerousStyle') !== -1);
 assert('富标签集不再包含表单控件（form/input/button/select/option/label）',
     (function () {
         var m = md.match(/var RICH_TAGS = ([^\n]+);/);
@@ -112,7 +116,7 @@ if (!JSDOM) {
 
         function load(opts) {
             var dom = new JSDOM('<!doctype html><html><head></head><body></body></html>',
-                { runScripts: 'outside-only', url: 'http://127.0.0.1:8620/index.html' });
+                { runScripts: 'outside-only', url: 'http://127.0.0.1:8630/index.html' });
             var w = dom.window;
             w.eval(markedSrc);
             if (!opts.marked) w.eval('window.marked = undefined;');

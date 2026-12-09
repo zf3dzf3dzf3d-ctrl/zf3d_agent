@@ -154,13 +154,36 @@ def _match(rule: Dict[str, str], capability: str, target: str) -> bool:
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _norm_slash(p: str) -> str:
+    """消解 '.'/'..' 段（纯词法归一，不触盘）；绝对路径保留开头 '/'，盘根（如 'E:'）不可再上溯。
+    【fix4 F-07 2026-12-05】原 project_rel 不解析 '..'，'public/../../private/x' 归一后文本仍含
+    '../..'，匹配不上 private/* 类 deny 规则——deny 可被拼写绕过（F-07 实测）。"""
+    absolute = p.startswith('/')
+    out = []
+    for seg in p.split('/'):
+        if seg == '' or seg == '.':
+            continue
+        if seg == '..':
+            if out and out[-1] != '..' and not out[-1].endswith(':'):
+                out.pop()
+                continue
+            if absolute and not out:
+                continue  # 绝对路径上溯越根：钳到根
+            if out and out[-1].endswith(':'):
+                continue  # 盘根之上没有更上层
+        out.append(seg)
+    return ('/' if absolute else '') + '/'.join(out)
+
+
 def project_rel(path: str) -> str:
-    """绝对路径 → 项目根相对路径（正斜杠）；不在项目内的路径原样返回（归一化反斜杠）。
+    """绝对路径 → 项目根相对路径（正斜杠，已消解 '.'/'..' 段）；不在项目内的路径返回归一化后的原路径。
 
     fs 规则的 target 按项目根相对路径书写，调用方必须先用本函数归一化再判定，
-    否则绝对路径形式的调用会绕过规则（M1.3 实测教训）。"""
-    p = str(path or '').replace('\\', '/').strip()
-    root = _REPO_ROOT.replace('\\', '/')
+    否则绝对路径形式的调用会绕过规则（M1.3 实测教训）。
+    【fix4 F-07 2026-12-05】先消 '..' 再做前缀匹配：public/../../private/x 归一为 private/x，
+    deny private/* 不再被拼写绕过。词法归一偏保守——只可能让规则命中更容易，不会漏拦。"""
+    p = _norm_slash(str(path or '').replace('\\', '/').strip())
+    root = _norm_slash(_REPO_ROOT.replace('\\', '/'))
     pl, rl = p.lower(), root.lower()
     if pl.startswith(rl + '/'):
         return p[len(root) + 1:]
@@ -354,7 +377,14 @@ class PolicyEngine(object):
 
         # 【M1.5】不可信内容升级：目标域名曾在不可信内容（浏览器页面等）中出现，
         # 即使规则放行也升级为 ask 交人（full 模式除外——用户显式选择了免审批）
-        if (mode != MODE_FULL and best.action == DECISION_ALLOW and tgt):
+        # 【分级修正 2026-12-05】升级范围收窄到"默认层放行"（layer=default）：
+        # 用户显式写的 allow 规则是主动安全决策，不是可被页面内容诱拐的宽松默认；
+        # 对显式 allow 也升级，等于任何被浏览的网页只要提到该域名，就能隔空打死
+        # 用户白名单（2026-12-05 凌晨实测：bigmodel 被登记进登记簿后，显式 allow
+        # 在标准模式下仍被出域闸拒绝，且登记簿进程内缓存与磁盘互不可见，反复复发）。
+        # 显式规则与降级 fail-ask 语义不变；默认层放行是否长期豁免，随 M1.5 复审裁决。
+        if (mode != MODE_FULL and best.action == DECISION_ALLOW
+                and best.layer == 'default' and tgt):
             try:
                 import util_untrusted as _uu
                 _host = ''

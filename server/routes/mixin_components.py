@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 组件下载（设置面板 - 首次安装可选组件，替代旧版 .安装依赖.bat）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import shutil as _shutil
@@ -10,6 +20,9 @@ from routes._shared import *
 from routes.mixin_base import MixinBase
 
 
+from util_log import get_logger
+
+log = get_logger('components')
 class MixinComponents(MixinBase):
 
     # v5.3.5 安装实时进度共享状态（/api/components/progress 轮询）
@@ -63,8 +76,8 @@ class MixinComponents(MixinBase):
                 for b in data.get('browsers', []):
                     if b.get('name') == 'chromium':
                         return b
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_components.py:L66", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return None
 
     def _chromium_fast_download(self, py, env, log_f, _set_progress):
@@ -148,12 +161,12 @@ class MixinComponents(MixinBase):
                     os.rename(src, expected_dir)
                     try:
                         _shutil.rmtree(dest + '.ext', ignore_errors=True)
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_components.py:L151", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 os.remove(dest)   # 解压成功后清 zip（.zfpart 状态文件由 _DlTask 完成时自清）
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_components.py:L155", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             ok = any(os.path.exists(x) for x in exe_cands)
             if not ok:
                 log_f.write('[fast-dl] 解压后未找到 chrome.exe\n')
@@ -163,8 +176,8 @@ class MixinComponents(MixinBase):
             try:
                 log_f.write('[fast-dl] EXC %r\n' % e)
                 log_f.flush()
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_components.py:L166", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             return False
 
 
@@ -193,8 +206,8 @@ class MixinComponents(MixinBase):
                 if line.startswith('{'):
                     res = json.loads(line)
                     break
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_components.py:L196", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         groups = []
         for g in self.COMPONENT_GROUPS:
             missing = [m for m in g['imports'] if not res.get(m)]
@@ -224,8 +237,8 @@ class MixinComponents(MixinBase):
                 with open(os.path.join(BASE_DIR, 'private', 'component_install.log'),
                           'a', encoding='utf-8', errors='replace') as _f:
                     _f.write('\n[HANDLER-ERROR] ' + _tb.format_exc())
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_components.py:L227", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self.INSTALL_PROGRESS['running'] = False
             self.INSTALL_PROGRESS['ok'] = False
             self.INSTALL_PROGRESS['phase'] = 'error'
@@ -233,8 +246,8 @@ class MixinComponents(MixinBase):
             self.INSTALL_PROGRESS['error'] = str(e)
             try:
                 self._send_json({'ok': False, 'error': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_components.py:L236", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _components_install_impl(self):
         try:
@@ -348,14 +361,14 @@ class MixinComponents(MixinBase):
                 try:
                     with open(log_path, 'a', encoding='utf-8', errors='replace') as f:
                         f.write('\n[ERROR] ' + str(e))
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_components.py:L351", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             finally:
                 self.INSTALL_PROGRESS['running'] = False
                 try:
                     os.remove(running_flag)
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_components.py:L357", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
         if os.path.exists(running_flag):
             self._send_json({'ok': False, 'error': '已有安装任务在进行中，请稍候'}, 409)
@@ -443,8 +456,8 @@ class MixinComponents(MixinBase):
                 try:
                     total += os.path.getsize(os.path.join(cur, fn))
                     count += 1
-                except OSError:
-                    pass
+                except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_components.py:L446", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return total, count
 
     def _scan_pycache(self, base):
@@ -467,8 +480,8 @@ class MixinComponents(MixinBase):
                     try:
                         total += os.path.getsize(os.path.join(cur, fn))
                         count += 1
-                    except OSError:
-                        pass
+                    except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_components.py:L470", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return total, count
 
     def _handle_plugins_center_clean(self):
@@ -509,8 +522,8 @@ class MixinComponents(MixinBase):
                                 freed += os.path.getsize(fp)
                                 os.remove(fp)
                                 count += 1
-                            except OSError:
-                                pass
+                            except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                                _dbg("server/routes/mixin_components.py:L512", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             elif key == 'smoke':
                 root = os.path.normpath(os.path.join(base, target['rel']))
                 data_dir = os.path.join(root)
@@ -528,8 +541,8 @@ class MixinComponents(MixinBase):
                         else:
                             try:
                                 os.remove(p)
-                            except OSError:
-                                pass
+                            except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                                _dbg("server/routes/mixin_components.py:L531", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                         freed += s
                         count += c
             else:

@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """
 朱峰智能体无限 - SQLite 数据服务
-纯 Python 标准库实现，无第三方依赖。
+核心以 Python 标准库实现；第三方依赖清单见 requirements.txt（新机部署先
+pip install -r requirements.txt）。
 
 版本号: 从 private/version.json 读取（唯一配置源）
 端口号: 从 private/port.json    读取（唯一配置源）
@@ -93,7 +94,7 @@ def _load_version():
         try:
             os.makedirs(os.path.dirname(VERSION_JSON_PATH), exist_ok=True)
             with open(VERSION_JSON_PATH, 'w', encoding='utf-8') as f:
-                json.dump({'version': '6.2.0'}, f, ensure_ascii=False, indent=4)
+                json.dump({'version': '6.3.0'}, f, ensure_ascii=False, indent=4)
             log.info('[配置] 已自动生成默认版本配置: %s' % VERSION_JSON_PATH)
         except Exception as e:
             raise SystemExit('[配置错误] 无法创建版本配置文件 %s: %s' % (VERSION_JSON_PATH, e))
@@ -112,14 +113,14 @@ def _load_port():
     if not os.path.exists(PORT_JSON_PATH):
         _default = {
             "host": "127.0.0.1",
-            "_comment": "【端口段约定】6.2.0 用 8620-8630 段，与 5.8.x（8580-8585）、5.7.x（8570-8574）、5.5.x（8555-8559）互不冲突",
-            "api_port": 8620,
-            "ws_port": 8621,
-            "tts_stream": {"enabled": True, "port": 8622},
-            "remote_ws_port": 8623,
+            "_comment": "【端口段约定】6.3.0 用 8630-8635 段，与 5.8.x（8580-8585）、5.7.x（8570-8574）、5.5.x（8555-8559）互不冲突",
+            "api_port": 8630,
+            "ws_port": 8631,
+            "tts_stream": {"enabled": True, "port": 8632},
+            "remote_ws_port": 8633,
             "auth_token": "",
-            "ai_proxy_port": 8624,
-            "plaza_ws_port": 8625,
+            "ai_proxy_port": 8634,
+            "plaza_ws_port": 8635,
         }
         try:
             os.makedirs(os.path.dirname(PORT_JSON_PATH), exist_ok=True)
@@ -167,6 +168,21 @@ def _load_port():
             raise SystemExit('[配置错误] %s 中 host 必须是非空字符串，当前值: %r' % (PORT_JSON_PATH, v))
         return v.strip()
 
+    # 【审计#73·delta 2026-12-04】通配监听面集中告警：host 改成 0.0.0.0/:: 后
+    # API、WS、静态文件、uploads 全线监听面一起暴露到局域网/公网，此前只在
+    # port.json 里静悄悄改一行、无任何集中提示。此处对最终生效 host 做显式
+    # 大声警告（不禁止——用户可能刻意要局域网访问，但必须知道自己在干什么）。
+    # 位置注记：必须在 _req_host 定义之后调用（原在定义前调用，UnboundLocalError 导致整库 import 失败、服务起不来，2026-12-04 修复）。
+    _final_host = _req_host(_env_host)
+    if _final_host in ('0.0.0.0', '::', '*', '') or _final_host.lower() in ('any', 'all'):
+        log.warning('=' * 72)
+        log.warning('[安全警告] 当前监听地址为通配(%s)：全部 HTTP/WS 接口、项目文件、'
+                    'uploads 附件均对局域网/公网可见！' % _final_host)
+        log.warning('[安全警告] 若仅本机使用，请把 %s 的 host 改回 "127.0.0.1"；'
+                    '对外暴露时务必设置 auth_token（当前%s）。' % (
+                        PORT_JSON_PATH, '已设置' if (data.get('auth_token') or '').strip() else '未设置——强烈建议设置'))
+        log.warning('=' * 72)
+
     return {
         'api_port': _req_int('api_port', _env_api),
         'ws_port':  _req_int('ws_port', _env_ws),
@@ -176,6 +192,15 @@ def _load_port():
 
 # 统一对外暴露的常量
 VERSION    = _load_version()
+
+# 【重启黄条 2026-12-03 bravo·d954收敛项①】进程身份标识：
+# boot_id=进程PID——真重启(新进程)PID必变；热重载(同进程刷新代码)PID不变。
+# 前端守护轮询 /api/health 对 boot_id 做差分，变了即弹「后台已重启」黄条提醒刷新。
+try:
+    BOOT_ID = str(os.getpid())
+except Exception:
+    BOOT_ID = ''                    # 极端环境取不到PID：留空，前端跳过比对不误报
+STARTED_AT = int(time.time())       # 本进程启动时刻（秒级时间戳），黄条显示「何时重启」
 _PORT_CFG  = _load_port()
 PORT       = _PORT_CFG['api_port']   # 兼容旧代码（很多地方用 PORT）
 WS_PORT    = _PORT_CFG['ws_port']
@@ -191,7 +216,7 @@ def get_ai_proxy_port():
     """AI 代理网关(ai_proxy.py)端口统一解析，与代理侧/服务端 _proxy_port 逐字等价：
       1) 环境变量 AI_PROXY_PORT
       2) private/port.json 的 ai_proxy_port 字段（唯一真源）
-      3) 兜底默认 8624（6.2.0 端口段，与首装模板一致）
+      3) 兜底默认 8634（6.3.0 端口段，与首装模板一致）
 
     所有『需要连本机 AI 网关』的调用方（zf_billing / zf_proxy_billing /
     mixin_zf3d / zf3d_commands）都必须走本函数，使『连网关的端口』与
@@ -212,7 +237,7 @@ def get_ai_proxy_port():
             return _v
     except Exception:
         pass
-    return 8624
+    return 8634
 
 
 def _load_app_config():
@@ -366,8 +391,14 @@ class _TimeoutLock:
         self.release()
         return False
 
-# 【卡顿优化 2026-10-11】30s→5s：等待锁太久（>5s）多半已异常，快速失败+前端提示，比让用户白等 30s 好
-_db_lock = _TimeoutLock(5.0)
+# 【P0#64 修复 2026-12-04·双锁分叉根治（echo 车道，审计 #64）】
+# reload(config) 会重跑模块级代码：旧写法每次热重载都新建一把 _TimeoutLock，
+# 已 `from config import _db_lock` 拿到旧锁引用的模块（db.py/employee_scheduler.py 等）
+# 与新锁并存 → 两把锁各串行一半写请求，SQLite 写互斥失效（审计 #64 双锁分叉）。
+# 哨兵保锁：importlib.reload 复用原模块 globals，此处已有实例则直接沿用——
+# 全进程自首次 import 起永远只有这一把 _TimeoutLock，热重载不再产生第二把。
+# （hot_reload._restore_module_state 的旧锁写回逻辑因此退化为 no-op 兜底，语义不变。）
+_db_lock = globals().get('_db_lock') or _TimeoutLock(5.0)
 
 # SSE 心跳间隔（秒）—— 默认 10s
 # 设太短（<5s）浪费连接；设太长（>20s）部分反向代理会在空闲 30s 时切断

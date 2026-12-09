@@ -43,10 +43,16 @@ def _load_auth_token():
 
 def _generate_auth_token():
     """空 token 时自动生成随机 token 并持久化到 port.json（首次启动自动开启认证）。
-    跨进程防竞态：msvcrt 文件锁串行化 + 双检（拿到锁后先回读，别的进程可能已生成）。"""
+    跨进程防竞态：文件锁串行化 + 双检（拿到锁后先回读，别的进程可能已生成）。
+    【2026-12-03 GitHub issue #89 修复】原直接 import msvcrt（裸导入），且
+    except OSError 捕不到 ModuleNotFoundError——Linux/macOS 无 msvcrt，异常冒泡
+    走兜底临时 token，每次重启必变、所有前端会话失效。现统一走
+    platform_compat.lock_file/unlock_file（Windows=msvcrt.locking / 其他平台=fcntl.flock）。"""
     import json
     import secrets
-    import time
+
+    from platform_compat import lock_file, unlock_file
+
     lock_path = PORT_JSON_PATH + '.tokenlock'
     try:
         data = {}
@@ -57,16 +63,7 @@ def _generate_auth_token():
         lock_f = open(lock_path, 'a+')
         try:
             # 最多等 5 秒拿锁；锁内先双检，避免多进程各自生成不同 token 互相覆盖
-            deadline = time.time() + 5
-            while True:
-                try:
-                    import msvcrt
-                    msvcrt.locking(lock_f.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.time() > deadline:
-                        break
-                    time.sleep(0.05)
+            lock_file(lock_f, timeout=5)
             # 双检：锁内回读，若已有 token 则复用
             existing = _load_auth_token()
             if existing:
@@ -83,12 +80,7 @@ def _generate_auth_token():
             log.info('[security] 未设置 auth_token，已自动生成并写入 %s（请妥善保管）' % PORT_JSON_PATH)
             return token
         finally:
-            try:
-                import msvcrt
-                lock_f.seek(0)
-                msvcrt.locking(lock_f.fileno(), msvcrt.LK_UNLCK, 1)
-            except Exception:
-                pass
+            unlock_file(lock_f)
             lock_f.close()
     except Exception as e:
         # 写入失败时使用进程内临时 token（本次运行有效），避免裸奔
@@ -135,15 +127,23 @@ def _is_cross_site_browser_request(handler):
         if origin:
             # Origin 非空则必须是本服务自己的源（localhost/127.0.0.1 任意端口）
             host = (handler.headers.get('Host') or '').strip()
-            m = re.match(r'^https?://([^/:]+)(?::\d+)?$', origin, re.I)
+            m = re.match(r'^https?://([^/:]+)(?::(\d+))?$', origin, re.I)
             if not m:
                 return True
-            ohost = m.group(1).lower()
+            ohost = (m.group(1) or '').lower()
+            oport = m.group(2) or ''
             if ohost not in ('localhost', '127.0.0.1', '[::1]', '::1'):
                 return True
-            if host and host.split(':')[0].lower() not in ('localhost', '127.0.0.1', '[::1]', '::1'):
-                return True
-            return False  # 本机自己的 Origin，放行
+            if host:
+                # 【审计#16 2026-12-04】跨端口 CSRF 收口：Origin 端口必须与 Host
+                # 端口一致。原实现本机任意端口都算可信源，同机其他端口上被攻破
+                # /恶意的服务页面可借"本机 Origin"打本服务写端点。
+                hm = (re.match(r'^\[(.+?)\]:(\d+)$', host)
+                      or re.match(r'^([^:]+):(\d+)$', host))
+                hport = hm.group(2) if hm else ''
+                if oport != hport:
+                    return True
+            return False  # 本机自己同端口的 Origin，放行
         sfs = (handler.headers.get('Sec-Fetch-Site') or '').strip().lower()
         if sfs in ('cross-site', 'same-site', 'nested-cross-site'):
             # same-site：同站不同源（如别的端口），同样不可信
@@ -190,6 +190,23 @@ def check_request_token(handler):
     纯命令行工具调用（无 Origin/Sec-Fetch-Site 头）不受影响。
     返回 True=放行, False=已发送 403 响应。"""
     if _is_loopback_request(handler):
+        # 【渗透修复 2026-12-01 bravo·V2】DNS rebinding 纵深加固：
+        # 回环放行还要求 Host 头同为回环地址。浏览器子资源请求（如 <img>/<script>）
+        # 不带 Origin 头，若恶意页把域名 A 记录指到 127.0.0.1，Host 头即为攻击域名——
+        # 仅凭跨站检测拦不住这类形态。正常本机访问 Host 恒为 127.0.0.1/localhost，零误伤；
+        # 局域网/外网访问走下方 token 分支，不受本检查影响。
+        _host_raw = (handler.headers.get('Host') or '').strip().lower()
+        if _host_raw.startswith('['):
+            # IPv6 字面量：[::1]:8630 → 取 [] 内地址（split(':') 会误切，须按 ] 剥）
+            _host = _host_raw.split(']')[0].lstrip('[') if ']' in _host_raw else _host_raw
+        else:
+            _host = _host_raw.rsplit(':', 1)[0]
+        if _host and _host not in ('localhost', '127.0.0.1', '::1'):
+            try:
+                handler._send_json({'ok': False, 'error': 'Forbidden: non-loopback Host on loopback request (DNS rebinding?)'}, 403)
+            except Exception:
+                pass
+            return False
         if _is_cross_site_browser_request(handler):
             try:
                 handler._send_json({'ok': False, 'error': 'Forbidden: cross-site request to loopback is not allowed'}, 403)
@@ -245,9 +262,28 @@ def auth_cookie_header(handler=None):
 
 # ===== SSRF 防护 =====
 
-def is_safe_public_url(url, _depth=0):
+# 云元数据端点 hostname 显式黑名单（C6 2026-12-06 alpha 纵深补强）：
+# metadata.goog 是 Google 官方短域名（.goog TLD），不匹配下方 .internal 后缀规则，
+# 纯 DNS 解析层拦不住 hostname 语义；169.254.169.254 显式列出便于日志定位。
+# 【C6 公共层统一出口】本函数现为 shell(run.py 文本闸语义对齐)/net/browser_control
+# 三链路共用真源；ZF_SSRF_ALLOW=1 全局逃生口与 run.py 同语义（默认关，审计注意）。
+_SSRF_META_HOSTS = {'169.254.169.254', 'metadata.google.internal', 'metadata.goog'}
+
+
+def is_safe_public_url(url, _depth=0, dns_fail='deny'):
     """仅允许 http/https 且解析出的 IP 不是本机/内网/链路本地。
-    抓取公网网页完全不受影响。"""
+    抓取公网网页完全不受影响。
+    dns_fail 语义（C6 2026-12-06 alpha，本机实测 wikipedia.org 间歇解析失败）：
+    - 'deny'（默认）：DNS 解析失败 → 拒。服务端代理/抓取链路用，fail-closed。
+    - 'allow'：DNS 解析失败 → 放行（后续连接自然失败，浏览器报 DNS 错误页，
+      无任何网络行为发生故无泄漏面）。浏览器入口闸用，避免国内网络常态性
+      解析抖动把用户正常上网误伤成"安全拦截"。
+    DNS rebinding 说明：本函数是"连接前"解析校验（存在 TOCTOU 窗口），
+    窗口补位由上层负责——net 链路对 redirect final_url 复检（net.py 已有），
+    浏览器链路由引擎层导航 route 闸对每个导航请求复检
+    （browser_plugin/engine.py _install_nav_guard，C6 配套）。"""
+    if os.environ.get('ZF_SSRF_ALLOW') == '1':
+        return True
     if _depth > 3:
         return False
     try:
@@ -260,7 +296,14 @@ def is_safe_public_url(url, _depth=0):
         # 明确的本机名
         if host in ('localhost',) or host.endswith('.local') or host.endswith('.internal'):
             return False
-        infos = socket.getaddrinfo(host, None)
+        if host in _SSRF_META_HOSTS:
+            return False
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except Exception:
+            # DNS 解析失败：默认 fail-closed（服务端语义）；dns_fail='allow'
+            # 时放行——此时无任何连接发生，交给调用方自然失败（浏览器报 DNS 错误）
+            return str(dns_fail).lower() == 'allow'
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])
             if (ip.is_private or ip.is_loopback or ip.is_link_local
@@ -347,12 +390,18 @@ def is_blocked_system_path(path, for_write=False):
                               但不允许读回——读回等于把全部密钥交给模型。2026-11-24 收紧：此前读写都放行。
                               要看配置走掩码接口 /api/models/config。
     for_write=True 表示调用方接下来要做的是写操作（写入 / 移动 / 撤销）。
-    路径算不出来（异常）按“不拦截”返回 False，与历史行为一致。"""
+    路径算不出来（异常）按“拦截”返回 True（2026-12-04 delta·审计#72 改 fail-closed）：
+    os.path.abspath 是纯字符串操作几乎不可能抛异常，此分支一旦触发说明输入极端畸形
+    （非字符串对象/超长路径等），此时放行等于给畸形路径绕过黑名单留口子，故按拦截处理。"""
     _init_blocked()
     if not path:
         return False
     try:
-        p = os.path.abspath(str(path)).rstrip('\\').lower()
+        # 【fix2#36 2026-12-04 delta车道】realpath 解析 symlink/junction 后再比对：
+        # 仅 abspath 是纯字符串归一化，指向敏感区的 junction（如 C:\Users\X\win-link
+        # → C:\Windows）会以表面路径绕过前缀黑名单（审计#36 残余：symlink 穿透）。
+        # realpath 对不存在的路径安全（返回规范化字面路径），不改变正常文件行为。
+        p = os.path.realpath(os.path.abspath(str(path))).rstrip('\\').lower()
         # 【安全加固】剥离 Win32 命名空间前缀后再比对：\\?\C:\Windows 这类形态
         # os.path.abspath 不会归一化，原样带着 \\?\ 前缀会绕过前缀黑名单；
         # \\?\UNC\server\share 需还原成 \\server\share 再比。
@@ -361,7 +410,10 @@ def is_blocked_system_path(path, for_write=False):
         elif p.startswith('\\\\?\\'):
             p = p[4:]
     except Exception:
-        return False
+        # 【审计#72 fail-closed】归一化失败按拦截（原 return False 是 fail-open：
+        # 畸形路径反而放行）。调用方（fs 路由等）已把"守卫异常"处理为 403，
+        # 本分支收紧不会炸正常功能——正常路径永远走不到这里。
+        return True
     allow = _PRIVATE_RW + (_PRIVATE_WRITE_ONLY if for_write else [])
     for a in allow:
         if p == a or p.startswith(a + os.sep):

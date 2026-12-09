@@ -341,6 +341,18 @@ Object.assign(App, {
                 var curRe = _isLang ? curReasoning() : '';
                 // 【按用户要求】无当前强度值（非语言分类/该模型无档位）时隐藏，不显示空白下拉
                 if (!curRe || !reList.length) { _hideReInput(); return; }
+                // 【重复显示修复 2026-12-07】若该下拉已被彩色滑块接管（data-zfcs），
+                // 业务侧只更新 options/value，不得把原生 select 重新 display 出来——
+                // 否则会出现「下拉 + 滑块」双控件同框；滑块重建由其 MutationObserver 自动触发。
+                if (reInput.getAttribute('data-zfcs')) {
+                    reInput.style.display = 'none';
+                    reInput.innerHTML = reList.map(function (it) {
+                        return '<option value="' + it.value + '">' + it.label + '</option>';
+                    }).join('');
+                    reInput.value = curRe;
+                    if (window.ZFColorSlider) ZFColorSlider.mount(reInput, { accent: '#5a8dff' });
+                    return;
+                }
                 reInput.style.display = '';
                 var hasCur = reList.some(function (it) { return it.value === curRe; });
                 var reHtml = reList.map(function (it) {
@@ -352,6 +364,8 @@ Object.assign(App, {
                 }
                 reInput.innerHTML = reHtml;
                 reInput.value = curRe;
+                // 【B线·彩色滑块】思考强度列升级为拖拽低调彩色滑块（zf-color-slider-select.js）
+                if (window.ZFColorSlider) ZFColorSlider.mount(reInput, { accent: '#5a8dff' });
             }
 
             // ---- 【浮层挂载】菜单脱离输入行外壳，挂到 body 顶层 ----
@@ -468,7 +482,7 @@ Object.assign(App, {
                 // 拉取成功后重新加载配置并重渲染，模型 ID/思考强度跟随刷新；失败静默保持现状
                 if (!btn._zfRefreshing) {
                     btn._zfRefreshing = true;
-                    fetch('/api/models/refresh', { method: 'POST' })
+                    fetch('/api/models/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) })
                         .then(function(res) { return res.json(); })
                         .then(function(r) {
                             if (r && r.ok && typeof Models.load === 'function') {
@@ -726,6 +740,23 @@ Object.assign(App, {
                     chat._cleanup.listeners.push({ target: document, event: 'click', handler: handler });
                 }
             })();
+            /* 【点外不关修复 2026-12-07】快速创建条（#qcQuickBar）对条内 mousedown/click 一律
+               stopPropagation（app-quick-create.js 语音委托分流），本文件上方 document 冒泡层
+               click 关闭监听收不到事件 → 面板打开时点条内其他位置（输入框/附件区）面板不关。
+               补 document 捕获层 pointerdown：捕获层先于条内 stopPropagation 执行，天然免疫；
+               语义仍是「点击外部」（pointerdown 即视为点击意图，选区拖拽中面板先收起，无副作用）。
+               同步登记 _cleanup.listeners（带 capture 标记，chatbox-06 移除时补传第三参）防泄漏。 */
+            (function() {
+                var pdHandler = function(e) {
+                    if (!menu.hidden && !wrap.contains(e.target) && !menu.contains(e.target)) {
+                        menu.hidden = true;
+                    }
+                };
+                document.addEventListener('pointerdown', pdHandler, true);
+                if (chat && chat._cleanup && Array.isArray(chat._cleanup.listeners)) {
+                    chat._cleanup.listeners.push({ target: document, event: 'pointerdown', handler: pdHandler, capture: true });
+                }
+            })();
         },
 
         // ===== 拖拽头部排除区域（底部选择器不参与拖拽） =====
@@ -779,7 +810,8 @@ Object.assign(App, {
             var self = this;
             this.chatBoxes.forEach(function(c) { c.el.classList.remove('active'); });
             box.classList.add('active');
-            box.style.zIndex = ++this.zCounter;
+            /* 【z序规则 2026-12-01】协作窗 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+            box.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(box, ++this.zCounter) : (++this.zCounter);
             // 【5.1.0 修复】记住最后激活的对话（UserSettings JSON 持久化），刷新/重开后恢复聚焦
             try {
                 if (window.UserSettings && UserSettings.set) UserSettings.set('last_active_chat_id', box.id);
@@ -792,7 +824,9 @@ Object.assign(App, {
                 requestAnimationFrame(function () {
                     if (!box.isConnected) return;
                     if (!box.classList.contains('collapsed') && box.offsetWidth >= 280 && box.offsetHeight >= 200) {
-                        self.rememberBoxSize(box.offsetWidth, box.offsetHeight);
+                        /* 【2026-12-05 bravo 修时序窗】启动恢复期 activate 的双 rAF 回调可能跑在 chatbox-00（rememberBoxSize 定义方）
+                           网络加载完成之前，self.rememberBoxSize 暂不存在→抛错打断 createChatBox 链（无头页实测 67 连错→opened 0）。加 typeof 守卫根除。 */
+                        if (typeof self.rememberBoxSize === 'function') self.rememberBoxSize(box.offsetWidth, box.offsetHeight);
                         /* 专注模式守卫：host 中的对话是全屏宽，不得把该尺寸持久化为默认对话尺寸（与 rememberBoxSize / chatbox-03 同规则） */
                         if (!(document.body && document.body.classList.contains('zf-focus'))) {
                             try { if (window.UserSettings && UserSettings.setChatPreferences) UserSettings.setChatPreferences(null, { w: box.offsetWidth, h: box.offsetHeight }, null); } catch (e) {}
@@ -994,7 +1028,11 @@ Object.assign(App, {
             });
             liveBoxes.forEach(function(chat) {
                 if (chat.el) self._updateNavArrowStatus(chat.el, chat);
-                if (chat.el) self._updateSuccessArrows(chat.el, chat);
             });
+            // 【性能修复 2026-12-05 FPS攻坚·alpha】_updateSuccessArrows(box,chat) 内部与 box/chat 无关，
+            // 只是全局「查看成功」按钮刷新（_updateReviewButton 会遍历全部 chatBoxes）。
+            // 旧代码在循环里每窗调一次 → 30 窗时每轮做 30 次全量收集+DOM 写，持续掉帧。
+            // 改为循环外只调一次，行为等价（全局状态最后一次调用生效）。
+            if (liveBoxes.length) self._updateSuccessArrows(null, null);
         },
 });

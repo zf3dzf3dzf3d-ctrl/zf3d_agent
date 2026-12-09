@@ -2,13 +2,60 @@
   "id": "route.collab",
   "name": "多路协作报话通道（一期转正版，旧称通气）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "tool",
-  "entry": { "py": "main.py" },
-  "capabilities": ["log.write", "http.route", "event.use", "ui.mount"],
-  "mounts": { "httpRoute": "/api/plugin/collab/dispatch", "uiSlot": "banner" },
+  "entry": {
+    "py": "main.py"
+  },
+  "mounts": {
+    "httpRoute": "/api/plugin/collab/dispatch",
+    "uiSlot": "banner"
+  },
   "provides": "collab_channel",
   "depends": [],
   "description": "策划案 v3.3 A1 一期转正：collab_channel 通道（组注册/say 配额/L1 合成/token-ack/档案落盘）+ collab_inject hear 注入钩子（pool_worker.run_upstream 顶层，流式双形态）+ /api/plugin/collab/dispatch 派出建组接口 + L1 心跳（每轮请求自动给同伴合成动向提要）。setup 即 enable()（flag 常开）；teardown 关闭零残留。",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "listens-events",
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "写运行日志",
+      "注册 HTTP 路由（扩大攻击面）",
+      "订阅内核事件",
+      "挂载 UI 面板"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.collab/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:b31633aed59529aad27e7e35c83d25c44146482617d43da2d7134e22317684ee",
+    "sig": "4/KnOo2yBCs8fTMZk6A0S84rS/4wRB3ojCvz9NRa7mACcXmpMXFkeD1yztjbO+uBd07jtJ+ipJJyeN+uHWfZAA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "log.write",
+    "http.route",
+    "event.use",
+    "ui.mount"
+  ],
+  "exposes": {
+    "routes": [
+      "/httpRoute",
+      "/uiSlot"
+    ]
+  }
 }

@@ -313,11 +313,17 @@
 
   function scanAll() {
     try {
+      if (document.hidden) return; /* 【FPS攻坚 2026-12-05】后台标签零开销：页面不可见时不收集不渲染 */
       var boxes = (typeof App !== 'undefined' && Array.isArray(App.chatBoxes)) ? App.chatBoxes
         : (window.Store && Store.getChatBoxes ? Store.getChatBoxes() : []);
       if (!Array.isArray(boxes)) return;
       boxes.forEach(function (chat) {
         var text = _collectChatText(chat);
+        /* 【FPS攻坚 2026-12-05】文本签名缓存：窗口文本没变就跳过 parse+render。原先每2s对全部窗口×全部
+           .msg.ai 消息跑 textContent 收集+3组正则+重写DOM，窗口多/消息多/运行久时开销线性放大=卡顿主嫌。
+           球对新消息的响应延迟不变（≤一个扫描周期），chat 对象销毁时签名随对象丢弃，无泄漏。 */
+        if (chat.__mileSig === text) return;
+        chat.__mileSig = text;
         var found = _parse(text);
         if (found) _merge(_chatMilestone(chat), found);
         _render(chat);
@@ -335,9 +341,9 @@
       /* v12 修复：row1 的 overflow:hidden 会裁剪 22px 球体上下沿，track 改挂 fixed 定位不可行，改为对球本体加 padding 缓冲并显式豁免裁剪 */
       '.chatbox-header-row1 > .zf-mile-track{overflow:visible !important}' +
       '.zf-mile-ball{pointer-events:auto;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;' +
-        'font-size:9.5px;font-weight:700;color:#fff;letter-spacing:-.5px;overflow:hidden;cursor:pointer;user-select:none;' +
+        'font-size:10px;font-weight:700;color:#fff;letter-spacing:-.5px;overflow:hidden;cursor:pointer;user-select:none;' +
         'opacity:.32;filter:grayscale(.75);transition:opacity .25s,filter .25s,box-shadow .25s,transform .15s;background:rgba(255,255,255,.10)}' +
-      '.zf-mile-ball.zf-mile-sm{font-size:8px}' +
+      '.zf-mile-ball.zf-mile-sm{font-size:10px}' +
       '.zf-mile-ball:hover{transform:scale(1.18)}' +
       '.zf-mile-ball[data-state="lit"]{opacity:1;filter:none;animation:zfMileBreath 2s ease-in-out infinite}' +
       '.zf-mile-ball[data-state="faded"]{opacity:.55;filter:none}' +
@@ -374,7 +380,7 @@
   }
 
   injectStyle();
-  setInterval(scanAll, 2000);
+  setInterval(scanAll, 4000); /* 【FPS攻坚 2026-12-05】2s→4s：里程碑解析晚2秒无感知，扫描开销减半 */
   document.addEventListener('DOMContentLoaded', scanAll);
   window.ZFMileBalls = { ingest: _ingest, scan: scanAll, parse: _parse, closeCard: _closeCard, get lastScanMiss() { return _scanMiss; } };
 })();

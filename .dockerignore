@@ -1,0 +1,48 @@
+# 朱峰智能体无限 · Docker 构建上下文裁剪（alpha 席·跨平台与部署攻坚 2026-12-05）
+# 铁律：private/（用户隐私/记忆/密钥）绝不入镜像——HTTP 不可直读区更不允许被打进分层。
+# 第二铁律：python/（嵌入式运行时）是 Windows 原生发行物，容器用官方 python:3.11-slim，体积/隔离/安全全优。
+
+# === 隐私红线（绝对不入镜像） ===
+private/
+server/logs/
+server/crash.log
+server/*.log
+*.log
+
+# === 运行时生成物（不属于源码） ===
+server/data/
+server/data/swarm_pipeline/
+zf-data/
+git snapshots/
+*.pyc
+__pycache__/
+**/__pycache__/
+*.bak
+tools/quality/.cache/
+
+# === Windows 原生物（容器不用） ===
+python/
+*.bat
+*.ps1
+*.exe
+*.dll
+*.ico
+
+# === 版本控制与 CI 自身 ===
+.git/
+.github/
+*.md
+!README*.md
+!public/**/*.md
+matrix/
+tmp/
+node_modules/
+
+# === 通配白名单：防误切运行时资产 ===
+# *.ico 会切掉 public/ 下 favicon.ico（浏览器 404）；*.md 会切掉 public/prompts/ 提示词库
+!public/**/*.ico
+
+# === 构建产物缓存 ===
+.ruff_cache/
+.pytest_cache/
+coverage/

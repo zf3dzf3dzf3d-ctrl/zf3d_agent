@@ -1,0 +1,37 @@
+{
+  "id": "ui.ikernel",
+  "name": "i内核（Rust 内核实例管理器）",
+  "version": "0.2.0",
+  "spec": 3,
+  "type": "ui",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "ui_ikernel",
+  "depends": [],
+  "description": "i内核 Dock 图标与管理窗口（charlie 2026-12-03 用户夜令：图标可见/可用/可派多个）：实例列表/一键派生/工具调用台/优雅停机，走 /api/ikernel/* 后端（server/routes/domain_ikernel.py）驱动 i-kernel-poc.exe 多实例",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:ed7bf9293b2434443a767732b41fa8241645903ce59ac7f4cdd9701a71ff49d9",
+    "sig": "nHGTEaepGfZtyQjvdepSWSZ6tCp2/GibiuxBugmaGFKwm8FbpzrM5dp2DCyYJPicdkUDf2O3PHv7EIirG9V/AA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
+}

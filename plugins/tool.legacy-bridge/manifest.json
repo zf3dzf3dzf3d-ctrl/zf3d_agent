@@ -1,23 +1,45 @@
-﻿{
-    "spec":  1,
-    "id":  "tool.legacy-bridge",
-    "name":  "旧轨桥接插件（绞杀者过渡）",
-    "version":  "1.0.0",
-    "zfVersion":  "\u003e=5.8.0",
-    "type":  "tool",
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "depends":  [
-
-                ],
-    "capabilities":  [
-                         "tool.register",
-                         "log.write"
-                     ],
-    "mounts":  {
-                   "toolCategory":  "系统"
-               },
-    "config":  null,
-    "description":  "旧版桥接：把旧版 server 的经典工具映射为插件工具，保证老功能可用，建议保持启用。"
+{
+  "spec": 3,
+  "id": "tool.legacy-bridge",
+  "name": "旧轨桥接插件（绞杀者过渡）",
+  "version": "1.0.0",
+  "zfVersion": ">=5.8.0",
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "mounts": {
+    "toolCategory": "系统"
+  },
+  "config": null,
+  "description": "旧版桥接：把旧版 server 的经典工具映射为插件工具，保证老功能可用，建议保持启用。",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "registers-tools",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册可执行工具（有行为面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:b873fe35fae834ff323c34dc3077fdc6bdde567c5bd650befb6df92475b2c2b9",
+    "sig": "q555eDvO/xIz2mDBty+do6fDxSrVCNYjH+9Ys0KVQT82WEPW/gPLW19Srw4LhNazD92Cw0F2BBNvs0QIkYayBw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "log.write"
+  ],
+  "exposes": {
+    "routes": [
+      "/toolCategory"
+    ]
+  }
 }

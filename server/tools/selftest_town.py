@@ -12,7 +12,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # server/
 ROOT = os.path.dirname(ROOT)  # 项目根
 EV = os.path.join(ROOT, "private", "记忆", "小镇", "events.jsonl")
-BASE = "http://127.0.0.1:8620"
+BASE = "http://127.0.0.1:8630"
 PASS = True
 
 print("[1/3] events.jsonl check")

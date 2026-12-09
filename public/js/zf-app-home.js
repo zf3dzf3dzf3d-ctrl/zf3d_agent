@@ -94,9 +94,11 @@
       '</div>';
     box.querySelector('#ihomeSave').onclick = function () { save(); };
     box.querySelector('#ihomeDel').onclick = function () {
-      if (!confirm('确定删除「' + d.name + '」？')) return;
-      apiPost({ id: d.id, deleted: true }).then(function (res) {
-        if (res.ok) { selId = null; load(); }
+      _dlgConfirm('确定删除「' + d.name + '」？').then(function (ok) {
+        if (!ok) return;
+        apiPost({ id: d.id, deleted: true }).then(function (res) {
+          if (res.ok) { selId = null; load(); }
+        });
       });
     };
   }

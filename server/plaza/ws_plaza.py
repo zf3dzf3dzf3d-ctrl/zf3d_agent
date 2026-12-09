@@ -3,7 +3,7 @@
 """
 智能体广场 · WS 广播服务（一期 MVP，纯标准库）
 实现模式复制自 server/remote/ws_server.py @ commit 3f65072（握手/帧解析已抽共享模块 server/common/ws_frame.py）。
-监听端口: 默认 8625（private/port.json 的 plaza_ws_port 可覆盖；端口冲突则跳过启动不拖死主服务。
+监听端口: 默认 8635（private/port.json 的 plaza_ws_port 可覆盖；端口冲突则跳过启动不拖死主服务。
 历史注：5.8.x 时代曾用 8586——8585 = api_port+5 被 health_liveness 探针占用）
 
 协议（JSON 六种消息，先定协议后写码 · 策划案v3 第三节）:
@@ -68,7 +68,7 @@ try:
 except Exception:
     HOST = '127.0.0.1'
 
-PLAZA_PORT = 8625  # 兜底默认与 6.2.0 端口段一致；真源 private/port.json 的 plaza_ws_port（历史：曾用 8586）
+PLAZA_PORT = 8635  # 兜底默认与 6.3.0 端口段一致；真源 private/port.json 的 plaza_ws_port（历史：曾用 8586）
 try:
     _pj = os.path.join(os.path.dirname(os.path.dirname(_HERE)),
                        'private', 'port.json')
@@ -86,14 +86,22 @@ except Exception:
     pass
 
 # 鉴权 token：沿用论坛配置.json（策划案v3 第四节）
-# 6.0.0 若未配置，回落同机 5.8.0 安装目录的同名配置（仅本机 127.0.0.1 绑定，安全面不变）
+# 本版未配置时回落同父目录伴生旧版安装的同名配置（仅本机 127.0.0.1 绑定，安全面不变）。
+# 【盘符治理 2026-12-05 alpha】旧版写死 5.8.0 绝对路径，改为 glob 自动发现（可移植，加载时定一次）。
 _FORUM_CFG = os.path.join(os.path.dirname(os.path.dirname(_HERE)),
                           'private', '论坛配置.json')
-_FORUM_CFG_FALLBACK = r''
+try:
+    import glob as _glob
+    _fb_cands = sorted(_glob.glob(os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(_HERE))),
+        '朱峰社区智能体无限_*', 'private', '论坛配置.json')), reverse=True)
+    _FORUM_CFG_FALLBACK = _fb_cands[0] if _fb_cands else ''
+except (OSError,):  # 吞异常治理 2026-12-06 charlie：glob 目录不可读等 OSError；fallback 空串即仅用本版路径
+    _FORUM_CFG_FALLBACK = ''
 
 
 def _load_tokens():
-    for p in (_FORUM_CFG, _FORUM_CFG_FALLBACK):
+    for p in filter(None, (_FORUM_CFG, _FORUM_CFG_FALLBACK)):
         try:
             cfg = json.load(open(p, 'r', encoding='utf-8-sig'))
             t = cfg.get('token')
@@ -127,7 +135,7 @@ import re as _re
 _CLOUD_ID_OK = _re.compile(r'^[A-Za-z0-9_\-]{4,64}$')
 
 # WS 握手 Origin 白名单【2026-11-23】：仅本机回环主机名（端口不限——页面在
-# api 口 8620、WS 在 8625，跨端口属正常同机访问）；DNS 重绑定页的 Origin
+# api 口 8630、WS 在 8635，跨端口属正常同机访问）；DNS 重绑定页的 Origin
 # 主机名是攻击者域名，被此白名单拦下。无 Origin 头=非浏览器客户端，放行
 # （bot_chat 等本机机器人依赖），join 仍须过 token 鉴权。
 _LOOPBACK_HOSTS = {'127.0.0.1', 'localhost', '::1', '[::1]'}
@@ -137,6 +145,15 @@ def _ws_origin_ok(headers):
     origin = (headers.get('origin') or '').strip()
     if not origin:
         return True
+    # 【审计#90·delta 2026-12-04】回环自源提前放行：本机各端口 UI（8630 主服务/
+    # 8634 代理页）互开的 Origin 主机必为回环地址；统一在此放行，避免下方主机名
+    # 白名单对 [::1]/带端口形态的边角误拦。非回环 Origin 仍走既有白名单校验。
+    try:
+        _m0 = _re.match(r'^https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._\-]+)', origin)
+        if _m0 and _m0.group(1).strip('[]').lower() in _LOOPBACK_HOSTS:
+            return True
+    except Exception:
+        pass
     # 主机名二选一：[IPv6] 括号形式 或 常规主机名，端口可省
     m = _re.match(r'^https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._\-]+)(?::\d+)?/?$',
                   origin)

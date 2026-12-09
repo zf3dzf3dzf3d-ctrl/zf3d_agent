@@ -763,12 +763,20 @@
   function boot() {
     tryMountAll();
     /* 【2026-11-16 用户要求撤下】右下角多余 i进化 浮动按钮已移除；i进化入口已彻底移除 */
-    var mo = new MutationObserver(function () { tryMountAll(); });
+    /* ===== 【FPS攻坚 P0 2026-12-05】旧 MO 每次全文档变更（含流式每 token）同步跑 tryMountAll，
+       挂载完成后绝大多数调用是空转遍历；200ms 合帧节流 + document.hidden 跳过，成本降 ~95%。
+       新窗口面板挂载延迟最多 200ms，无感知。兜底轮询保留 2s 但隐藏时跳过。 */
+    var _moPending = false;
+    var mo = new MutationObserver(function () {
+      if (_moPending || document.hidden) return;
+      _moPending = true;
+      setTimeout(function () { _moPending = false; tryMountAll(); }, 200);
+    });
     function start() {
       var anchor = document.body;
       if (!anchor) { setTimeout(start, 300); return; }
       mo.observe(anchor, { childList: true, subtree: true });
-      setInterval(tryMountAll, 2000); // 兜底轮询
+      setInterval(function () { if (!document.hidden) tryMountAll(); }, 2000); // 兜底轮询
     }
     start();
   }

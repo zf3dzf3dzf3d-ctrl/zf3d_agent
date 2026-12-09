@@ -15,7 +15,7 @@
    - 有线网卡: GET /api/hw/driver-check?type=net_wired
    - 无线网卡: GET /api/hw/driver-check?type=net_wifi
    - 主板/BIOS: GET /api/hw/driver-check?type=board
-   本机服务地址：http://127.0.0.1:8620，接口返回 JSON：{ok, type, name, vendor, version, officialUrl, note}
+   本机服务地址：http://127.0.0.1:8630，接口返回 JSON：{ok, type, name, vendor, version, officialUrl, note}
 3. 把检测结果用人话解读给用户：设备名 + 当前版本（version 可能为 null，属正常，说明 WMI 不提供该类硬件版本）。
 4. 给出下一步引导：
    - 若 officialUrl 非 null：告诉用户"官方下载页：<officialUrl>"，提醒下载时认准厂商官网域名，装前可做系统还原点。

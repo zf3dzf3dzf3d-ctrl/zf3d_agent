@@ -80,9 +80,9 @@ def _call_llm(prompt, budget=800):
             # 本文件在 server/routes/，项目根 private 在上两级（与 supervisor.py 的 ../private 同一真源）
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'private', 'port.json'),
                       'r', encoding='utf-8-sig') as _pf:
-                _api_port = _j.load(_pf).get('api_port') or 8620
+                _api_port = _j.load(_pf).get('api_port') or 8630
         except Exception:
-            _api_port = 8620
+            _api_port = 8630
         relay_body = _j.dumps({'model': model, 'payload': payload}, ensure_ascii=True).encode('utf-8')
         req = _u.Request('http://127.0.0.1:%d/api/zf3d/relay-proxy' % _api_port,
                          data=relay_body, method='POST')

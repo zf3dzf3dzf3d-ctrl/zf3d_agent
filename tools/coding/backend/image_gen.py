@@ -8,6 +8,27 @@ import math
 import urllib.parse
 import urllib.request
 
+
+def _egress_gated_urlopen(req, timeout):
+    """【fix3#P0-11-06 2026-12-04 bravo】出域闸：kill_switch/策略/敏感扫描，命中抛 URLError。
+    【fix4 F-02 2026-12-05】闸 import 失败同样 fail-closed（对齐 server 侧 _shared.py v52 口径：宁可断网不可静默放行）；
+    闸 check 异常 fail-closed。"""
+    import urllib.request as _uq
+    import urllib.error as _ue
+    try:
+        from egress_gate import check as _egc
+    except Exception as _gate_err:
+        raise _ue.URLError('egress blocked: gate unavailable (fail-closed): %s' % _gate_err)
+    try:
+        _eg = _egc('tool', 'outbound', getattr(req, 'full_url', ''), actor='image_gen')
+        if _eg.get('decision') == 'block':
+            raise _ue.URLError('egress blocked: kill_switch on / policy deny / sensitive scan')
+    except _ue.URLError:
+        raise
+    except Exception:
+        raise _ue.URLError('egress blocked: gate check failed (fail-closed)')
+    return _uq.urlopen(req, timeout=timeout)
+
 TOOL_NAME = 'image_gen'
 
 
@@ -140,7 +161,7 @@ def _multimodal_image_edit(prompt, size, model_id, image_urls):
         info['endpoint'], data=json.dumps(payload).encode('utf-8'),
         headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + info['key']})
     try:
-        with urllib.request.urlopen(req, timeout=300) as resp:
+        with _egress_gated_urlopen(req, timeout=300) as resp:
             data = json.loads(resp.read().decode('utf-8'))
         msg = ((data.get('choices') or [{}])[0].get('message') or {})
         # 部分 OpenAI 兼容网关会把图片放到 message.images
@@ -241,7 +262,7 @@ def _minimax_generate(prompt, size, model_id, image_url=None, n=1, aspect_ratio=
                                  headers={'Content-Type': 'application/json',
                                           'Authorization': 'Bearer ' + key})
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
+        with _egress_gated_urlopen(req, timeout=180) as resp:
             data = json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
         try:
@@ -332,7 +353,7 @@ def _ark_generate(prompt, size, model_id, image_url=None):
                                  headers={'Content-Type': 'application/json',
                                           'Authorization': 'Bearer ' + key})
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with _egress_gated_urlopen(req, timeout=120) as resp:
             data = json.loads(resp.read().decode('utf-8'))
         url = ''
         d = data.get('data') or {}
