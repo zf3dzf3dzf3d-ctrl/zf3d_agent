@@ -1,9 +1,23 @@
 # -*- coding: utf-8 -*-
-"""密码库（Vault）v1.1 —— 本地加密存储网站账号密码。
+"""密码库（Vault）v1.2 —— 本地加密存储网站账号密码。
 
-存储: private/密码库/vault.json
+存储: private/密码库/vault.json（Fernet 密文）
 加密: 仅 Fernet 对称加密（缺 cryptography 库时 _enc 直接报错，绝不降级为不安全混淆）
 主密钥: private/密码库/.vault_key（首次自动生成，勿删，删了旧密码解不开）
+
+【v1.2 加固 2026-12-07 foxtrot·26类攻坚类8】
+1. 主密钥 DPAPI 封裹（secure_store.encrypt_value fail-closed）：.vault_key 文件
+   存 dpapi:<b64> 密文；密钥文件即使被拷走，换机/换用户也无法解出主密钥——
+   对齐 secure_store.py 同仓标准（K5 修复范式）。旧明文 key 文件首次加载时
+   自动迁移封裹（原子写+备份），迁移失败 fail-closed 拒服务。
+2. Windows ACL 加固（icacls 移除继承、仅 SYSTEM/Administrators/当前用户），
+   替代 os.chmod 0o600（Windows 上仅置只读属性、不设 ACL 的技术性无效防护）；
+   非 Windows 平台保留 chmod。失败不阻断（尽力加固），DPAPI 才是主防线。
+3. 解密失败语义收紧：corrupt 仍返空（宁缺勿泄）但 decrypt_status 显式区分
+   ok/legacy/corrupt，不再静默吞掉所有异常形态（v1.1 已做，保持）。
+4. key_rotate()：新主密钥生成→全部条目重加密→原子替换。旧密钥封存
+   keyfile.broken.<ts> 备查（疑似泄露/例行轮换用）。
+
 接口（mixin_vault.py 提供 HTTP 路由）:
   GET  /api/vault/list            列表（密码脱敏，只回 has_pwd）
   POST /api/vault/save            新增/更新 {site, username, password, note}
@@ -11,6 +25,7 @@
   GET  /api/vault/get?site=&username=   取回明文密码（AI 登录自动取号用）
 """
 import os
+import sys
 import json
 import base64
 import threading
@@ -23,20 +38,128 @@ KEY_FILE = os.path.join(VAULT_DIR, '.vault_key')
 
 _lock = threading.Lock()
 
-# ---------------- 密钥 ----------------
+# ---------------- 主密钥（DPAPI 封裹 fail-closed） ----------------
+def _harden_keyfile_windows():
+    """Windows ACL 加固：移除继承，仅 SYSTEM/Administrators/当前用户。
+
+    尽力加固（失败不阻断，DPAPI 是主防线）；非 Windows 由调用方走 chmod。
+    """
+    if sys.platform != 'win32':
+        return False
+    try:
+        import subprocess
+        me = os.environ.get('USERNAME', '')
+        if not me:
+            return False
+        r = subprocess.run(
+            ['icacls', KEY_FILE, '/inheritance:r',
+             '/grant:r', '%s:F' % me,
+             '/grant:r', 'SYSTEM:F',
+             '/grant:r', 'Administrators:F'],
+            capture_output=True, timeout=10,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return r.returncode == 0
+    except Exception:
+        return False
+
 def _load_key():
+    """主密钥加载/生成/迁移。DPAPI 不可用→fail-closed 拒服务（RuntimeError）。
+
+    文件形态: 明文(旧) → 自动迁移为 dpapi:<b64>（原子替换+ACL 加固）。
+    迁移失败抛错拒服务，绝不留明文主密钥继续运行。
+    """
     os.makedirs(VAULT_DIR, exist_ok=True)
+    import secure_store
     if os.path.exists(KEY_FILE):
         with open(KEY_FILE, 'rb') as f:
-            return f.read().strip()
+            raw = f.read().strip()
+        if raw.startswith(b'dpapi:'):
+            plain = secure_store.decrypt_value(raw.decode('ascii'))
+            if not plain:
+                raise RuntimeError(
+                    '密码库主密钥解封失败（DPAPI）：文件可能被复制到其他机器/用户，'
+                    '或密钥文件损坏。为防泄密已拒绝服务（fail-closed）。')
+            return plain.encode('ascii')
+        # 旧明文主密钥 → 迁移封裹（fail-closed）
+        key = raw
+        enc = secure_store.encrypt_value(key.decode('ascii'))  # 失败抛 SecureStoreError
+        tmp = KEY_FILE + '.tmp'
+        with open(tmp, 'wb') as f:
+            f.write(enc.encode('ascii'))
+        try:
+            os.replace(tmp, KEY_FILE)
+        except Exception:
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+            raise RuntimeError('主密钥迁移写回失败，拒绝以明文主密钥继续服务')
+        _harden_keyfile_windows()
+        return key
+    # 首次生成
     key = base64.urlsafe_b64encode(os.urandom(32))
+    enc = secure_store.encrypt_value(key.decode('ascii'))  # fail-closed
     with open(KEY_FILE, 'wb') as f:
-        f.write(key)
-    try:
-        os.chmod(KEY_FILE, 0o600)
-    except Exception:
-        pass
+        f.write(enc.encode('ascii'))
+    _harden_keyfile_windows()
     return key
+
+def key_rotate():
+    """主密钥轮换：新密钥生成→全库条目重加密→原子替换；旧密钥文件封存备查。
+
+    返回 {'ok':..,'rotated':n} 或 {'ok':False,'err':..}。
+    """
+    with _lock:
+        import secure_store
+        from cryptography.fernet import Fernet
+        data = _read_all()
+        items = data.get('items', [])
+        # 先取旧明文（解封失败直接抛，不动库）
+        with open(KEY_FILE, 'rb') as f:
+            old_raw = f.read().strip()
+        if old_raw.startswith(b'dpapi:'):
+            old_key = secure_store.decrypt_value(old_raw.decode('ascii'))
+        else:
+            old_key = old_raw.decode('ascii', errors='replace')
+        if not old_key:
+            return {'ok': False, 'err': '旧主密钥解封失败，拒绝轮换（fail-closed）'}
+        # 新密钥生成+加密自检
+        new_key = base64.urlsafe_b64encode(os.urandom(32))
+        probe = base64.urlsafe_b64encode(os.urandom(32))
+        new_enc = secure_store.encrypt_value(new_key.decode('ascii'))
+        back = secure_store.decrypt_value(new_enc)
+        if back != new_key.decode('ascii'):
+            return {'ok': False, 'err': '新主密钥封裹往返自检失败，中止轮换'}
+        # 全库重加密（只动 'F:' 密文条目）
+        n = 0
+        for it in items:
+            tok = it.get('password', '')
+            if isinstance(tok, str) and tok.startswith('F:'):
+                pwd, st = decrypt_status(tok)
+                if st != 'ok':
+                    continue  # legacy/corrupt 保持原样
+                it['password'] = 'F:' + Fernet(new_key).encrypt(
+                    pwd.encode('utf-8')).decode('ascii')
+                n += 1
+        # 原子替换密钥文件（旧密钥封存）
+        ts = time.strftime('%Y%m%d_%H%M%S')
+        try:
+            os.replace(KEY_FILE, os.path.join(VAULT_DIR, 'keyfile.broken.' + ts))
+        except Exception as e:
+            return {'ok': False, 'err': '旧密钥封存失败: %s' % e}
+        try:
+            with open(KEY_FILE, 'wb') as f:
+                f.write(new_enc.encode('ascii'))
+            _harden_keyfile_windows()
+        except Exception as e:
+            # 回滚：旧密钥复位，库未重写所以数据仍可解
+            try:
+                os.replace(os.path.join(VAULT_DIR, 'keyfile.broken.' + ts), KEY_FILE)
+            except Exception:
+                pass
+            return {'ok': False, 'err': '新密钥落盘失败已回滚: %s' % e}
+        _write_all(data)
+        return {'ok': True, 'rotated': n, 'archived': 'keyfile.broken.' + ts}
 
 def _fernet():
     try:
@@ -55,30 +178,20 @@ def _enc(text):
     return 'F:' + f.encrypt(text.encode('utf-8')).decode('ascii')
 
 def _dec(token):
+    pwd, _st = decrypt_status(token)
+    return pwd
+
+def decrypt_status(token):
+    """返回 (明文, 状态)。状态: 'ok' / 'legacy'（历史混淆密文不可恢复）/ 'corrupt'（解密失败）。"""
     if not token:
-        return ''
+        return '', 'corrupt'
     if not token.startswith('F:'):
         # 历史 X: 混淆密文已废弃（不安全），不再支持解密；显式标记而非静默返空
-        return ''
+        return '', 'legacy'
     try:
         f = _fernet()
         if f is None:
-            return ''
-        return f.decrypt(token[2:].encode('ascii')).decode('utf-8')
-    except Exception:
-        return ''
-
-
-def decrypt_status(token):
-    """返回 (明文, 状态)。状态: 'ok' / 'legacy'（历史混淆密文需重新保存）/ 'corrupt'（损坏）/ 'empty'。"""
-    if not token:
-        return '', 'empty'
-    if not token.startswith('F:'):
-        return '', 'legacy'
-    f = _fernet()
-    if f is None:
-        return '', 'corrupt'
-    try:
+            return '', 'corrupt'
         return f.decrypt(token[2:].encode('ascii')).decode('utf-8'), 'ok'
     except Exception:
         return '', 'corrupt'

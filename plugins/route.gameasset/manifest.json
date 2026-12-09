@@ -1,0 +1,45 @@
+{
+  "id": "route.gameasset",
+  "name": "i游戏素材域路由",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "route_gameasset",
+  "depends": [],
+  "description": "i游戏素材后端：GET /api/gameasset/list 素材库列表、/file 图片代理读（private 区越权 403 防护，照 mixin_idol 模式）、/status 本地生成任务轮询、/comfy ComfyUI(127.0.0.1:8188) 探测；POST /api/gameasset/generate 本地 sd-turbo 后台子进程生成（venv 隔离，不占主服务）、/save 云端(i模型生成)产物收编入库（仅允许本机 /api/igen/image 前缀，防 SSRF）。素材真源 private/gameassets/（HTTP 不可直读，经本路由代理）",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.gameasset/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:4075933a3743cefb398134de71da916d7f681b1bae43d9a9b8de764181758cef",
+    "sig": "sBKb8RNBmAMn2Ml1LhtILXndxlw0AxUBoOLZd5LO+sV5nvP5A0MYgfZccGZyZ0whqYGYK4I66a5+nWdxmccfBA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
+}

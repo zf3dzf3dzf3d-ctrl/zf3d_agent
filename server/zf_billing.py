@@ -32,12 +32,12 @@ _PROXY_PORT_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 def _proxy_port():
     """本机 AI 网关端口。统一走 config.get_ai_proxy_port()：
-    env AI_PROXY_PORT > private/port.json.ai_proxy_port > 8624。与代理实际监听同源。"""
+    env AI_PROXY_PORT > private/port.json.ai_proxy_port > 8634。与代理实际监听同源。"""
     try:
         from config import get_ai_proxy_port
         return get_ai_proxy_port()
     except Exception:
-        return 8624
+        return 8634
 
 
 _lock = threading.Lock()
@@ -45,6 +45,14 @@ _lock = threading.Lock()
 
 def _gateway(path, payload, timeout=8):
     """调用本机 AI 网关 internal 接口。返回 dict 或抛异常。"""
+    # 【fix2#11c P0#11 2026-12-04】计费通道接急停：KILL_SWITCH 在位时禁止计费上报/扣费请求
+    try:
+        from kill_switch import is_on as _ks_on
+        if _ks_on():
+            raise RuntimeError('[kill_switch] 急停开关在位，计费请求已中止')
+    except ImportError as _e:
+        # 【v52 收敛】import 失败降级放行 → fail-closed（红线2a）
+        raise RuntimeError('[kill_switch] 急停模块不可用，fail-closed 拒绝计费出网: %r' % (_e,))
     req = urllib.request.Request(
         f'http://127.0.0.1:{_proxy_port()}{path}',
         data=json.dumps(payload).encode('utf-8'),

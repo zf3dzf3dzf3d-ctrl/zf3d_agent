@@ -1200,8 +1200,8 @@
 .ca-reassigned{background:#78909c;text-decoration:line-through}
 .ca-timeout{background:#bf360c}
 @keyframes caPulse{50%{opacity:.5}}
-.ca-attempt{position:absolute;top:-10px;right:-8px;font-size:9px;background:#ff6d00;color:#fff;padding:2px 4px;border-radius:6px;z-index:6;pointer-events:none}
-.ca-tmo{position:absolute;bottom:-10px;right:-6px;font-size:9px;background:rgba(0,0,0,.65);color:#ffab40;padding:2px 5px;border-radius:6px;z-index:6;pointer-events:none}
+.ca-attempt{position:absolute;top:-10px;right:-8px;font-size:10px;background:#ff6d00;color:#fff;padding:2px 4px;border-radius:6px;z-index:6;pointer-events:none}
+.ca-tmo{position:absolute;bottom:-10px;right:-6px;font-size:10px;background:rgba(0,0,0,.65);color:#ffab40;padding:2px 5px;border-radius:6px;z-index:6;pointer-events:none}
 /* 节点整体状态描边（霓虹风格） */
 .fg-node.ca-node-running{box-shadow:0 0 14px rgba(255,145,0,.75)!important;border-color:#ff9100!important;animation:caGlow 1.6s ease-in-out infinite}
 .fg-node.ca-node-success{box-shadow:0 0 12px rgba(0,200,83,.55)!important;border-color:#00c853!important}

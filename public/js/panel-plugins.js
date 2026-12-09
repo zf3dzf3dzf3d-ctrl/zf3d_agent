@@ -79,8 +79,8 @@
         var html = '';
         apps.forEach(function (a) {
             var shown = hid.indexOf(a.id) < 0;
-            html += '<div class="email-toggle-field" style="background:rgba(127,127,127,.08);border-radius:8px;padding:6px 10px;margin-bottom:4px;font-size:12px;">' +
-                '<span class="email-toggle-info"><span class="email-toggle-title" style="font-size:12px;font-weight:400;">' + esc(a.name || a.id) +
+            html += '<div class="email-toggle-field" style="background:rgba(127,127,127,.08);border-radius:8px;padding:8px 10px;margin-bottom:6px;">' +
+                '<span class="email-toggle-info"><span class="email-toggle-title" style="font-size:13px;font-weight:600;">' + esc(a.name || a.id) +
                 ' <span style="color:#999;font-size:11px;">' + a.id + '</span></span>' +
                 '<div style="font-size:11px;color:' + (shown ? '#27ae60' : '#999') + ';margin-top:2px;">' +
                 (shown ? '● 显示中' : '○ 已隐藏（未卸载）') + '</div></span>' +
@@ -157,7 +157,7 @@
                 btn.disabled = true;
                 btn.textContent = '…';
                 function done(e2) {
-                    if (e2) { alert('操作失败：' + e2.message); }
+                    if (e2) { _dlgAlert('操作失败：' + e2.message); }
                     load();
                 }
                 if (act === 'reload') {

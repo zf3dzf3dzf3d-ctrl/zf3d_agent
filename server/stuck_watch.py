@@ -23,6 +23,20 @@ log = get_logger('stuck_watch')
 # Windows 下禁止子进程弹出控制台窗口（静默取证，py-spy 调用不闪黑框）
 _SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
+# 【加固·防系统错误弹窗】部分用户机器未装 VC++ 2015-2022 运行库，py-spy.exe 启动时
+# Windows 加载器会弹 "找不到 VCRUNTIME140.dll" 模态框（CREATE_NO_WINDOW 拦不住，
+# 这是系统硬错误框），会阻塞看门狗线程直到有人点确定。
+# 这里设置 SEM_FAILCRITICALERRORS|SEM_NOOPENFILEERRORBOX：硬错误框改为静默快速失败，
+# 子进程默认继承本进程 error mode，故 py-spy 等子进程同样受保护。
+# （配套根治：vcruntime140.dll 已随包放在 python/Scripts/ 与 py-spy.exe 同目录，正常机器不触发本分支）
+if os.name == "nt":
+    try:
+        import ctypes
+        _sem_old = ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x8000)
+        ctypes.windll.kernel32.SetErrorMode(_sem_old | 0x0001 | 0x8000)
+    except Exception:
+        pass  # 加固失败不影响业务
+
 STUCK_SECONDS = 90          # 超过此秒数无进度视为卡死
 DUMP_COOLDOWN = 60          # 同一对象/全局限频（秒）
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "stuck_stacks")
@@ -48,7 +62,6 @@ def unwatch(key):
 
 
 _PYSPY_CANDIDATES = [
-    r"C:\Users\Administrator\AppData\Local\Programs\Python\Python311\Scripts\py-spy.exe",
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                  "python", "Scripts", "py-spy.exe"),
 ]

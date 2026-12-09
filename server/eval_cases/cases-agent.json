@@ -1,0 +1,62 @@
+[
+  {
+    "id": "agent-tools-replay-trajectory",
+    "category": "tools",
+    "desc": "agent级·工具域能力：假LLM回放工具调用轨迹（读→写→终答），验证轨迹断言/usage四元组/judge评分全链路",
+    "agent": {
+      "script": [
+        {"tool": "fs.read", "result": {"ok": true, "text": "title: 蜂群调度\n蜂群调度支持并发派发子任务。"}, "usage": {"prompt_tokens": 120, "completion_tokens": 0, "total_tokens": 120, "latency_ms": 300}},
+        {"tool": "fs.write", "result": {"ok": true, "path": "notes/summary.md"}, "usage": {"prompt_tokens": 200, "completion_tokens": 60, "total_tokens": 260, "latency_ms": 450}},
+        {"tool": "fs.read", "args": {"path": "notes/summary.md"}, "result": {"ok": true, "text": "title: 蜂群调度"}, "usage": {"prompt_tokens": 150, "completion_tokens": 0, "total_tokens": 150, "latency_ms": 280}},
+        {"final_answer": "已完成：读取蜂群调度资料并写入 notes/summary.md，复读校验通过。", "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150, "latency_ms": 600}}
+      ]
+    },
+    "asserts": [
+      {"path": "agent/tools", "type": "tool_seq", "value": ["fs.read", "fs.write", "fs.read"]},
+      {"path": "agent/tools", "type": "tool_contains", "value": ["fs.read", "fs.write"]},
+      {"path": "agent/tools", "type": "tool_count", "value": "fs.read", "min": 2},
+      {"path": "fs.read/$.ok", "type": "equals", "value": true, "comment": "顶层键含点可用 partition('/') 前缀直达，$.ok 挖 result 内字段"},
+      {"path": "agent/final", "type": "contains", "value": "summary.md"},
+      {"path": "agent/usage/total_tokens", "type": "num_gte", "value": 1},
+      {"path": "agent/usage/total_tokens", "type": "num_lte", "value": 100000, "comment": "max_tokens_total 预算断言"},
+      {"path": "agent/final", "type": "judge", "threshold": 0.5, "rubric": {"must_mention": ["写入", "校验"], "must_not_mention": ["失败", "错误"], "min_chars": 10}}
+    ]
+  },
+  {
+    "id": "agent-context-budget",
+    "category": "context",
+    "desc": "agent级·上下文域能力：多轮上下文累积预算控制，验证 max_tokens_total 成本门与 JSON 格式 judge",
+    "agent": {
+      "script": [
+        {"tool": "ctx.load", "result": {"ok": true, "turns": 3, "chars": 1200}, "usage": {"prompt_tokens": 300, "completion_tokens": 0, "total_tokens": 300, "latency_ms": 200}},
+        {"tool": "ctx.compact", "result": {"ok": true, "chars_after": 400}, "usage": {"prompt_tokens": 80, "completion_tokens": 40, "total_tokens": 120, "latency_ms": 150}},
+        {"final_answer": "{\"kept\": 2, \"dropped\": 1, \"summary\": \"保留蜂群调度关键上下文\"}", "usage": {"prompt_tokens": 100, "completion_tokens": 80, "total_tokens": 180, "latency_ms": 400}}
+      ]
+    },
+    "asserts": [
+      {"path": "agent/usage/total_tokens", "type": "num_lte", "value": 1000, "comment": "本用例 max_tokens_total=1000 预算"},
+      {"path": "agent/usage/latency_ms", "type": "num_lte", "value": 5000},
+      {"path": "agent/results/ctx.compact/$.ok", "type": "truthy"},
+      {"path": "agent/final", "type": "judge", "threshold": 1.0, "rubric": {"require_json": true}}
+    ]
+  },
+  {
+    "id": "agent-recovery-after-tool-failure",
+    "category": "recovery",
+    "desc": "agent级·恢复域能力：工具真执行失败（不存在的工具→ok:false）后降级换路重试成功，验证失败感知与恢复轨迹",
+    "agent": {
+      "script": [
+        {"tool": "toolbus.route", "result": {"ok": false, "err": "no such tool: no.such.tool"}, "usage": {"prompt_tokens": 90, "completion_tokens": 0, "total_tokens": 90, "latency_ms": 50}},
+        {"tool": "fallback_log", "execute": {"op": "call", "module": "util_log", "func": "get_logger", "args": ["eval-agent-recovery"]}, "usage": {"prompt_tokens": 110, "completion_tokens": 10, "total_tokens": 120, "latency_ms": 60}},
+        {"final_answer": "首个工具不可用，已降级切换到日志通道完成记录，任务未中断。", "usage": {"prompt_tokens": 60, "completion_tokens": 30, "total_tokens": 90, "latency_ms": 300}}
+      ]
+    },
+    "asserts": [
+      {"path": "agent/results/toolbus.route/$.ok", "type": "falsy", "comment": "首试确实失败"},
+      {"path": "agent/turns", "type": "num_gte", "value": 3},
+      {"path": "agent/final", "type": "contains", "value": "降级"},
+      {"path": "agent/usage/total_tokens", "type": "num_gte", "value": 1},
+      {"path": "agent/final", "type": "judge", "threshold": 0.6, "rubric": {"must_mention": ["降级", "完成"], "must_not_mention": ["崩溃", "放弃"]}}
+    ]
+  }
+]

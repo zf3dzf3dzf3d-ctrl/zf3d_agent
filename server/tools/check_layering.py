@@ -18,15 +18,39 @@ import json
 import os
 import sys
 
+# P0 修复（2026-11-29 系统锐评#9）：tools/ 下直跑时 sys.path[0]=tools/，
+# server 根的 util_log 不可见导致护栏链入口瘫痪——补 server 根入 path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from util_log import get_logger
 
 log = get_logger('check_layering')
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WHITELIST_PATH = os.path.join(SERVER_DIR, "tools", "layering_whitelist.json")
+# 出生冻结（架构攻坚 U2，2026-12-05 组1885）：server/ 根顶层模块白名单=冻结基线，
+# 新增顶层 .py 直接红灯——新模块必须落包，遏制 170→N 无序增长。
+FROZEN_PATH = os.path.join(SERVER_DIR, "tools", "layer_birth_frozen.json")
+
+
+def birth_frozen_check():
+    """返回新增顶层模块列表（空=通过）。冻结基线文件缺失时自动以当前顶层生成。"""
+    current = sorted(f for f in os.listdir(SERVER_DIR)
+                     if f.lower().endswith(".py") and os.path.isfile(os.path.join(SERVER_DIR, f)))
+    if not os.path.isfile(FROZEN_PATH):
+        with open(FROZEN_PATH, "w", encoding="utf-8") as fh:
+            json.dump(current, fh, ensure_ascii=False, indent=1)
+        log.info(f"[check_layering] 出生冻结基线首次生成：{len(current)} 个顶层模块 -> {FROZEN_PATH}")
+        return []
+    with open(FROZEN_PATH, "r", encoding="utf-8") as fh:
+        frozen = set(json.load(fh))
+    return [f for f in current if f not in frozen]
 
 BASE_MODULES = {
     "config", "db", "path_policy", "platform_compat", "security",
     "conn_pool", "secure_store", "trace_core", "roles_db", "model_config",
+    # 2026-11-29 锐评#9 修复：util_log 是被全部 L0 基础层依赖的日志基础件，
+    # 原归 L2 导致 40+ 条「X -> util_log」假阳性，归位 L0
+    "util_log",
 }
 
 def layer_of(module_name: str):
@@ -109,6 +133,15 @@ def main():
     log.info(f"[check_layering] 存量(白名单豁免)：{len(violations) - len(new)} 条；新增违规：{len(new)} 条")
     for src, mod, sl, tl, _ in new[:40]:
         log.info(f"  违规: {src} (L{sl}) -> {mod} (L{tl})  [高层不得 import 低层之上的模块]")
+
+    # 出生冻结检查（U2）：新增顶层模块红灯，不进白名单、无豁免通道
+    born = birth_frozen_check()
+    if born:
+        log.info(f"[check_layering] 出生冻结违规：server/ 根新增顶层模块 {len(born)} 个（必须落包，不许平铺）")
+        for f in born[:20]:
+            log.info(f"  新顶层: {f}")
+        return 1
+
     if new:
         log.info("如确属存量误报，运行: python tools/check_layering.py --update")
         return 1

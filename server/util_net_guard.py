@@ -15,12 +15,21 @@ _iv_is_private_host）。本模块为「新增收敛、不动旧代码」的第�
 import ipaddress
 import socket
 import ssl
+import threading
+import time
 import urllib.parse
 import urllib.request
 
 _UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36'
 # i图片专用上下文：证书必须校验（v1.1 裁决硬规则，S6 门禁 grep verify=False 须 0 命中）
 _CTX = ssl.create_default_context()
+
+# [2026-11-30 性能] 代理探测结果缓存：TTL 30 秒。此前 guard_fetch 每次出站都调
+# _get_proxy，无代理环境下每次都要真实探测 7897 端口一次（0.3s），串行请求线程
+# （如 AI 逐张取图）每次出站平白多 ~0.3s。
+_PROXY_CACHE = {'ts': 0.0, 'val': None}
+_PROXY_TTL = 30.0
+_PROXY_LOCK = threading.Lock()   # 仅护 _PROXY_CACHE 读写，不包网络探测（锁审计见 _get_proxy docstring）
 
 
 def is_private_host(hostname):
@@ -58,7 +67,23 @@ def is_private_host(hostname):
 def _get_proxy():
     """出站代理（2026-11-16 新增）：国内直连 wallhaven/yande.re/e621 等图源会被墙，
     走本机代理（如 Clash 7897）即可通。优先级：环境变量 ZF_HTTP_PROXY > private/net_proxy.json >
-    默认探测本机 7897 端口（Clash 常用）。返回 None 表示直连。"""
+    默认探测本机 7897 端口（Clash 常用）。返回 None 表示直连。
+    [2026-11-30 性能] 探测结果缓存 30 秒（_PROXY_CACHE）：无代理环境每次出站省 ~0.3s 探测连接。
+    [锁审计 2026-11-30] _PROXY_LOCK 仅护缓存读写，探测在锁外执行；唯一调用点
+    guard_fetch 调用时未持任何其他锁，无重入风险（check_no_exec 门禁不受影响）。"""
+    now = time.time()
+    with _PROXY_LOCK:
+        if now - _PROXY_CACHE['ts'] < _PROXY_TTL:
+            return _PROXY_CACHE['val']
+    val = _get_proxy_probe()
+    with _PROXY_LOCK:
+        _PROXY_CACHE['ts'] = now
+        _PROXY_CACHE['val'] = val
+    return val
+
+
+def _get_proxy_probe():
+    """真实探测（缓存未命中才执行；逻辑与 2026-11-16 版一致，未改动行为）。"""
     import os, json as _json
     p = os.environ.get('ZF_HTTP_PROXY')
     if p:
@@ -132,3 +157,42 @@ def guard_fetch(url, timeout=12, max_bytes=16 * 1024 * 1024,
     if len(data) > max_bytes:
         raise ValueError('response too large')
     return data, ctype
+
+
+def gated_urlopen(req, timeout=15, channel='net', text='', actor='util_net_guard'):
+    """【v52 出域统一闸口·2026-12-04】全项目出网 urlopen 的唯一推荐入口（红线6收口）。
+
+    检查序（全部 fail-closed，红线 2a：授权类检查不可用=不放行，绝不降级直连）：
+      1. kill_switch 在位 → 拒绝（急停承诺：用户拉闸=禁止一切出网）
+      2. egress_gate.check 决策非 allow → 拒绝
+      3. 闸组件 import 失败 / check 抛异常 → 拒绝（fix3 复验定性：import 降级放行
+         违反 2a，且项目已在 tools/coding/backend/_egress.py 桥把同款定性为漏洞）
+    通过后原样 urllib.request.urlopen(req, timeout=timeout)（重定向由调用方按需复检——
+    本函数不自动跟随重定向后的复检，变量 URL 场景请叠加 SSRF 校验，范本 mixin_download）。
+
+    text：出域敏感扫描的内容体（POST body/prompt 等，只喂 URL 会漏请求体外泄）。
+    """
+    import urllib.error
+    from kill_switch import is_on as _ks_on
+    if _ks_on():
+        raise urllib.error.URLError('[gated_urlopen] KILL_SWITCH 在位，出网已中止')
+    url = getattr(req, 'full_url', None) or str(req)
+    try:
+        from egress_gate import check as _eg_check
+    except Exception as exc:
+        raise urllib.error.URLError('[gated_urlopen] 出域闸不可用，fail-closed 拒绝: %r' % (exc,))
+    try:
+        _dec = _eg_check(channel, url, text=text or '', actor=actor)
+    except Exception as exc:
+        raise urllib.error.URLError('[gated_urlopen] 出域闸检查异常，fail-closed 拒绝: %r' % (exc,))
+    if not isinstance(_dec, dict) or _dec.get('decision') != 'allow':
+        _why = _dec.get('reason') if isinstance(_dec, dict) else str(_dec)
+        raise urllib.error.URLError('[gated_urlopen] egress blocked: %s' % _why)
+    # 【出域代理 Phase 2.5 2026-12-05】传输切到唯一漏斗 util_http：ZF_EGRESS_BROKER 开启时
+    # 真实出网在独立 broker 进程完成（本入口闸保留，漏斗闸与之同源，双闸幂等）；
+    # 漏斗拦截语义是 ValueError，此处转回 URLError 契约。
+    try:
+        import util_http
+        return util_http.gate_and_open(req, timeout=timeout, actor=actor, channel=channel)
+    except ValueError as _blocked:
+        raise urllib.error.URLError('[gated_urlopen] egress blocked: %s' % _blocked)

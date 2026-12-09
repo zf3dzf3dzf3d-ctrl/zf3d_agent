@@ -1,18 +1,45 @@
 {
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "depends": [],
- "zfVersion": ">=6.0.0",
- "id": "route.evolve",
- "name": "i进化·肉鸽三抽域路由（T2.4 批量·自包含域）",
- "provides": "route_evolve",
- "description": "T2.4 批量（策划案v4）：i进化·肉鸽三抽域自包含域逐字节插件化，源=domain_evolve.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
- "version": "1.0.0"
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "id": "route.evolve",
+  "name": "i进化·肉鸽三抽域路由（T2.4 批量·自包含域）",
+  "provides": "route_evolve",
+  "description": "T2.4 批量（策划案v4）：i进化·肉鸽三抽域自包含域逐字节插件化，源=domain_evolve.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
+  "version": "1.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.evolve/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:f84a0fcc372efca32798b6157f55ab5804e184d9e6d0405a48d0bef04bcae2b5",
+    "sig": "4zxQvGDp9zsn1JvZY/8iW+EJDD0iMZrnryZu1dxPCYfFCyhJfBWzN0jS++YFgT7f+5HKFUrYu41mGk8UpCFYCg==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

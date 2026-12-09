@@ -14,6 +14,16 @@ POST /api/script/vote   {book, votes} -> {ok, result} 投票判凶（程序确�
 剧本落盘 server/script_books/*.json，须经 script_solver.py 校验（启动时不重验，
 新增剧本用 CLI：python script_engine/script_solver.py script_books/<name>.json）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import re
@@ -23,6 +33,9 @@ from routes.dispatcher import route_get, route_post
 from script_engine.script_solver import solve
 from script_engine.script_ai import ask_npc, gen_book
 
+from util_log import get_logger
+
+log = get_logger('domain_script')
 _BOOKS_DIR = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'script_books'))
 
@@ -79,12 +92,32 @@ def _script_list(handler, path, parsed):
     return handler._send_json({'ok': True, 'books': books})
 
 
+def _local_confirm(handler, body):
+    """【v52 #215 收敛 2026-12-04】写/触发端点服务端门禁（与 fix2 插件版同语义）：
+    本机来源 + confirm=true 双要求。背景：核心路由首次分发时装载、晚于启动期插件
+    注册（dispatcher 后注册覆盖先注册），fix2 插件的带门禁版本曾被核心无门禁版本
+    静默覆盖——收敛策略=核心版自带同款门禁，无论哪个实现生效都有门。"""
+    try:
+        ip = str(handler.client_address[0] or '')
+    except Exception:
+        ip = ''
+    if ip not in ('127.0.0.1', '::1', 'localhost'):
+        handler._send_json({'ok': False, 'error': 'local only'}, 403)
+        return False
+    if not isinstance(body, dict) or not body.get('confirm'):
+        handler._send_json({'ok': False, 'error': 'confirm=true required for write endpoint'}, 400)
+        return False
+    return True
+
+
 @route_post('/api/script/start')
 def _script_start(handler, path, parsed):
     try:
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body):
+        return
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -100,6 +133,8 @@ def _script_secret(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body):
+        return
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -122,6 +157,8 @@ def _script_vote(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body):
+        return
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -158,6 +195,8 @@ def _script_ask(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body):
+        return
     book = _load_book((body or {}).get('book'))
     if not book:
         return _bad(handler, 'book not found')
@@ -181,6 +220,8 @@ def _script_gen(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         return _bad(handler, 'bad json body')
+    if not _local_confirm(handler, body):
+        return
     theme = str((body or {}).get('theme') or '').strip()[:30]
     diff = str((body or {}).get('difficulty') or '中等').strip()[:10]
     if not theme:
@@ -197,6 +238,6 @@ def _script_gen(handler, path, parsed):
             with open(os.path.join(_BOOKS_DIR, safe + '.json'), 'w',
                       encoding='utf-8') as f:
                 json.dump(book, f, ensure_ascii=False, indent=1)
-        except Exception:
-            pass  # 落盘失败不影响本局，返回给前端即玩
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_script.py:L200", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return handler._send_json({'ok': True, 'book': book, 'source': source})

@@ -37,7 +37,7 @@ def _load_zf_proxy_port():
         from config import get_ai_proxy_port
         return get_ai_proxy_port()
     except Exception:
-        return 8624
+        return 8634
 
 _ZF_PROXY_PORT = _load_zf_proxy_port()
 
@@ -176,6 +176,18 @@ def _http_post(url, params):
     data = urllib.parse.urlencode(params).encode('utf-8')
     req = urllib.request.Request(url, data=data, method='POST')
     req.add_header('Content-Type', 'application/x-www-form-urlencoded')
+    # 【出域代理 Phase 2.5 2026-12-05】出网前过闸（急停/策略/敏感扫描）。保留 no-proxy
+    # opener（峰控直连语义）；broker 化待漏斗支持代理策略参数后迁移（Phase 3）。
+    # util_http.gate 本身绝不抛错；这里只兜 import 失败（可用性优先，与闸内口径一致）。
+    try:
+        import util_http
+        _why = util_http.gate(url, actor='zf3d_commands')
+        if _why:
+            raise urllib.error.URLError('egress blocked: %s' % _why)
+    except urllib.error.URLError:
+        raise
+    except ImportError:
+        pass
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=20) as resp:
         return json.loads(resp.read().decode('utf-8', errors='replace'))
@@ -270,8 +282,10 @@ def _report_result(command_id, result, success=1):
 
 # ===== 模型调用 =====
 
-def _call_llm(user_message, history=None, model_name='', project_ctx=''):
-    """用指定模型（或本地默认模型）生成回复。返回 (回复文本, 错误文本)。"""
+def _call_llm(user_message, history=None, model_name='', project_ctx='', timeout=120, max_attempts=2):
+    """用指定模型（或本地默认模型）生成回复。返回 (回复文本, 错误文本)。
+    【20261205 alpha HPCD】新增 timeout/max_attempts 可选参数（默认值=历史行为，
+    老调用方零破坏）；供折叠路径等对阻塞敏感的场景传入小超时（如 25s×1次）。"""
     try:
         from model_config import get_default_model, get_model_by_name
     except Exception as e:
@@ -338,13 +352,13 @@ def _call_llm(user_message, history=None, model_name='', project_ctx=''):
     import json as _json
     data = _json.dumps(payload, ensure_ascii=True).encode('utf-8')
     last_err = None
-    for attempt in range(2):
+    for attempt in range(max(1, int(max_attempts))):
         try:
             req = urllib.request.Request(endpoint, data=data, method='POST')
             for k, v in headers.items():
                 req.add_header(k, str(v))
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with opener.open(req, timeout=120) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 body = _json.loads(resp.read().decode('utf-8', errors='replace'))
             msg = (body.get('choices') or [{}])[0].get('message', {})
             content = (msg.get('content') or '').strip()
@@ -572,8 +586,11 @@ def _poll_loop():
         try:
             logged_in, username = _is_logged_in()
             if not logged_in:
-                # 未登录会员则不消费命令（安全要求），但本地对话镜像同步与登录无关，仍然执行
-                _sync_local_chats()
+                # 未登录会员则不消费命令（安全要求）。
+                # 【issue#83③ 2026-11-26】本地对话镜像同步也停止：
+                # _sync_local_chats 内部需要 api_key+machine_id 才能上传，未登录时
+                # 这两者通常已随登出清除——调用只会空转并可能读到残留凭据。
+                # 登录成功后下一轮 poll 自动恢复同步，无需额外处理。
                 _wake_event.wait(timeout=POLL_INTERVAL)
                 _wake_event.clear()
                 continue

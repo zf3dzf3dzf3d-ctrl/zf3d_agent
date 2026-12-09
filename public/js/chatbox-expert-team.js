@@ -266,8 +266,8 @@
     var _eIdx = 0;
     try { _eIdx = Math.max(0, ((window.ZFSwarm && window.ZFSwarm.nextIdxFor) ? window.ZFSwarm.nextIdxFor(chat.id, 'expert') : (idx + 1)) - 1); } catch (eIdx) {}
     if (idx > 0) _eIdx = Math.max(_eIdx, idx);
-    var _X = _srcL + _srcW + 10 + _eIdx * 20;
-    var _Y = _srcT + 10 + _eIdx * 46;
+    var _X = _srcL + _srcW + 50 + _eIdx * 50;
+    var _Y = _srcT + 50 + _eIdx * 50;
     if (!isFinite(_X)) _X = 120;
     if (!isFinite(_Y)) _Y = 120;
 
@@ -289,8 +289,11 @@
       try { if (window.ZFDispatchLedger && ZFDispatchLedger.register) ZFDispatchLedger.register(chat.id, [newChat.id]); } catch (eLed2) {}
     } catch (eFlag) {}
     // 配置继承（模型/项目/工具分类/引擎）
+    // 【无父窗不落库 2026-12-02·漂移根治】源窗无项目时不再兜底"全局活动项目"落库
+    // （派窗那一刻的全局选中会被锁死成永久绑定，实测协作组整组绑死 E:\work\web）；
+    // 留空，发送时借用当时全局项目且不回写，📁切换器可显式绑定。与协作/施工队窗同口径。
     try {
-      var _inheritPid = chat.projectId || (typeof App !== 'undefined' && App._activeProjectId) || (typeof Store !== 'undefined' && Store.data && Store.data.activeProjectId) || '';
+      var _inheritPid = chat.projectId || null; /* 【圣旨令 2026-12-05】删除活动项目兜底：新窗归属只继承源对话自身绑定 */
       if (_inheritPid) {
         newChat.projectId = _inheritPid;
         for (var i = 0; i < Store.data.chatBoxes.length; i++) {

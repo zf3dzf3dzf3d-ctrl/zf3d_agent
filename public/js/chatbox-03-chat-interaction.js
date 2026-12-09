@@ -462,199 +462,47 @@ Object.assign(App, {
                 });
             }
 
-            // 底层对话引擎下拉菜单（每对话独立）
+            // 【v6.2 引擎唯一化】引擎只剩朱峰底层：不再有切换下拉列表。
+            // 「引擎设置」按钮点击直接打开引擎参数 / 循环配置面板；eng-menu 空壳
+            // 仅保留给互斥/外部点击关闭逻辑（hidden 恒 true，无内容）。
             var engTrigger = box.querySelector('.eng-trigger');
             var engMenu = box.querySelector('.eng-menu');
             if (engTrigger && engMenu) {
-                // 绑定引擎条目点击（引擎列表是动态的，重建后需重绑）
-                var _bindEngItems = function() {
-                    // 右上角设置工具：打开引擎参数 / 循环配置面板（与触发按钮 title 参数区同入口）
-                    // 【fix 2026-11 ⚙点不动】旧实现把 click 逐个绑在 .eng-set-btn 上（__bound 标记），
-                    // 但 .eng-menu 的 HTML 有两条重建路径：① engTrigger click 内 innerHTML 重建后
-                    // 会调 _bindEngItems() 重绑；② App.fillChatboxConfigWidgets() 初始/恢复填充
-                    // 也是 innerHTML 重建却【从不】调 _bindEngItems —— 该路径产出的 ⚙ 是无监听器的
-                    // 死按钮。且 chat-context-config.js injectBtn 见已有 .eng-set-btn 会直接 return，
-                    // 无人补绑 → 用户点 ⚙ 毫无反应。
-                    // 改为「菜单级事件委托」：绑在 .eng-menu 容器上，innerHTML 重建不影响委托，
-                    // 两条重建路径的 ⚙ 都能响应，且天然幂等（engMenu 节点本身不重建）。
-                    if (!engMenu.__setBtnDelegated) {
-                        engMenu.__setBtnDelegated = true;
-                        engMenu.addEventListener('click', function (e) {
-                            var setBtn = e.target.closest ? e.target.closest('.eng-set-btn') : null;
-                            if (!setBtn || !engMenu.contains(setBtn)) return;
-                            e.stopPropagation();
-                            engMenu.hidden = true;
-                            // 优先打开本对话的循环配置面板（chat-context-config.js）
-                            try {
-                                if (window.ChatContextConfig && typeof window.ChatContextConfig.openPanel === 'function') {
-                                    window.ChatContextConfig.openPanel(box);
-                                    return;
-                                }
-                            } catch (err) {}
-                            // 兜底：引擎参数按钮 / 参数面板
-                            try {
-                                var pBtn = box.querySelector('.cfg-btn[data-act="params"]') || box.querySelector('.cfg-btn[data-act="config"]');
-                                if (pBtn) { pBtn.click(); return; }
-                            } catch (err) {}
-                            if (typeof self.toggleParamsPanel === 'function') self.toggleParamsPanel(box);
-                            else if (typeof self.toggleConfigPanel === 'function') self.toggleConfigPanel(box);
-                        });
-                    }
-                    engMenu.querySelectorAll('.eng-item').forEach(function(item) {
-                        item.addEventListener('click', function(e) {
-                            e.stopPropagation();
-                            var engId = this.dataset.eng || '';
-                            engMenu.hidden = true;
-                            chat._engine = engId;
-                            // 同步全局默认引擎并持久化：新对话默认用上一次选的引擎，重启后仍生效
-                            if (typeof DB !== 'undefined' && typeof DB.setEngine === 'function') {
-                                DB.setEngine(engId);
-                            }
-                            // 高亮选中项 + 更新触发按钮显示
-                            engMenu.querySelectorAll('.eng-item').forEach(function(i) {
-                                i.classList.toggle('active', i.dataset.eng === engId);
-                            });
-                            var nameEl = engTrigger.querySelector('.eng-name');
-                            if (nameEl) {
-                                // 【固定文字】触发按钮固定显示「引擎」
-                                nameEl.textContent = '引擎';
-                            }
-                            Store.saveChatBox(chat);
-                            Store.addLog('info', chat.id, 'engine-switch', '用户切换底层对话引擎: ' + (engId || '服务端默认'));
-
-                            // ===== 引擎切换 → 工具分类自动联动 =====
-                            // local_loop 引擎（own_tools=true）自带私有工具集：自动切到「XX 引擎」分类；
-                            // preprocess 引擎（如 zf_core 默认）不锁工具，若当前停在某个引擎分类则退回「极简」。
-                            (function () {
-                                var engMeta = (typeof DB !== 'undefined' && DB.getEngines) ? DB.getEngines().filter(function (x) { return x.id === engId; })[0] : null;
-                                var ownTools = !!(engMeta && engMeta.own_tools);
-                                var targetCat = null;
-                                if (ownTools && window.EngineToolCategories && EngineToolCategories[engId]) {
-                                    targetCat = EngineToolCategories[engId];
-                                } else if (!ownTools) {
-                                    var cur = Tools.chatCategories[chat.id] || Tools.activeCategory;
-                                    var curCatDef = Tools.categories[cur];
-                                    // 当前分类是某个引擎的分类（带 engineId 字段）→ 退回极简
-                                    if (curCatDef && curCatDef.engineId) targetCat = '极简';
-                                }
-                                if (targetCat && Tools.categories[targetCat]) {
-                                    Tools.currentChatId = chat.id;
-                                    Tools.setCategory(targetCat, chat.id);
-                                    chat.toolCategory = targetCat;
-                                    var newCat = Tools.categories[targetCat];
-                                    var catTrigger2 = box.querySelector('.tool-cat-trigger');
-                                    if (catTrigger2) {
-                                        var icon2 = catTrigger2.querySelector('.tool-cat-icon');
-                                        var name2 = catTrigger2.querySelector('.tool-cat-name');
-                                        if (icon2) icon2.textContent = newCat.icon;
-                                        if (name2) name2.textContent = '工具分类'; // 【固定文字】
-                                    }
-                                    // ===== 按新引擎重建分类下拉菜单（分类只跟随对应引擎） =====
-                                    var catMenu2 = box.querySelector('.tool-cat-menu');
-                                    if (catMenu2) {
-                                        // 统一走带标题行+右上角设置工具的构建函数（与 config-widgets 保持一致）
-                                        if (window.App && App.buildToolCatMenuHtml) {
-                                            catMenu2.innerHTML = App.buildToolCatMenuHtml(chat.id, engId);
-                                        } else {
-                                            var _eList2 = Tools.getCategoryList(chat.id, engId);
-                                            var _eHtml2 = '';
-                                            _eList2.forEach(function (c2) {
-                                            _eHtml2 += '<div class="tool-cat-item' + (c2.active ? ' active' : '') + '" data-cat="' + c2.name + '">' +
-                                                '<span class="tool-cat-item-icon">' + c2.icon + '</span>' +
-                                                '<span class="tool-cat-item-name">' + c2.name + '</span>' +
-                                                '</div>';
-                                        });
-                                        catMenu2.innerHTML = _eHtml2;
-                                        }
-                                        // 重新绑定点击（重建后丢失）
-                                        catMenu2.querySelectorAll('.tool-cat-item').forEach(function (item2) {
-                                            item2.addEventListener('click', function (e2) {
-                                                e2.stopPropagation();
-                                                var cn2 = this.dataset.cat;
-                                                if (!cn2) return;
-                                                catMenu2.hidden = true;
-                                                if (!Tools.categories[cn2]) return;
-                                                Tools.currentChatId = chat.id;
-                                                Tools.setCategory(cn2, chat.id);
-                                                chat.toolCategory = cn2;
-                                                var cdef2 = Tools.categories[cn2];
-                                                var tr2 = box.querySelector('.tool-cat-trigger');
-                                                if (tr2) {
-                                                    var ic2 = tr2.querySelector('.tool-cat-icon');
-                                                    var nm2 = tr2.querySelector('.tool-cat-name');
-                                                    if (ic2) ic2.textContent = cdef2.icon;
-                                                    if (nm2) nm2.textContent = '工具分类'; // 【固定文字】
-                                                }
-                                                catMenu2.querySelectorAll('.tool-cat-item').forEach(function (i3) {
-                                                    i3.classList.toggle('active', i3.dataset.cat === cn2);
-                                                });
-                                                Store.saveChatBox(chat);
-                                                Store.addLog('info', chat.id, 'cat-switch', '用户切换工具分类(引擎菜单重建): ' + cn2);
-                                            });
-                                        });
-                                    }
-                                    Store.saveChatBox(chat);
-                                    Store.addLog('info', chat.id, 'cat-switch', '引擎联动切换工具分类: ' + targetCat);
-                                }
-                            })();
-                        });
-                    });
-                };
-                // 打开菜单时动态重建引擎列表（DB.loadEngines 异步，恢复对话路径初始可能为空）
                 trackListener(engTrigger, 'click', function(e) {
                     e.stopPropagation();
-                    // 互斥：打开引擎菜单前先收起工具分类菜单
-                    if (window.__closeToolCatMenu) { try { window.__closeToolCatMenu(); } catch (err) {} }
-                    var isOpen = !engMenu.hidden;
-                    engMenu.hidden = isOpen;
-                    if (!isOpen) {
-                        var tr = engTrigger.getBoundingClientRect();
-                        var spaceBelow = window.innerHeight - tr.bottom - 12;
-                        var openDown = spaceBelow > tr.top - 12;
-                        engMenu.classList.toggle('opens-down', openDown);
-                        // 重建引擎列表（_engine '' = 服务端默认，固定补一个"默认"项）
-                        var _list = (typeof DB !== 'undefined' && DB.getEngines) ? DB.getEngines() : [];
-                        var _cur = chat._engine || '';
-                        // 【XSS 整改 2026-11-23】_esc 原先只转义双引号，现统一走全站唯一实现
-                        // ZFMD.escapeHtml（覆盖 &<>"'）；ZFMD 未加载时本地全量兜底。
-                        var _esc = (window.ZFMD && ZFMD.escapeHtml) ? ZFMD.escapeHtml
-                            : function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-                        var _curName = '朱峰底层';
-                        if (_cur) {
-                            var _enCur = _list.filter(function(x){return x.id===_cur;})[0];
-                            _curName = _enCur ? (_enCur.name || _cur) : _cur;
+                    // 点击「引擎设置」：直接打开本对话循环配置面板（与原 ⚙ 同链路）
+                    // 【v6.2】若按钮在「⋯ 更多」菜单内，先收起菜单再开面板
+                    try {
+                        var _hd = engTrigger.closest('.hd-more-menu');
+                        if (_hd) _hd.style.display = 'none';
+                    } catch (err) {}
+                    try {
+                        if (window.ChatContextConfig && typeof window.ChatContextConfig.openPanel === 'function') {
+                            window.ChatContextConfig.openPanel(box);
+                            return;
                         }
-                        // 平铺一排引擎按钮 + 顶部当前引擎提示（参数区共用，便于分辨所在引擎）
-                        var _h = '<div class="tc-head"><span class="tc-head-title">引擎</span></div>';
-                        _h += '<div class="eng-cur"><span class="eng-cur-text">当前引擎：<b>' + _esc(_curName) + '</b>（可设置每个对话循环上下文设置）</span><button class="eng-set-btn" type="button" title="打开引擎参数 / 循环配置">⚙</button></div>';
-                        _h += '<div class="eng-row">';
-                        _h += '<div class="eng-item' + (_cur === '' ? ' active' : '') + '" data-eng="" title="引擎（服务端默认引擎）"><span>朱峰底层</span></div>';
-                        _list.forEach(function(en) {
-                            if (en.id === 'zf_core') return; // 默认项已在上方固定，跳过避免重复
-                            /* 【XSS 整改 2026-11-23】en.id(en.name 属性/文本)与 en.name 用户可控，全部 esc */
-                            _h += '<div class="eng-item' + (en.id === _cur ? ' active' : '') + '" data-eng="' + _esc(en.id) + '" title="' + _esc(en.description || '') + '"><span>' + (en.icon ? en.icon + ' ' : '') + _esc(en.name) + '</span>' + (en.default ? '<span class="eng-def-tag">默认</span>' : '') + '</div>';
-                        });
-                        _h += '</div>';
-                        engMenu.innerHTML = _h;
-                        _bindEngItems();
-                    }
+                    } catch (err) {}
+                    // 兜底：引擎参数按钮 / 参数面板
+                    try {
+                        var pBtn = box.querySelector('.cfg-btn[data-act="params"]') || box.querySelector('.cfg-btn[data-act="config"]');
+                        if (pBtn) { pBtn.click(); return; }
+                    } catch (err) {}
+                    if (typeof self.toggleParamsPanel === 'function') self.toggleParamsPanel(box);
+                    else if (typeof self.toggleConfigPanel === 'function') self.toggleConfigPanel(box);
                 });
                 trackListener(document, 'click', function(e) {
                     if (!engMenu.hidden && !engTrigger.contains(e.target) && !engMenu.contains(e.target)) {
                         engMenu.hidden = true;
                     }
                 });
-                // 【fix 2026-11 ⚙点不动】初始/恢复对话路径走 App.fillChatboxConfigWidgets()
-                // innerHTML 填充菜单，从不经过 engTrigger click 的重建分支，委托监听器
-                // 必须在绑定期就注册一次，否则首开菜单时 ⚙ 仍无响应（engMenu 容器节点
-                // 不随 innerHTML 重建，委托只需注册一次，幂等）。
-                _bindEngItems();
-                // 恢复按钮显示：固定文字「引擎」（不再显示具体引擎名）
+                // 按钮固定文字「引擎设置」（唯一引擎：朱峰底层，只设置不切换）
                 var nameEl0 = engTrigger.querySelector('.eng-name');
-                if (nameEl0) nameEl0.textContent = '引擎';
+                if (nameEl0 && nameEl0.textContent !== '引擎设置') nameEl0.textContent = '引擎设置';
+                var _tEn = '引擎设置（循环上下文 / 引擎参数）';
+                if (engTrigger.getAttribute('title') !== _tEn) engTrigger.setAttribute('title', _tEn);
             }
 
-            // 发送消息（支持排队）
+// 发送消息（支持排队）
             // 工具分类下拉菜单
             var catTrigger = box.querySelector('.tool-cat-trigger');
             var catMenu = box.querySelector('.tool-cat-menu');
@@ -1021,29 +869,9 @@ Object.assign(App, {
                                 // 【修复 5.3.6·对话级项目绑定】优先按对话自身绑定的项目注入，
                                 // 全局活动项目不一致时加警示行（老对话无绑定则回退全局）
                                 var _fp = (chatObj && chatObj.projectId) ? chatObj.projectId : null;
-                                // 【串台修复 5.7.0·绑定自动迁移】老对话无 projectId 时，首条消息发送瞬间
-                                // 自动绑定为当前活动项目并落库，之后 getProjectContext 走隔离分支，
-                                // 不再回退读全局文件树浏览目录（根治多窗切换串台）。
-                                if (!_fp && typeof App !== 'undefined' && App.activeProject && App.activeProject.id) {
-                                    try {
-                                        chatObj.projectId = App.activeProject.id;
-                                        _fp = chatObj.projectId;
-                                        if (typeof Store !== 'undefined' && Store.data && Store.data.chatBoxes) {
-                                            for (var _bi = 0; _bi < Store.data.chatBoxes.length; _bi++) {
-                                                if (Store.data.chatBoxes[_bi] === chatObj || (chatObj.id && Store.data.chatBoxes[_bi].id === chatObj.id)) {
-                                                    Store.data.chatBoxes[_bi].projectId = _fp; break;
-                                                }
-                                            }
-                                        }
-                                        if (typeof Store !== 'undefined' && typeof Store.save === 'function') { try { Store.save(); } catch (_se) {} }
-                                        // 【反驳师整改 v2】绑定不可静默：toast 告知用户，防"静默永久误绑"无知情渠道
-                                        try {
-                                            if (typeof App !== 'undefined' && typeof App.toast === 'function') {
-                                                App.toast('📌 本对话已绑定项目「' + (App.activeProject.name || App.activeProject.id) + '」，如不符请用📁切换器改绑');
-                                            }
-                                        } catch (_te) {}
-                                    } catch (_bme) {}
-                                }
+                                // 【圣旨令 2026-12-05】废除「无绑定时自动迁移到活动项目」：
+                                // 对话归属只由用户在📁切换器的显式选择决定（用户选择=圣旨），AI/系统一律不得代写。
+                                // 无绑定对话保持 _fp=null 走空上下文分支，不写 chatObj.projectId、不落库。
                                 var _pctx = App.getProjectContext(_fp);
                                 var _warnLine = '';
                                 if (_fp) {
@@ -1058,15 +886,17 @@ Object.assign(App, {
                                             if (_gids[gi] && _gids[gi] !== String(_fp) && _mism.indexOf(_gids[gi]) < 0) _mism.push(_gids[gi]);
                                         }
                                         if (_mism.length) {
-                                            // 【注入瘦身 S1·5.7.1】同一对话仅首次全量提示，之后缩为一行代号，防每轮重复污染上下文
+                                            // 【修复 6.3.x·废除自动改绑】项目绑定是用户在📁切换器里的显式选择，是最高优先级意图；
+                                            // 全局活动项目只是「最后浏览焦点」，多项目并行 + 重启后必然与部分窗绑定不一致，
+                                            // v6.2.1 的「自动改绑到活动项目」会把全部老窗静默洗成同一个项目（实测串项目事故），故废除。
+                                            // 现策略：一律以对话自身绑定为准，仅注入警示行提醒，绝不改写 chatObj.projectId。
                                             if (!chatObj._projMismatchWarned) {
                                                 chatObj._projMismatchWarned = true;
-                                                _warnLine = '⚠️ 注意：全局状态(' + _mism.join('/') + ')与本对话绑定项目(' + _fp + ')不一致，请以本对话绑定的项目为准。\n';
+                                                _warnLine = '⚠️ 注意：全局状态(' + _mism.join('/') + ')与本对话绑定项目(' + _fp + ')不一致，已按本对话绑定的项目执行；如需改绑请用📁切换器。\n';
                                             } else {
                                                 _warnLine = '[proj-mismatch:' + _mism.join('/') + '≠' + _fp + '，首轮已全量提示]\n';
                                             }
-                                        }
-                                    } catch (e2) {}
+                                        }                                    } catch (e2) {}
                                 }
                                 if (_pctx) {
                                     // 【项目记忆兜底】确保 private/记忆/项目记忆-<id>.md 存在且首行为项目工作路径
@@ -1231,11 +1061,40 @@ Object.assign(App, {
                 if (chat.isSending) {
                     // 【中途插话不停止 ⚡】输入以「⚡ 」开头 → 直接注入当前运行中的对话（不弹窗、不排队、不打断）
                     if (_origText && _origText.indexOf('⚡') === 0 && typeof InjectBus !== 'undefined') {
+                        // 【插话支持粘贴图片 2026-12-03·delta】⚡前缀插话同样携带暂存区图片（与普通消息同源 takePendingImages），
+                        // 经 InjectBus.enqueue 一并入队，消费点以 image_url 分节注入模型；发后清空暂存条防残留
+                        var _injImgs = (typeof App.takePendingImages === 'function') ? App.takePendingImages(box) : [];
                         var _injText = _origText.replace(/^⚡\s*/, '');
-                        InjectBus.enqueue(chat, _injText);
-                        // ⚡气泡渲染（视觉区分普通用户消息）
-                        try { self.addMsg(box, '⚡ ' + _injText, 'user', chat.modelId, false, true); } catch (e) {}
-                        try { Store.addLog('info', chat.id, 'inject', '中途插话（⚡前缀）已入队，下一步模型调用前生效: ' + _injText.substring(0, 80)); } catch (e) {}
+                        InjectBus.enqueue(chat, _injText, { images: _injImgs });
+                        // ⚡气泡渲染（视觉区分普通用户消息；带图时缩略图渲染进气泡，与普通消息一致）
+                        try { self.addMsg(box, '⚡ ' + (_injText || ('[图片 x' + _injImgs.length + ']')), 'user', chat.modelId, false, true); } catch (e) {}
+                        if (_injImgs && _injImgs.length) {
+                            try {
+                                var _body2 = box.querySelector('.chatbox-body');
+                                var _lastUser2 = _body2 ? _body2.lastElementChild : null;
+                                if (_lastUser2 && _lastUser2.classList.contains('user')) {
+                                    var _imgWrap2 = document.createElement('span');
+                                    _imgWrap2.className = 'msg-user-imgs';
+                                    _imgWrap2.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;';
+                                    for (var _ii2 = 0; _ii2 < _injImgs.length; _ii2++) {
+                                        (function(_url) {
+                                            var _im2 = document.createElement('img');
+                                            _im2.src = _url;
+                                            _im2.alt = '图片';
+                                            _im2.style.cssText = 'max-width:180px;max-height:180px;width:auto;height:auto;border-radius:8px;cursor:zoom-in;object-fit:contain;border:1px solid rgba(255,255,255,.15);';
+                                            _im2.addEventListener('click', function(e) {
+                                                e.stopPropagation();
+                                                if (typeof App._openImageLightbox === 'function') App._openImageLightbox(_url);
+                                            });
+                                            _imgWrap2.appendChild(_im2);
+                                        })(_injImgs[_ii2].dataUrl);
+                                    }
+                                    _lastUser2.insertBefore(_imgWrap2, _lastUser2.querySelector('.msg-copy-btn') || _lastUser2.firstChild.nextSibling);
+                                }
+                            } catch (e) {}
+                            try { var _pib2 = box.querySelector('.pending-images-bar'); if (_pib2) _pib2.style.display = 'none'; } catch (e) {}
+                        }
+                        try { Store.addLog('info', chat.id, 'inject', '中途插话（⚡前缀）已入队' + (_injImgs && _injImgs.length ? ('(含图片x' + _injImgs.length + ')') : '') + '，下一步模型调用前生效: ' + _injText.substring(0, 80)); } catch (e) {}
                         return;
                     }
                     // 【忙碌二选一】弹窗让用户选：排队（原对话跑完后按顺序发） 或 新建对话接力（带全部上下文立即开始）
@@ -1842,8 +1701,11 @@ Object.assign(App, {
                         if (typeof ZFMD !== 'undefined' && ZFMD.sanitizeHtml) _html = ZFMD.sanitizeHtml(_html);
                         else _html = _html
                             .replace(/<script[\s\S]*?<\/script>/gi, '')
-                            .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-                            .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1=$2#$2');
+                            // 【fix2#94】on* 剥除补 '/' 分隔形式（<img/src=x onerror=…> 无空白前置）
+                            .replace(/(\s|\/)on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+                            // 【fix2#94】补无引号 href=javascript: 绕过形式（原正则强制引号定界）
+                            .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1=$2#$2')
+                            .replace(/(href|src)\s*=\s*(javascript|vbscript):[^\s>]*/gi, '$1=#');
                     }
                     /* 【审核评分醒目放大】把对话正文里的评分数字（综合评分/审核评分/最终评分/总分/得分/评分/打分 后面的 NN，
                        以及裸 NN/100 形式）用大字号金色高亮包裹（仅放大数字、加粗、金色+阴影，不再带背景框/胶囊），让审核员给出的分数一眼看清。仅作用于渲染后的 HTML 文本，

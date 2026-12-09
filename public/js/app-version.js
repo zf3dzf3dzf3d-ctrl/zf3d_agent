@@ -16,6 +16,8 @@
     });
     // 暴露给其他模块
     window.APP_VERSION = v;
+    // 【D8 版本统一】回写 App.version（app.js 里的字面量仅为 fetch 前兜底），全局单一真源
+    try { if (window.App) window.App.version = v; } catch(e) {}
     // 2026-11-13 S6 左上留白治理：不再往左侧导航注入版本徽标（版本号仍见状态栏 / 关于页）
   }
 

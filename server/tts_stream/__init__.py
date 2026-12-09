@@ -12,7 +12,7 @@
       volc.py     - 火山方舟 doubao-seed-tts-2.0（复用 tts_engine 的协议实现）
       null.py     - 空实现（未配置 key / 模块被禁用时占位）
 
-消息协议（JSON 文本帧，端口默认 8622，private/port.json 的 tts_stream.port 可覆盖）:
+消息协议（JSON 文本帧，端口默认 8632，private/port.json 的 tts_stream.port 可覆盖）:
   客户端 -> 服务端:
     {"t":"say",   "text":"...", "voice":"...", "rate":100}   # 入队播报
     {"t":"stop"}                                              # 清空队列+打断当前
@@ -24,6 +24,6 @@
     {"t":"error", "msg":"..."}
     {"t":"pong"}
 
-开关: private/port.json -> "tts_stream": {"enabled": true, "port": 8622}
+开关: private/port.json -> "tts_stream": {"enabled": true, "port": 8632}
 """
 from .server import start_tts_stream  # noqa: F401

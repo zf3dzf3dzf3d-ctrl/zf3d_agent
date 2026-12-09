@@ -86,3 +86,22 @@ function _dlgFallbackPrompt(msg, val){
     });
   });
 }
+
+/* ===== showToast 全局兜底（2026-12-01 P2 批补）=====
+ * 背景：engineering.js / app-sync-btn.js / chatbox-responsive-clamp.js 等多处调
+ * window.showToast && showToast(...)，但全项目无任何定义（真 bug：成功提示静默消失）。
+ * 此处补齐；若未来有正式实现，本定义自动让位（不覆盖已有函数）。 */
+if (typeof window.showToast !== 'function') {
+  window.showToast = function (msg, type) {
+    var c = { ok: '#4ade80', err: '#f87171', warn: '#fbbf24' }[type] || '#8ab4f8';
+    var t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = 'position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:100002;' +
+      'background:#2a2a3e;color:' + c + ';border:1px solid #3a3a50;border-radius:10px;padding:9px 16px;' +
+      'font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.4);opacity:0;transition:opacity .2s;' +
+      'pointer-events:none;font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:70vw;';
+    document.body.appendChild(t);
+    requestAnimationFrame(function () { t.style.opacity = '1'; });
+    setTimeout(function () { t.style.opacity = '0'; setTimeout(function () { t.remove(); }, 250); }, 2400);
+  };
+}

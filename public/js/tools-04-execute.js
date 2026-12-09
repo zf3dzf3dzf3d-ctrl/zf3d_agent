@@ -55,6 +55,7 @@ Object.assign(Tools, {
                         success: _tcSuccess,
                         message: args.message || (_tcSuccess ? '任务完成' : '任务失败'),
                         scope: args.scope || '当前任务',
+                        selfCheck: args.selfCheck,
                         tool: 'task_complete'
                     };
                 case 'ask_user':
@@ -85,13 +86,13 @@ Object.assign(Tools, {
                     try { _rt = (self._getToolCache(executionChatId) || {}).readFiles || {}; } catch (e) { _rt = {}; }
                     if (args.paths && args.paths.length) {
                         args.paths.forEach(function (p) { if (p) self._trackReadFile(p, executionChatId); });
-                        return callToolApi('read', { paths: args.paths, max_chars: args.max_chars || 8000, _read_count: _rt }, '读取文件');
+                        return callToolApi('read', { paths: args.paths, max_chars: args.max_chars || 8000, force: !!args.force, _read_count: _rt }, '读取文件');
                     }
                     if (args.path) {
                         self._trackReadFile(args.path, executionChatId);
-                        return callToolApi('read', { path: args.path, max_chars: args.max_chars || 8000, _read_count: _rt }, '读取文件');
+                        return callToolApi('read', { path: args.path, max_chars: args.max_chars || 8000, force: !!args.force, _read_count: _rt }, '读取文件');
                     }
-                    return callToolApi('read', { path: args.path, max_chars: args.max_chars || 8000 }, '读取文件');
+                    return callToolApi('read', { path: args.path, max_chars: args.max_chars || 8000, force: !!args.force }, '读取文件');
                 case 'write_file':
                     // 支持单文件（path+content）与批量多文件（files 数组）
                     if (args.files && args.files.length) {
@@ -144,6 +145,10 @@ Object.assign(Tools, {
                         return callToolApi('net', { urls: args.urls, raw_html: !!args.raw_html, max_chars: args.max_chars || 6000, timeout: args.timeout || 15 }, '联网');
                     }
                     return callToolApi('net', { url: args.url || '', raw_html: !!args.raw_html, max_chars: args.max_chars || 6000, timeout: args.timeout || 15 }, '联网');
+                case 'web_search':
+                    return callToolApi('web_search', { query: args.query || '', engine: args.engine || 'auto', max_results: args.max_results || 8, timeout: args.timeout || 15 }, '网页搜索');
+                case 'web_read':
+                    return callToolApi('web_read', { url: args.url || '', max_len: args.max_len || 20000, links_limit: (args.links_limit != null ? args.links_limit : 60), include_links: args.include_links !== false, http_downgrade: !!args.http_downgrade }, '网页读取');
                 case 'read_lines':
                     // 支持单文件（path）与多文件（paths 数组）
                     // 【2026-09-09 重复读拦截】同 read_file：透传已读计数给服务端判 mtime
@@ -163,6 +168,7 @@ Object.assign(Tools, {
                             num: !!args.num,
                             contains: args.contains || null,
                             line_char_limit: args.line_char_limit || 0,
+                            force: !!args.force,
                             _read_count: _rt2
                         }, '按行读取');
                     }
@@ -172,6 +178,7 @@ Object.assign(Tools, {
                         end: args.end || null,
                         num: !!args.num,
                         contains: args.contains || null,
+                        force: !!args.force,
                         _read_count: _rt2
                     }, '按行读取');
                 case 'git_save':
@@ -179,6 +186,7 @@ Object.assign(Tools, {
                         message: args.message || '',
                         path: args.path || '',
                         push: !!args.push,
+                        dry_run: !!args.dry_run,
                         files: Array.isArray(args.files) ? args.files : []
                     }, 'Git保存');
                 case 'project_record':
@@ -196,6 +204,8 @@ Object.assign(Tools, {
                         title: args.title || '',
                         goal: args.goal || '',
                         steps: args.steps || null,
+                        append_steps: args.append_steps || null,
+                        reset_pending: !!args.reset_pending,
                         step_nos: args.step_nos || null,
                         status: args.status || 'completed',
                         note: args.note || ''
@@ -412,6 +422,44 @@ Object.assign(Tools, {
                         file: args.file || '',
                         files: args.files || null
                     }, '提交历史');
+                case 'git_status':
+                    return callToolApi('git_status', {
+                        path: args.path || ''
+                    }, 'Git 状态');
+                case 'git_branch':
+                    return callToolApi('git_branch', {
+                        op: args.op || 'list',
+                        name: args.name || '',
+                        count: args.count || 500,
+                        path: args.path || ''
+                    }, '分支管理');
+                case 'git_blame':
+                    return callToolApi('git_blame', {
+                        file: args.file || '',
+                        start: args.start || 0,
+                        end: args.end || 0,
+                        path: args.path || ''
+                    }, '逐行追溯');
+                case 'git_search':
+                    return callToolApi('git_search', {
+                        query: args.query || '',
+                        mode: args.mode || 'message',
+                        file: args.file || '',
+                        count: args.count || 50,
+                        path: args.path || ''
+                    }, '历史搜索');
+                case 'git_secret_scan':
+                    return callToolApi('git_secret_scan', {
+                        mode: args.mode || 'scan',
+                        path: args.path || ''
+                    }, '密钥扫描');
+                case 'git_release':
+                    return callToolApi('git_release', {
+                        current: args.current || '',
+                        tag: !!args.tag,
+                        count: args.limit || 400,
+                        path: args.path || ''
+                    }, '语义发布');
                 case 'code_outline':
                     return callToolApi('code_outline', {
                         path: args.path || '',
@@ -543,6 +591,15 @@ Object.assign(Tools, {
                         }
                     }
                     return vgResp;
+                }
+                case 'ivideo_analyze': {
+                    // 【M4 alpha 2026-12-06】视频理解：ffmpeg 抽帧<=8 + faster-whisper 本地 ASR + 视觉模型汇总
+                    return callToolApi('ivideo_analyze', {
+                        source: args.source || args.url || args.video || '',
+                        question: args.question || '',
+                        max_frames: args.max_frames || 8,
+                        with_asr: args.with_asr !== false
+                    }, 'analyze video content');
                 }
                 case 'send_email':
                     return callToolApi('send_email', {
@@ -676,6 +733,19 @@ Object.assign(Tools, {
                         file_type: args.file_type || null,
                         show_groups: args.show_groups !== false
                     }, '正则搜索');
+                case 'code_search':
+                    return callToolApi('code_search', {
+                        query: args.query || '',
+                        path: args.path || '',
+                        paths: args.paths || null,
+                        mode: args.mode || 'content',
+                        regex: !!args.regex,
+                        case_insensitive: !!args.case_insensitive,
+                        file_type: args.file_type || null,
+                        context_lines: args.context_lines !== undefined ? args.context_lines : 0,
+                        max_results: args.max_results || 60,
+                        use_cache: args.use_cache !== false
+                    }, '代码检索 ' + (args.mode || 'content'));
                 case 'work_order':
                     return callToolApi('work_order', {
                         action: args.action || 'show',
@@ -721,12 +791,27 @@ Object.assign(Tools, {
                         action: args.action || 'open',
                         url: args.url || '',
                         selector: args.selector || '',
+                        ref: args.ref || '',
                         text: args.text || '',
                         key: args.key || '',
                         script: args.script || '',
                         expression: args.expression || args.script || '',
                         full: args.full,
                         path: args.path || '',
+                        // 【2026-12-03 快照接线修复】ref/x/y/index 等字段补透传：
+                        // snapshot 返回 ref=eN，click/fill/press 可用 ref 定位；
+                        // x/y 数值原样透传（不写 || 默认值，防止后端"四选一"误判）。
+                        x: args.x,
+                        y: args.y,
+                        delta: args.delta,
+                        index: args.index,
+                        to: args.to || '',
+                        urls: args.urls,
+                        limit: args.limit,
+                        mode: args.mode || '',
+                        title: args.title || '',
+                        note: args.note || '',
+                        frame: args.frame || '',
                         // 【2026-10-02 双浏览器镜像】AI 浏览器会话强制绑定到本对话的工作台会话
                         // （wb_c_<对话ID>，与 app-workbench-drawer.js 的 wbSlot 同名）：
                         // 一个对话 = 一对（无头AI + 工作台画面）镜像浏览器，实时同屏互不串台；
@@ -781,6 +866,46 @@ Object.assign(Tools, {
                         }
                     } catch (_eFx) { /* 动画失败绝不影响工具调用本身 */ }
                     return callToolApi('collab', args || {}, '协作播报 ' + (args && args.action || 'say'));
+                case 'capability_tree':
+                    return callToolApi('capability_tree', {
+                        action: args.action || 'query',
+                        text: args.text, kind: args.kind, status: args.status, icon: args.icon,
+                        clarity: args.clarity, parent_id: args.parent_id, id: args.id,
+                        delta_clarity: args.delta_clarity, detail: args.detail,
+                        src: args.src, dst: args.dst,
+                        cap_id: args.cap_id, event_id: args.event_id,
+                        state: args.state,
+                        subject_type: args.subject_type, subject_id: args.subject_id,
+                        file: args.file, title: args.title,
+                        binds: args.binds,
+                        positions: args.positions,
+                        limit: args.limit, path: args.path, step: args.step, commit: args.commit
+                    }, '能力进化树');
+                case 'timeline':
+                    return callToolApi('timeline', {
+                        action: args.action || 'list',
+                        step: args.step, commit: args.commit,
+                        limit: args.limit, path: args.path
+                    }, '时间线');
+                case 'memory_map':
+                    return callToolApi('memory_map', {
+                        action: args.action, detail: args.detail
+                    }, '记忆地图');
+                case 'self_check':
+                    return callToolApi('self_check', {
+                        action: args.action || 'list',
+                        chatId: args.chatId, path: args.path, answer: args.answer
+                    }, '自验收');
+                case 'undo_changes': {
+                    // 后端期望数组；schema 描述写「JSON 数组字符串」，做类型容错
+                    var _uc = args.changes;
+                    if (typeof _uc === 'string') { try { _uc = JSON.parse(_uc || '[]'); } catch (e) { _uc = []; } }
+                    return callToolApi('undo_changes', { changes: Array.isArray(_uc) ? _uc : [] }, '撤销文件改动');
+                }
+                case 'undo_step':
+                    return callToolApi('undo_step', {
+                        path: args.path, step: args.step
+                    }, '撤销本步');
                 default:
                     return { success: false, message: '未知工具: ' + name, tool: name };
             }

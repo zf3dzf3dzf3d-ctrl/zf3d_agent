@@ -1,4 +1,4 @@
-
+﻿
 /* 自研对话框 shim 已抽取至公共 zf-dialog-shim.js（S4 去重 2026-11-22），本文件不再重复注入 */
 
 ﻿/* 风筝龙 v4 —— 会话可视化：只有一个龙头+一条线，拖尾各节 = 一个对话。
@@ -977,8 +977,8 @@
         });
         if (_structChanged) kiteWake(); /* 节数变化：退出静止态重新排布链条 */
         nodes.forEach(function (n, i) {
-            var letterEl = n.el.querySelector('.kite-letter') || (n.chat && n.chat._kiteLetterEl);
-            if (letterEl && letterEl.textContent !== nl) letterEl.textContent = nl;
+            var letterEl = n.el.querySelector('.kb-letter') || (n.chat && n.chat._kiteLetterEl);
+            if (letterEl) { var nl = modelLetter(n.chat); if (letterEl.textContent !== nl) letterEl.textContent = nl; } /* 【v43c 2026-12-09 echo bugfix】原处引用未定义变量 nl（一旦 _kiteLetterEl 命中即 ReferenceError 炸 tick）且查错类名 .kite-letter（真类名 .kb-letter，buildSeg 创建）恒 miss=死代码；此处改查 .kb-letter 并用 modelLetter 取首字母 */
             // —— 任务态色：根据 chat._taskStatus / _thinking 给 seg 切 class ——
             // 优先级：thinking > success/fail(已结束) > 默认(无)
             var s = (n.chat._taskStatus || '');
@@ -1012,7 +1012,11 @@
                             } catch (e) {}
                         }
                         /* 【响应缓慢处理】弹窗让用户选择：确定=打断对话让其继续工作；等待=继续观察并清零计时 */
-                        if (!n._stallAsked) {
+                        /* 【2026-12-02 修复·用户令"没有等待真实答案就停止"】禁用停滞自动打断+弹窗：
+                           流式生成/长工具执行期间无新消息落库是常态，3 分钟阈值频繁误判；
+                           自动打断把正在干活的对话掐死，注入的"继续"提示还会污染协作任务取材。
+                           停滞只保留红色闪烁+风暴提示+悬停气泡，是否打断交用户手动决定。 */
+                        if (false && !n._stallAsked) {
                             n._stallAsked = true;   // 每次停滞只问一次，避免弹窗轰炸
                             setTimeout(function () {
                                 try {
@@ -1781,7 +1785,7 @@
     }
 
     /* ---------- 风筝系统开关：🪁 按钮切换整个风筝龙的显示/隐藏 ---------- */
-    var kiteHidden = _us.get('zf3d-kite-hidden', '0') === '1';
+    var kiteHidden = _us.get('zf3d-kite-hidden', '1') === '1'; /* 【v43 2026-12-09 echo 用户需求#4】i挂件默认关闭（'1'=存档显式开才显示） */
     function applyKiteHidden() {
         if (root) root.style.display = kiteHidden ? 'none' : '';
         var btn = document.getElementById('kiteToggleBtn');

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-外部线路网关托管（WorkBuddy 白嫖通道 / cli2api 网关）
+外部线路网关托管（WorkBuddy 免鉴权通道 / cli2api 网关）
 =================================================
 设计原则（三区隔离）：
 - 朱峰线路 / 自定义 API / 外部线路 彻底分开：独立配置、独立路由、独立错误码
@@ -77,7 +77,8 @@ def health(timeout=2.0):
     t0 = time.time()
     try:
         req = urllib.request.Request(url + '/v1/models', method='GET')
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+        with gated_urlopen(req, timeout=timeout, text='', actor='external_gateway.py') as resp:
             resp.read(1)
         return {'alive': True, 'latency_ms': int((time.time() - t0) * 1000), 'error': None}
     except Exception as e:
@@ -97,7 +98,8 @@ def fetch_external_models(timeout=2.0):
     try:
         req = urllib.request.Request(url + '/v1/models')
         req.add_header('Authorization', 'Bearer ' + _gateway_key())
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+        with gated_urlopen(req, timeout=timeout, text='', actor='external_gateway.py') as resp:
             data = json.loads(resp.read().decode('utf-8'))
         return [m.get('id') for m in (data.get('data') or []) if m.get('id')]
     except Exception:
@@ -114,6 +116,28 @@ def start_gateway():
     exe = cfg.get('exePath') or ''
     if not exe or not os.path.isfile(exe):
         return False, '未配置 cli2api 可执行文件或路径不存在'
+    # 【fix3#150】exePath 白名单校验：realpath 规范化后仅放行 ①项目根内 .exe；
+    # ②private/config/external_gateway_whitelist.json 显式列出的绝对路径。
+    # 防配置注入把任意 exe（系统工具/恶意下载物）拉起为子进程。
+    try:
+        _root = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        _rp = os.path.realpath(exe)
+        _ok = _rp.lower().endswith('.exe') and _rp.startswith(_root + os.sep)
+        _wl_p = os.path.join(_root, 'private', 'config', 'external_gateway_whitelist.json')
+        if not _ok and os.path.isfile(_wl_p):
+            try:
+                import json as _json
+                with open(_wl_p, 'r', encoding='utf-8-sig') as _f:
+                    _wl = _json.load(_f) or []
+                if _rp in [os.path.realpath(str(x)) for x in _wl]:
+                    _ok = True
+            except Exception:
+                pass
+        if not _ok:
+            return False, ('exePath 不在白名单：仅允许项目根内 .exe 或 '
+                           'private/config/external_gateway_whitelist.json 列出的路径（fix3#150）')
+    except Exception as _e:
+        return False, 'exePath 白名单校验异常: %s' % _e
     if health(timeout=1.0)['alive']:
         return True, '网关已在运行'
     try:
@@ -169,7 +193,9 @@ def test_channel(timeout=6.0):
         req = urllib.request.Request(url + '/v1/chat/completions', data=body, method='POST')
         req.add_header('Content-Type', 'application/json')
         req.add_header('Authorization', 'Bearer ' + _gateway_key())
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        from util_net_guard import gated_urlopen  # 出域统一闸口（函数内懒加载）
+        _body_text = body.decode('utf-8', 'replace')[:4000]  # text 传 POST 体摘要
+        with gated_urlopen(req, timeout=timeout, text=_body_text, actor='external_gateway.py') as resp:
             data = json.loads(resp.read().decode('utf-8'))
         reply = ((data.get('choices') or [{}])[0].get('message') or {}).get('content', '')
         return {'ok': True, 'model': model, 'reply': (reply or '')[:80], 'error': None}

@@ -16,12 +16,16 @@ import os
 import sys
 import tempfile
 
-from util_log import get_logger
-
-log = get_logger('selftest')
+# 【二期 P0-A bravo 2026-12-05】路径自举提前到首个项目模块 import 之前：
+# 原 L19 先 import util_log 再设 sys.path——从项目根直跑（python server/selftest.py）
+# 必 ModuleNotFoundError（捆绑解释器安全路径模式下 sys.path[0] 不含脚本目录）。
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'server'))
 sys.path.insert(0, ROOT)
+
+from util_log import get_logger
+
+log = get_logger('selftest')
 
 PASS, FAIL = [], []
 
@@ -51,7 +55,12 @@ class _FakeHandler:
 
 def t_replace_text():
     from tools.coding.backend import replace_text as rt
-    d = tempfile.mkdtemp()
+    # 【编辑精度攻坚二期 2026-12-05 bravo·P0-A 修复】tempdir 迁入项目内 tmp/：
+    # 原落系统 temp 区（ROOT 外）→ P0#8 项目外守卫拒绝替换（守卫行为正确，
+    # 一期只诊断未修的存量失败）；现测试基建适配守卫——测试文件建在 ROOT/tmp/ 下。
+    _td = os.path.join(ROOT, 'tmp')
+    os.makedirs(_td, exist_ok=True)
+    d = tempfile.mkdtemp(prefix='selftest-', dir=_td)
     p = os.path.join(d, 'a.txt')
     with open(p, 'w', encoding='utf-8') as f:
         f.write('hello world')
@@ -96,7 +105,7 @@ def t_run_classify():
 
 def t_security_paths():
     import security
-    assert security.is_blocked_system_path('C:\\Windows\\System32\\x.exe'), '系统目录未被拦截'
+    assert security.is_blocked_system_path(os.path.join(os.environ.get('SystemRoot', 'C:' + os.sep + 'Windows'), 'System32', 'x.exe')), '系统目录未被拦截'
     assert not security.is_blocked_system_path(os.path.join(ROOT, 'server')), '项目目录被误拦'
 
 

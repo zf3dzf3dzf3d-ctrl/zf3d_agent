@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """diff_preview - 查看git diff变更"""
-import shlex
+# shlex 已移除：引号包裹统一走 git_async.shquote（2026-12-03 Windows 单引号缺陷修复）
 from tools.coding.backend import git_async
+
+
+TOOL_META = {
+    'capability': ['fs', 'process'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'diff_preview handler',
+}
 
 TOOL_NAME = 'diff_preview'
 
@@ -28,7 +37,7 @@ def handle(body, ctx):
         if staged:
             cmd += ' --cached'
         if target_files:
-            cmd += ' -- ' + ' '.join(shlex.quote(f) for f in target_files)
+            cmd += ' -- ' + ' '.join(git_async.shquote(f) for f in target_files)
 
         r = git_async.run(cmd, cwd=path)
 
@@ -43,7 +52,7 @@ def handle(body, ctx):
         if staged:
             stats_cmd += ' --cached'
         if target_files:
-            stats_cmd += ' -- ' + ' '.join(shlex.quote(f) for f in target_files)
+            stats_cmd += ' -- ' + ' '.join(git_async.shquote(f) for f in target_files)
 
         sr = git_async.run(stats_cmd, cwd=path)
         stats = sr.stdout.strip()

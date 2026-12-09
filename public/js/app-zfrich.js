@@ -190,21 +190,45 @@
   renderers.js = {
     render: function (body) { return sandboxHtml('', '', body); }
   };
-  renderers.chart = {
+      renderers.chart = {
     render: function (body, meta) {
-      var src = meta.src || 'https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js';
+      var local = 'js/vendor/echarts.min.js';   // [v2.2] 本地库优先，离线可用
+      var opt = body.trim();
+      // [v2.2] 写法归一：支持纯 option {...} 与 setOption({...}) 整段两种
+      var m = opt.match(/setOption\s*\([\s\S]*\)\s*;?\s*$/);
+      var callOnly = !!m;
+      if (callOnly) opt = opt.replace(/^([\s\S]*?setOption\s*\()/, '').replace(/\)\s*;?\s*$/, '');
+      // [v2.2] 未显式 dataZoom 时自动注入滑块缩放（meta.nozoom=1 关闭）
+      var inject = '';
+      if (!meta.nozoom && !/dataZoom\s*:/.test(opt)) {
+        inject = ',dataZoom:[{type:"inside"},{type:"slider",height:18,bottom:6}]';
+        var injected = false;
+        opt = opt.replace(/\}\s*$/, function (mm) { injected = true; return inject + '}'; });
+        if (!injected) inject = '';
+      }
+      // [v3.1 alpha] 默认暗色主题：对话深底下图表文本/图例/tooltip 自动适配；meta.light=1 退出恢复透明浅色
+      var theme = meta.light ? 'null' : "'dark'";
       var doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:transparent}#c{width:100%;height:100%}</style></head><body><div id="c"></div>' +
-        '<' + 'script src="' + attr(src) + '" onerror="parent.postMessage({zfrichChartFail:1},\'*\')"><\/script>' +
-        '<' + 'script>try{var c=echarts.init(document.getElementById("c"),null,{renderer:"canvas"});c.setOption(' + body + ');window.addEventListener("resize",function(){c.resize()});}catch(e){document.body.textContent="图表初始化失败:"+e.message}<\/script></body></html>';
+        '<' + 'script src="' + attr(local) + '"><\/script>' +
+        '<' + 'script>window.__zfRender=function(){try{var c=echarts.init(document.getElementById("c"),' + theme + ',{renderer:"canvas"});var _o=' + opt + ';try{_o.backgroundColor=_o.backgroundColor||"transparent"}catch(e){}c.setOption(_o,true);window.addEventListener("resize",function(){c.resize()});' +
+        // [v2.2] controls 联动桥：接收父页 postMessage {zfrichCtl:{set:{...}}} → setOption 合并
+        'window.addEventListener("message",function(ev){if(ev.source!==window.parent)return;/*【安全加固 P0】srcdoc 沙箱 iframe 为不透明 origin，origin 相等校验不可用，改用消息源身份校验：只接受宿主父页*/var d=ev&&ev.data;if(d&&d.zfrichCtl&&d.zfrichCtl.set){try{c.setOption(d.zfrichCtl.set)}catch(e){}}})};' +
+        'window.__zfRender();<\/script></body></html>';
       _iframeCount++;
-      return '<iframe class="zfrich-frame zfrich-chart" sandbox="allow-scripts" style="border:0;width:100%;height:' + (parseInt(meta.height, 10) || 300) + 'px" loading="lazy" srcdoc="' + attr(doc) + '"></iframe>';
+      return '<iframe class="zfrich-frame zfrich-chart" sandbox="allow-scripts" style="border:0;width:100%;height:' + (parseInt(meta.height, 10) || 320) + 'px" loading="lazy" srcdoc="' + attr(doc) + '"></iframe>';
     }
   };
 
-  renderers.image = {
+renderers.image = {
     render: function (body, meta) {
       var url = (meta.src || body.trim()).trim();
-      return '<div class="zfrich-img-wrap"><img class="zfrich-img" src="' + attr(url) + '" alt="' + attr(meta.alt || '') + '" loading="lazy" style="max-width:100%;border-radius:8px"></div>';
+      // [v2.2] 点击放大：纯 DOM lightbox（点遮罩/Esc 关闭，无脚本注入风险）
+      var id = 'zflb' + Date.now() + Math.random().toString(36).slice(2, 7);
+      var h = '<div class="zfrich-img-wrap"><img class="zfrich-img" src="' + attr(url) + '" alt="' + attr(meta.alt || '') + '" loading="lazy" style="max-width:100%;border-radius:8px;cursor:zoom-in" onclick="(function(me){var b=document.getElementById(\'' + id + '\');b.querySelector(\'img\').src=me.src;b.style.display=\'flex\'})(this)"></div>' +
+        '<div class="zfrich-lightbox" id="' + id + '" style="display:none;position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.82);align-items:center;justify-content:center;cursor:zoom-out" onclick="this.style.display=\'none\'">' +
+        '<img src="" alt="" style="max-width:92vw;max-height:92vh;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6)">' +
+        '<div style="position:absolute;top:14px;right:20px;color:#fff;font-size:22px;opacity:.8">✕</div></div>';
+      return h;
     }
   };
   /* 类型别名容错：AI 常见写法 img/picture/audio/jpg 统一映射到正式类型 */
@@ -212,20 +236,130 @@
   renderers.picture = renderers.image;
   renderers.audio_ = renderers.audio; renderers.sound = renderers.audio;
   renderers.mp4 = renderers.video;
-  renderers.video = {
+  renderers.web = renderers.webpage; renderers.page = renderers.webpage; renderers.link = renderers.webpage; // [v2.2] 网页预览卡别名
+  renderers.slider = renderers.controls; renderers.widget = renderers.controls; // [v2.2] 交互控件别名
+  /* [S-05 修复 2026-12-03] embed URL 协议+域名双重白名单：仅 http(s) 且 host 命中白名单才允许 iframe 嵌入。
+     原缺陷：attr() 只做属性转义不校验协议，javascript:xxx//youtube 可借关键词正则命中 iframe 分支，
+     在 allow-scripts+allow-same-origin 沙箱内继承父源执行（审计实测 parent.__pwn=1）。
+     先实体解码并抹除空白/控制字符再判定——浏览器 URL 解析会抹掉这些字符，java&#x09;script: ≡ javascript:。 */
+  function safeEmbedUrl(u) {
+    var s = String(u == null ? '' : u).replace(/&(#[xX]0*9|#[0]*9|tab);/gi, '\t')
+      .replace(/[\u0000-\u0020\u007F]+/g, '');
+    if (!/^https?:\/\//i.test(s)) return '';                         // 仅 http/https，拦 javascript:/data:/vbscript: 等
+    var host = '';
+    try { host = new URL(s).hostname.toLowerCase(); } catch (e) { return ''; }
+    return /^(www\.)?(youtube\.com|youtu\.be|bilibili\.com)$/.test(host) ? s : '';
+  }
+    renderers.video = {
     render: function (body, meta) {
       var url = (meta.src || body.trim()).trim();
-      if (/youtube|youtu\.be|bilibili/.test(url)) {
-        return '<div class="zfrich-video-wrap" style="position:relative;padding-top:56.25%"><iframe src="' + attr(url) + '" sandbox="allow-scripts allow-same-origin allow-presentation" style="position:absolute;inset:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>';
+      var h = '';
+      // [v2.2] B 站 BV 号直嵌（bilibili 白名单域 iframe，免下载）
+      var bv = url.match(/BV[0-9A-Za-z]{8,12}/);
+            // [v2.2] YouTube 直嵌（youtube.com/watch?v=ID 或 youtu.be/ID）
+      var ytm = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_\-]{6,})/);
+      if (ytm) {
+        _iframeCount++;
+        return '<iframe class="zfrich-frame" sandbox="allow-scripts allow-same-origin allow-presentation" src="https://www.youtube.com/embed/' + ytm[1] + '" style="border:0;width:100%;aspect-ratio:16/9;max-width:760px;border-radius:8px" loading="lazy" allowfullscreen></iframe>';
       }
-      return '<video class="zfrich-video" src="' + attr(url) + '" controls preload="metadata" style="width:100%;max-width:640px;border-radius:8px"></video>';
+if (bv && /bilibili\.com|b23\.tv/i.test(url)) {
+        _iframeCount++;
+        h = '<iframe class="zfrich-frame" sandbox="allow-scripts allow-same-origin allow-presentation" src="https://player.bilibili.com/player.html?bvid=' + bv[0] + '&autoplay=0" style="border:0;width:100%;aspect-ratio:16/9;max-width:760px;border-radius:8px" loading="lazy" allowfullscreen></iframe>';
+      } else {
+        h = '<video class="zfrich-video" src="' + attr(url) + '" controls preload="metadata" style="width:100%;max-width:760px;border-radius:8px;background:#000;min-height:120px">您的浏览器不支持视频播放</video>';
+        // [v2.2] 跨域无 CORS 头的直链在 <video> 里其实可直接播（媒体标签豁免 CORS），
+        // 失败兜底由浏览器原生报错展示，不再额外注入检测脚本（防 S-05 类注入面）。
+      }
+      return h;
     }
   };
-  renderers.audio = {
+renderers.audio = {
     render: function (body, meta) {
       return '<audio src="' + attr((meta.src || body.trim())) + '" controls preload="none" style="width:100%;max-width:480px"></audio>';
     }
   };
+  /* ---------------- [v2.2] controls 交互控件：滑块/按钮联动图表 ----------------
+   * 语法 :::zfrich[type=controls] 头部写 JSON 项，体内写 :::chart 子块（首个 chart 为联动目标）
+   * 行格式： slider 标签=透明度 min=0 max=1 step=0.1 value=0.6 key=opacity
+   *         button 标签=切暗色 payload={"backgroundColor":"#222"} key=theme
+   * 渲染：控件在父页（非沙箱），图在其沙箱 iframe；联动经 postMessage {zfrichCtl:{key,val}} → iframe 内桥接 c.setOption
+   */
+  renderers.controls = {
+    render: function (body, meta, depth) {
+      var lines = body.split('\n'), ctrls = [], chartPart = [];
+      var inChart = false;
+      lines.forEach(function (l) {
+        var lt = l.trim();
+        if (/^(:::|```)/.test(lt) && /chart/i.test(lt)) { inChart = true; chartPart.push(l); return; }
+        if (inChart) { chartPart.push(l); return; }
+        var t = l.trim(); if (!t) return;
+        var kv = {};
+        t.replace(/(\w+)=("[^"]*"|\S+)/g, function (m, k, v) { kv[k] = v.replace(/^"|"$/g, ''); return ''; });
+        var word = (t.split(/\s+/)[0] || '').toLowerCase();
+        if (word === 'slider' || word === 'button') { kv._kind = word; ctrls.push(kv); }
+      });
+      var cid = 'zfct' + Date.now() + Math.random().toString(36).slice(2, 7);
+      var h = '<div class="zfrich-controls" style="border:1px solid rgba(74,158,255,.25);border-radius:10px;padding:10px 14px;margin:6px 0;max-width:720px;background:rgba(0,0,0,.12)">';
+      h += '<div style="font-size:12px;opacity:.65;margin-bottom:8px">🎛 交互面板（拖动/点击实时生效）</div>';
+      ctrls.forEach(function (c, i) {
+        var label = c['标签'] || c.label || c['名称'] || ('控件' + (i + 1));
+        if (c._kind === 'slider') {
+          h += '<div style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
+            '<span style="font-size:12.5px;min-width:72px">' + esc(label) + '</span>' +
+            '<input type="range" data-key="' + esc(c.key || '') + '" min="' + esc(c.min || '0') + '" max="' + esc(c.max || '100') + '" step="' + esc(c.step || '1') + '" value="' + esc(c.value || c.min || '0') + '" style="flex:1;accent-color:#4a9eff">' +
+            '<span class="zf-ctl-val" style="font-size:12px;opacity:.7;min-width:46px">' + esc(c.value || '0') + '</span></div>';
+        } else {
+          h += '<button class="zfbtn zf-ctl-btn" data-key="' + esc(c.key || '') + '" data-payload="' + esc(c.payload || '') + '" style="margin:4px 8px 4px 0">' + esc(label) + '</button>';
+        }
+      });
+      h += '</div>';
+      if (chartPart.length) h += renderBlocks(chartPart.join('\n'), (depth || 0) + 1);
+      // 联动脚本：找同消息容器内后续兄弟 .zfrich-frame（chart iframe），postMessage 进沙箱
+      h += '<' + 'script>(function(){var box=document.querySelectorAll(".zfrich-controls"),me=box[box.length-1];if(!me||me._zc)return;me._zc=1;' +
+        'function target(){var r=me.parentElement;var fs=r?r.querySelectorAll(".zfrich-chart"):[];return fs.length?fs[fs.length-1]:null}' +
+        'me.querySelectorAll("input[type=range]").forEach(function(inp){inp.addEventListener("input",function(){' +
+        'var v=inp.value,f=target();var lab=inp.parentElement.querySelector(".zf-ctl-val");if(lab)lab.textContent=v;' +
+        'var key=inp.dataset.key;var set={};if(key==="opacity"||key==="透明度")set.itemStyle={opacity:+v};else if(key){set[key]=+v}' +
+        'if(f&&f.contentWindow)f.contentWindow.postMessage({zfrichCtl:{set:set}},"*")})});' +
+        'me.querySelectorAll(".zf-ctl-btn").forEach(function(btn){btn.addEventListener("click",function(){' +
+        'var f=target();var p={};try{p=JSON.parse(btn.dataset.payload||"{}")}catch(e){}' +
+        'if(f&&f.contentWindow)f.contentWindow.postMessage({zfrichCtl:{set:p}},"*")})});})();<\/script>';
+      return h;
+    }
+  };
+  /* ---------------- [v2.2] webpage 网页预览卡：fetch 正文 → srcdoc 沙箱展示 ----------------
+   * 语法 :::zfrich[type=webpage src=https://example.com height=420]
+   * 安全：仅 http(s)；服务端同源 /api/zfrich_fetch 转取（绕 CORS），正文剥 <script> 后 srcdoc 沙箱展示；
+   * 外部域名不直接 iframe（防 S-05 类注入），仅 youtube/bilibili 白名单域保持 video 渲染器直嵌。
+   */
+  renderers.webpage = {
+    render: function (body, meta) {
+      var url = (meta.src || body.trim()).trim();
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+      try { var u = new URL(url); if (!/^https?:$/.test(u.protocol)) return '<div style="color:#e88;padding:8px;font-size:13px">[网页预览已拦截非 http(s) 地址]</div>'; }
+      catch (e) { return '<div style="color:#e88;padding:8px;font-size:13px">[网页地址无效]</div>'; }
+      var wid = 'zfwp' + Date.now() + Math.random().toString(36).slice(2, 7);
+      var hgt = parseInt(meta.height, 10) || 420;
+      var h = '<div class="zfrich-webpage" id="' + wid + '" style="border:1px solid rgba(255,255,255,.15);border-radius:10px;overflow:hidden;max-width:760px;margin:6px 0">' +
+        '<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;background:rgba(0,0,0,.28);font-size:12px">' +
+        '<span style="opacity:.7">🌐 网页预览</span>' +
+        '<a href="' + attr(url) + '" target="_blank" rel="noopener noreferrer" style="color:#4a9eff;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(url) + '</a>' +
+        '<button class="zfbtn zfwp-reload">⟳ 刷新</button></div>' +
+        '<iframe class="zfwp-frame" sandbox="allow-scripts" style="border:0;width:100%;height:' + hgt + 'px;background:#fff;display:block" referrerpolicy="no-referrer"></iframe></div>';
+      // 拉正文：走本地服务同源代理端点，回调填 iframe srcdoc（剥 script/on*）
+      h += '<' + 'script>(function(){var w=document.getElementById("' + wid + '");if(!w||w._zw)return;w._zw=1;' +
+        'var fr=w.querySelector(".zfwp-frame"),u=' + JSON.stringify(url) + ';' +
+        'function load(){fr.srcdoc=\'<p style="font:13px system-ui;padding:12px;color:#666">加载中…</p>\';' +
+        'fetch("/api/zfrich_fetch?url="+encodeURIComponent(u)).then(function(r){return r.json()}).then(function(d){' +
+        'if(!d.ok){fr.srcdoc=\'<p style="font:13px system-ui;padding:12px;color:#c33">预览失败:\'+(d.err||d.status)+\'</p>\';return}' +
+        'var t=d.html||"";t=t.replace(/<script[\\s\\S]*?<\\/script>/gi,"").replace(/\\son\\w+\\s*=\\s*("[^"]*"|\'[^\']*\'|[^\\s>])/gi,"")' +
+        '.replace(/<meta[^>]+http-equiv=["\']?refresh[^>]*>/gi,"");' +
+        'fr.srcdoc=\'<base href="\'+d.base+\'">\'+t}).catch(function(e){fr.srcdoc=\'<p style="font:13px system-ui;padding:12px;color:#c33">预览失败:\'+e+\'</p>\'})}' +
+        'w.querySelector(".zfwp-reload").addEventListener("click",load);load();})();<\/script>';
+      return h;
+    }
+  };
+
   renderers.table = {
     render: function (body) {
       var rows = body.trim().split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
@@ -280,6 +414,51 @@
     }
     return '<p>' + esc(s).replace(/\n/g, '<br>') + '</p>';
   }
+
+  /* ---------------- [v2.3] card 卡片组件：信息卡 / KPI 指标卡 / 步骤卡 ----------------
+   * 语法：
+   *   :::zfrich[type=card]                → 信息卡：首行「## 标题」，其余为 markdown 正文
+   *   :::zfrich[type=card variant=kpi]    → KPI 指标行：每行「数值 | 标签」（如 98.2% | 服务可用性）
+   *   :::zfrich[type=card variant=steps]  → 步骤卡：每个「## 步骤标题」独立成卡，卡内为步骤内容
+   * 安全：标题/数值 esc 转义，正文经 markedParse（含净化），纯 DOM 无脚本无外部请求。
+   */
+  renderers.card = {
+    render: function (body, meta) {
+      var variant = (meta.variant || 'info').toLowerCase();
+      if (variant === 'kpi') {
+        var lines = body.trim().split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+        var cells = lines.map(function (l) {
+          var m = l.split('|');
+          var val = (m[0] || '').trim(), lab = (m[1] || '').trim();
+          return '<div style="flex:1;min-width:120px;padding:12px 16px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);text-align:center">' +
+            '<div style="font-size:24px;font-weight:700;color:#4a9eff;line-height:1.3">' + esc(val) + '</div>' +
+            (lab ? '<div style="font-size:12px;opacity:.7;margin-top:4px">' + esc(lab) + '</div>' : '') + '</div>';
+        }).join('');
+        return '<div class="zfrich-card zfrich-card-kpi" style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0">' + cells + '</div>';
+      }
+      if (variant === 'steps') {
+        var parts = body.split(/\n(?=##\s)/).map(function (p) { return p.trim(); }).filter(Boolean);
+        var cards = parts.map(function (p, i) {
+          var m = p.match(/^##\s*(.+?)\s*\n([\s\S]*)$/);
+          var title = m ? m[1] : ('步骤 ' + (i + 1));
+          var rest = m ? m[2] : p;
+          return '<div style="position:relative;flex:1;min-width:200px;padding:14px 16px 12px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)">' +
+            '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#4a9eff;color:#fff;font-size:12px;font-weight:700;margin-right:8px;vertical-align:middle">' + (i + 1) + '</span>' +
+            '<span style="font-size:14px;font-weight:600;vertical-align:middle">' + esc(title) + '</span>' +
+            '<div style="font-size:13px;line-height:1.6;margin-top:8px;opacity:.85">' + markedParse(rest) + '</div></div>';
+        }).join('');
+        return '<div class="zfrich-card zfrich-card-steps" style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0">' + cards + '</div>';
+      }
+      // 默认 info 信息卡：首行「## 标题」+ markdown 正文
+      var m = body.match(/^\s*##\s*(.+?)\s*\n([\s\S]*)$/);
+      var t = m ? m[1] : '';
+      var rest = m ? m[2] : body;
+      return '<div class="zfrich-card zfrich-card-info" style="border:1px solid rgba(255,255,255,.12);border-left:3px solid #4a9eff;border-radius:10px;padding:14px 18px;margin:6px 0;max-width:720px;background:rgba(255,255,255,.05)">' +
+        (t ? '<div style="font-size:15px;font-weight:700;margin-bottom:8px">' + esc(t) + '</div>' : '') +
+        '<div style="font-size:13px;line-height:1.7">' + markedParse(rest) + '</div></div>';
+    }
+  };
+  renderers.cards = renderers.card; renderers.kpi = renderers.card; // [v2.3 bravo] 卡片别名：cards=card、kpi=card(variant=kpi)
 
   /* ---------------- timeline 时序块 ---------------- */
   renderers.timeline = {
@@ -377,6 +556,82 @@
     var style = 'animation:' + p.kf + ' ' + p.dur + ' ease ' + (p.inf ? 'infinite' : '1') + ' both';
     if (d) style += ' ' + d + 's';
     return '<div class="zfrich-anim" data-anim="' + esc(a) + '" style="' + style + '">' + html + '</div>';
+  }
+
+  /* ---------------- [v3.1 alpha] 流式骨架：未闭合 zfrich 围栏的占位渲染 ----------------
+   * splitStreamTail(buf, renderedLen)：扫描未渲染段中最后一个围栏开启行，
+   *   返回 { open: 未闭合围栏原文|null, at: 围栏起点, closed: 是否闭合, hasFence: 段内是否有围栏, closeEnd? }
+   *   （与 parseFences 同一套 ::: 嵌套计数/``` 精确闭合规则）
+   * streamPlaceholder(openFence, grown)：骨架占位 HTML（类型徽标+骨架 shimmer 动画+进度行），CSS 幂等注入
+   * _skelMeta(openFence, grown)：进度行文案
+   * 供 agent-02-loop-core 流式 RAF 段调用；未闭合围栏不再裸露源码，闭合后由既有 _richOk 分支整体重建为真组件。
+   */
+  function splitStreamTail(buf, renderedLen) {
+    var src = String(buf || ''), from = Math.max(0, renderedLen | 0);
+    var seg = src.slice(from);
+    var re = /(?:^|\n)(```zfrich[^\n]*|:::zfrich[ \t]*[^\n]*)\n/g;
+    var m, open = null, at = -1;
+    while ((m = re.exec(seg)) !== null) {
+      open = m[1];
+      at = from + m.index + m[0].length - m[1].length - 1;
+    }
+    if (open == null) return { tail: seg, open: null, at: -1, closed: true, hasFence: false };
+    var tick = open.indexOf('```zfrich') >= 0 ? '```' : ':::';
+    var j = src.indexOf('\n', at) + 1, depth = 0, closed = false, closeEnd = -1;
+    while (j > 0 && j <= src.length) {
+      var eol = src.indexOf('\n', j);
+      var line = (eol < 0 ? src.slice(j) : src.slice(j, eol)).trim();
+      if (tick === ':::') {
+        if (/^:::\S/.test(line)) depth++;
+        else if (line === ':::') {
+          if (depth === 0) { closed = true; closeEnd = eol < 0 ? src.length : eol + 1; break; }
+          depth--;
+        }
+      } else if (line === tick) { closed = true; closeEnd = eol < 0 ? src.length : eol + 1; break; }
+      if (eol < 0) break;
+      j = eol + 1;
+    }
+    if (closed) return { tail: seg, open: null, at: at, closed: true, hasFence: true, closeEnd: closeEnd };
+    return { pre: src.slice(0, at), tail: src.slice(at), open: src.slice(at), at: at, closed: false, hasFence: true };
+  }
+  var SKEL_STYLE_ID = 'zfrich-skel-style';
+  function ensureSkelStyle() {
+    if (document.getElementById(SKEL_STYLE_ID)) return;
+    var st = document.createElement('style');
+    st.id = SKEL_STYLE_ID;
+    st.textContent = [
+      '@keyframes zfskel-shimmer{0%{background-position:-200px 0}100%{background-position:200px 0}}',
+      '@keyframes zfskel-pulse{0%,100%{opacity:.35}50%{opacity:1}}',
+      '.zf-skel-bar{height:12px;border-radius:6px;margin:7px 0;background:linear-gradient(90deg,rgba(255,255,255,.06) 25%,rgba(74,158,255,.25) 50%,rgba(255,255,255,.06) 75%);background-size:200px 100%;animation:zfskel-shimmer 1.2s linear infinite}',
+      '.zf-skel-bar.w60{width:60%}.zf-skel-bar.w75{width:75%}.zf-skel-bar.w85{width:85%}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function guessFenceType(openFence) {
+    var h = String(openFence || '').replace(/^\s*(```zfrich|:::zfrich)/, '').trim();
+    var t = '';
+    if (h) {
+      try { var jm = JSON.parse(h); t = jm.type || ''; } catch (e) {
+        var mm = h.match(/type=([\w-]+)/); if (mm) t = mm[1];
+      }
+    }
+    return (t || 'chart').toLowerCase();
+  }
+  var SKEL_LABELS = { chart: '📊 生成图表', card: '🗂 组装卡片', ppt: '🎬 排版幻灯片', timeline: '⏱ 编排时序', table: '📋 整理表格', webpage: '🌐 拉取网页', controls: '🎛 装配交互', chat: '💬 构建对话', html: '🧩 渲染组件', css: '🎨 样式动画', js: '⚡ 动效脚本', image: '🖼 载入图片', video: '📺 载入视频', audio: '🎵 载入音频', group: '📦 组合内容', tabs: '📑 分页标签' };
+  function _skelMeta(openFence, grown) {
+    var t = guessFenceType(openFence);
+    var label = SKEL_LABELS[t] || ('🧩 生成 ' + t);
+    return label + ' · ' + (parseInt(grown, 10) || 0) + ' 字节';
+  }
+  function streamPlaceholder(openFence, grown) {
+    ensureSkelStyle();
+    var t = guessFenceType(openFence);
+    var label = SKEL_LABELS[t] || ('🧩 生成 ' + t);
+    return '<div data-zfskel="' + esc(t) + '" style="border:1px solid rgba(74,158,255,.28);border-radius:10px;padding:12px 14px;margin:6px 0;background:rgba(74,158,255,.05);max-width:720px">' +
+      '<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;opacity:.9"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#4a9eff;animation:zfskel-pulse 1.2s ease infinite"></span><span>' + esc(label) + '</span></div>' +
+      '<div class="zf-skel-bar w85"></div><div class="zf-skel-bar w60"></div><div class="zf-skel-bar w75"></div>' +
+      '<div class="zf-skel-meta" style="font-size:11px;opacity:.55;margin-top:4px">' + esc(_skelMeta(openFence, grown)) + '</div>' +
+      '</div>';
   }
 
   /* ---------------- 嵌套容器 ---------------- */
@@ -568,6 +823,9 @@
     extract: extract,
     restore: restore,
     renderers: renderers,
-    version: '2.1'
+    splitStreamTail: splitStreamTail,       // [v3.1 alpha] 流式骨架：未闭合围栏切分
+    streamPlaceholder: streamPlaceholder,   // [v3.1 alpha] 流式骨架：占位组件
+    _skelMeta: _skelMeta,                   // [v3.1 alpha] 流式骨架：进度行文案
+    version: '2.4'
   };
 })();

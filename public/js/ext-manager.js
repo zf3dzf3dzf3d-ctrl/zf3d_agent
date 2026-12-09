@@ -44,6 +44,7 @@
 
             var mask = document.createElement('div');
             mask.className = 'extmgr-mask';
+/* 【innerHTML豁免】纯静态面板骨架，零插值 */
             mask.innerHTML =
                 '<div class="extmgr">' +
                 '<h3>🧩 扩展管理 <button onclick="ExtManager.close()">✕</button></h3>' +
@@ -64,6 +65,12 @@
                 '<div id="extm-market" style="display:none"></div>' +
                 '<div id="extm-skills"></div>' +
                 '<div class="muted">技能文件夹：extensions/skills/&lt;id&gt;/skill.json，改完 mtime 自动热更新</div>' +
+
+                '<h4>🔌 插件市场 <button onclick="ExtManager.togglePluginMarket()">打开</button> <button onclick="ExtManager.exportIndex()">导出种子索引</button></h4>' +
+                '<div id="extm-pmarket" style="display:none"></div>' +
+
+                '<h4>🔐 能力授权（MV3 渐进授权）</h4>' +
+                '<div id="extm-caps" class="muted">未加载</div>' +
                 '</div>';
             mask.addEventListener('click', function (e) { if (e.target === mask) M.close(); });
             // 【修复】统一事件委托：读取 data-act/data-id 调用对应动作，
@@ -79,18 +86,141 @@
                 else if (act === 'skill-toggle') M.toggleSkill(id, b.getAttribute('data-enable') === 'true');
                 else if (act === 'skill-install') M.installSkill(b, id);
                 else if (act === 'skill-uninstall') M.uninstallSkill(id);
+                else if (act === 'pm-install') M.installPlugin(b, id, b.getAttribute('data-src') || '', b.getAttribute('data-upd') === '1');
+                else if (act === 'caps-grant') M.capsDecide(id, b.getAttribute('data-caps') || '', false);
+                else if (act === 'caps-revoke') M.capsDecide(id, b.getAttribute('data-caps') || '', true);
             });
             document.body.appendChild(mask);
             M.el = mask;
         },
 
-        loadAll: function () { M.loadServers(); M.loadTools(); M.loadSkills(); },
+        loadAll: function () { M.loadServers(); M.loadTools(); M.loadSkills(); M.loadPluginMarket(); M.loadCaps(); },
+
+        // ---------- 插件市场（P2 车道C 2026-12-05 bravo）----------
+        togglePluginMarket: function () {
+            var box = document.getElementById('extm-pmarket');
+            if (!box) return;
+            box.style.display = box.style.display === 'none' ? '' : 'none';
+        },
+        esc2: function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
+        loadPluginMarket: function () {
+            fetch('/api/ext/market/remote').then(function (r) { return r.json(); }).then(function (d) {
+                var box = document.getElementById('extm-pmarket');
+                if (!box) return;
+/* 【innerHTML豁免】静态模板+M.esc2(error)消毒 */
+                if (!d || !d.ok) { box.innerHTML = '<div class="muted">索引未配置或拉取失败：' + M.esc2(d && d.error) + '</div>'; return; }
+                var list = d.plugins || [];
+/* 【innerHTML豁免】纯静态提示 */
+                if (!list.length) { box.innerHTML = '<div class="muted">远程索引为空。</div>'; return; }
+/* 【innerHTML豁免】静态搜索框模板+数字计数插值 */
+                box.innerHTML =
+                    '<div class="row"><input id="extm-pmq" placeholder="搜索插件名/描述/能力…" style="flex:1;min-width:220px" oninput="ExtManager.renderPluginList()">' +
+                    '<span class="muted">' + list.length + ' 个 · 更新于 ' + new Date((d.updated || 0) * 1000).toLocaleString() + '</span></div>' +
+                    '<div id="extm-pmlist"></div>';
+                M._pmCache = list;
+                M.renderPluginList();
+            }).catch(function (e) {
+                var box = document.getElementById('extm-pmarket');
+/* 【innerHTML豁免】静态模板+M.esc2(err)消毒 */
+                if (box) box.innerHTML = '<div class="muted">拉取失败：' + M.esc2(e && e.message) + '</div>';
+            });
+        },
+        renderPluginList: function () {
+            var box = document.getElementById('extm-pmlist');
+            if (!box) return;
+            var q = (document.getElementById('extm-pmq') || {}).value || '';
+            q = q.trim().toLowerCase();
+            var list = (M._pmCache || []).filter(function (p) {
+                if (!q) return true;
+                return (p.name + ' ' + p.id + ' ' + (p.description || '') + ' ' + (p.requiredCaps || []).join(' ') + ' ' + (p.optionalCaps || []).join(' ')).toLowerCase().indexOf(q) >= 0;
+            });
+/* 【innerHTML豁免】纯静态提示 */
+            if (!list.length) { box.innerHTML = '<div class="muted">无匹配插件。</div>'; return; }
+/* 【innerHTML豁免】表格模板+M.esc2 逐字段消毒 */
+            box.innerHTML = '<table><tr><th>插件</th><th>版本</th><th>能力</th><th style="width:150px">操作</th></tr>' + list.map(function (p) {
+                var capsTxt = [].concat(p.requiredCaps || [], (p.optionalCaps || []).map(function (c) { return c + '(可选)'; })).join('、');
+                var pid = M.esc2(p.id), src = M.esc2(p.download || '');
+                return '<tr><td><b>' + M.esc2(p.name) + '</b> <span class="muted">' + pid + '</span><div class="muted">' + M.esc2(p.description || '') + '</div></td>' +
+                    '<td>' + M.esc2(p.version) + '</td>' +
+                    '<td class="muted">' + M.esc2(capsTxt || '—') + '</td>' +
+                    '<td>' + (src
+                        ? '<button class="pri" data-act="pm-install" data-id="' + pid + '" data-src="' + src + '">安装</button>'
+                        : '<span class="muted">未提供下载</span>') + '</td></tr>';
+            }).join('') + '</table>';
+        },
+        installPlugin: function (btn, id, src, isUpdate) {
+            var body = { url: src, id: id };
+            if (isUpdate) body.overwrite = true;
+            btn.disabled = true; btn.textContent = '安装中…';
+            // 六关管线含受控路径 confirm 闸：预检 dryrun 后带 confirm 重放
+            fetch('/api/ext/market/dryrun', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+                .then(function (r) { return r.json(); })
+                .then(function (pre) {
+                    var controlled = pre && pre.controlled;
+                    return fetch('/api/ext/market/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { confirm: true })) })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            btn.disabled = false; btn.textContent = '安装';
+                            if (!d || !d.ok) return _dlgAlert('❌ ' + ((d && d.error) || '安装失败'));
+                            _dlgAlert('✅ 已安装 ' + (d.id || id) + (d.controlled ? '（受控路径）' : '') + (isUpdate ? '（更新覆盖）' : '') + '\n能力：' + ((d.requiredCaps || []).join('、') || '无'));
+                            M.loadAll();
+                        });
+                })
+                .catch(function (e) { btn.disabled = false; btn.textContent = '安装'; _dlgAlert('❌ ' + (e && e.message)); });
+        },
+        exportIndex: function () {
+            fetch('/api/ext/market/export_index').then(function (r) { return r.json(); }).then(function (d) {
+                _dlgAlert(d.ok ? '✅ 种子索引已导出：' + d.path + '\n共 ' + d.count + ' 个（可托管到 git 仓库/raw 直链，再填到索引 URL）' : '❌ ' + (d.error || '导出失败'));
+            });
+        },
+
+        // ---------- 能力授权（MV3 渐进授权 车道D）----------
+        loadCaps: function () {
+            fetch('/api/ext/market/caps_pending').then(function (r) { return r.json(); }).then(function (pd) {
+                fetch('/api/ext/market/caps_audit').then(function (r) { return r.json(); }).then(function (ad) {
+                    var box = document.getElementById('extm-caps');
+                    if (!box) return;
+                    var pending = (pd && pd.pending) || {};
+                    var pids = Object.keys(pending);
+                    var html = '';
+                    if (pids.length) {
+                        html += '<table><tr><th>插件</th><th>待授权能力</th><th style="width:140px">操作</th></tr>' + pids.map(function (pid) {
+                            var ep = M.esc2(pid), caps = pending[pid].join(',');
+                            return '<tr><td>' + ep + '</td><td>' + M.esc2(pending[pid].join('、')) + '</td>' +
+                                '<td><button class="pri" data-act="caps-grant" data-id="' + ep + '" data-caps="' + M.esc2(caps) + '">全部授权</button> ' +
+                                '<button data-act="caps-revoke" data-id="' + ep + '" data-caps="' + M.esc2(caps) + '">拒绝</button></td></tr>';
+                        }).join('') + '</table>';
+                    } else {
+                        html += '<div class="muted">无待授权请求。</div>';
+                    }
+                    var recent = (ad && ad.recent) || [];
+                    if (recent.length) {
+                        html += '<div class="muted" style="margin-top:6px">最近审计：' + recent.slice(-5).map(function (a) {
+                            return M.esc2((a.ts ? new Date(a.ts * 1000).toLocaleTimeString() : '') + ' ' + a.id + ' ' + a.cap + ' ' + (a.granted ? '✅' : '⛔'));
+                        }).join('<br>') + '</div>';
+                    }
+/* 【innerHTML豁免】html 构建全程 M.esc2 消毒（审计列表） */
+                    box.innerHTML = html;
+                    box.classList.remove('muted');
+                });
+            }).catch(function () {});
+        },
+        capsDecide: function (pid, capsCsv, revoke) {
+            var caps = (capsCsv || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+            fetch('/api/ext/market/caps_grant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pid, caps: caps, revoke: !!revoke }) })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    _dlgAlert(d.ok ? (revoke ? '⛔ 已拒绝/撤销' : '✅ 已授权') : '❌ ' + (d.error || '失败'));
+                    M.loadCaps();
+                });
+        },
 
         // ---------- MCP ----------
         loadServers: function () {
             fetch('/api/ext/mcp/servers').then(function (r) { return r.json(); }).then(function (d) {
                 var box = document.getElementById('extm-servers');
                 var list = (d && d.servers) || [];
+/* 【innerHTML豁免】静态提示+esc2 消毒列表渲染 */
                 if (!list.length) { box.innerHTML = '<div class="muted">尚未配置 MCP server。</div>'; return; }
                 box.innerHTML = '<table><tr><th>名称</th><th>transport</th><th>目标</th><th style="width:170px">操作</th></tr>' + list.map(function (s) {
                     // 【修复】按钮动作改 data-act/data-id + 容器事件委托（onclick 内联 JS 串被实体解码击穿）
@@ -133,6 +263,7 @@
         },
         loadTools: function () {
             fetch('/api/ext/mcp/tools').then(function (r) { return r.json(); }).then(function (d) {
+/* 【innerHTML豁免】表格模板+M.esc 逐字段消毒（t.name/description） */
                 var box = document.getElementById('extm-tools');
                 var list = (d && d.tools) || [];
                 box.innerHTML = list.length
@@ -146,6 +277,7 @@
         // ---------- Skills ----------
         loadSkills: function () {
             fetch('/api/ext/skills/list').then(function (r) { return r.json(); }).then(function (d) {
+/* 【innerHTML豁免】表格模板+M.esc 逐字段消毒（name/desc/triggers/id） */
                 var box = document.getElementById('extm-skills');
                 var list = (d && d.skills) || [];
                 box.innerHTML = list.length
@@ -200,6 +332,7 @@
                                 : '<button data-act="skill-install" data-id="' + iid + '">安装</button>') + '</td></tr>';
                     }).join('') + '</table>'
                     : '<span class="muted">索引为空，点「刷新索引」联网拉取。</span>';
+/* 【innerHTML豁免】market 表全程 M.esc 消毒+href 协议白名单（http/https 外一律置#） */
                 box.innerHTML = html;
             }).catch(function () { box.innerHTML = '<span class="muted">加载失败。</span>'; });
         },

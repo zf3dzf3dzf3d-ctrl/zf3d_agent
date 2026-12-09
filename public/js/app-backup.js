@@ -38,7 +38,7 @@ Object.assign(App, {
 
         this._apiGet('/api/backup/list').then(function(res) {
             if (!res.ok) {
-                content.innerHTML = '<div style="text-align:center;padding:40px 0;color:#f44336;">❌ 加载失败: ' + (res.error || '未知错误') + '</div>';
+                content.innerHTML = '<div style="text-align:center;padding:40px 0;color:#f44336;">❌ 加载失败: ' + _esc(res.error || '未知错误') + '</div>';
                 return;
             }
 
@@ -126,7 +126,7 @@ Object.assign(App, {
 
     openBackupFolder: function() {
         var self = this;
-        this._apiPost('/api/backup/open-folder', {}).then(function(res) {
+        this._apiPost('/api/backup/open-folder', { confirm: true }).then(function(res) {
             if (res.ok) {
                 self._toast('📁 已打开备份文件夹', 'ok');
             } else {

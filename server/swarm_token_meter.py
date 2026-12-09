@@ -72,3 +72,37 @@ def sum_batch(batch_id):
         return total if found else None
     except Exception:
         return None
+
+
+def sum_batch_detail(batch_id):
+    """【檄文问题#5 修复 2026-12-01】批次账单明细：可区分"真零消耗"与"没记账"。
+    返回 {'total', 'rows', 'zero_rows', 'notes'{note:条数}, 'has_rows'}。
+    调用方判据：has_rows=False → 本批完全没记账（记账缺失）；
+    zero_rows==rows 且 total==0 → 有占位行但 usage 全缺（上游剥字段）；
+    否则 total 可信。sum_batch 旧接口保持不变。"""
+    try:
+        total = 0
+        rows = 0
+        zero_rows = 0
+        notes = {}
+        with open(_LOG_PATH, 'r', encoding='utf-8') as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if row.get('batch') == str(batch_id):
+                    rows += 1
+                    t = int(row.get('total_tokens') or 0)
+                    total += t
+                    if t <= 0:
+                        zero_rows += 1
+                    nt = str(row.get('note') or '')
+                    notes[nt] = notes.get(nt, 0) + 1
+        if rows == 0:
+            return {'total': None, 'rows': 0, 'zero_rows': 0,
+                    'notes': {}, 'has_rows': False}
+        return {'total': total, 'rows': rows, 'zero_rows': zero_rows,
+                'notes': notes, 'has_rows': True}
+    except Exception:
+        return None

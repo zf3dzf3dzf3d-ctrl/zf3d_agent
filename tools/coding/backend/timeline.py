@@ -32,8 +32,11 @@ STEPS_FILE = os.path.join('private', 'agent_steps', 'steps.jsonl')
 
 def _git(path, cmd):
     r = git_async.run(cmd, cwd=path)
-    return r.returncode, (r.stdout or b'').decode('utf-8', 'replace').strip(), \
-        (r.stderr or b'').decode('utf-8', 'replace').strip()
+    # 【2026-12-03 修复】git_async.run 已返回 str（内部 decode），再 .decode 会崩
+    # （实测报错：'str' object has no attribute 'decode'，导致 timeline 整个不可用）
+    out = r.stdout if isinstance(r.stdout, str) else (r.stdout or b'').decode('utf-8', 'replace')
+    err = r.stderr if isinstance(r.stderr, str) else (r.stderr or b'').decode('utf-8', 'replace')
+    return r.returncode, out.strip(), err.strip()
 
 
 def _load_records(project_dir):

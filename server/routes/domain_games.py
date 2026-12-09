@@ -10,7 +10,7 @@
 """
 from routes.dispatcher import route_get, route_post
 
-_GAMES_GET_PATHS = ('/api/games/featured', '/api/games/search',
+_GAMES_GET_PATHS = ('/api/games/featured', '/api/games/free', '/api/games/search',
                     '/api/games/detail', '/api/games/list')
 
 
@@ -21,4 +21,8 @@ def _games_get(handler, path, parsed):
 
 @route_post('/api/games/list')
 def _games_post(handler, path, parsed):
-    handler._handle_games_post(handler._read_json())
+    body = handler._read_json()
+    _jchk = handler._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+    if _jchk:
+        return
+    handler._handle_games_post(body)

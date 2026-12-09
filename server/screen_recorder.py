@@ -29,10 +29,14 @@ import shutil as _shutil
 from util_log import get_logger
 
 log = get_logger('screen_recorder')
-_ffmpeg = _shutil.which("ffmpeg") or r"C:\ffmpeg\bin\ffmpeg.exe"
+try:
+    from ffmpeg_path import resolve as _ffp_resolve  # fix2#210 单源【盘符治理 2026-12-05 alpha】
+    _ffmpeg = _ffp_resolve()
+except (ImportError, OSError):  # 吞异常治理 2026-12-06 charlie：导入失败/进程探测环境错误
+    _ffmpeg = _shutil.which("ffmpeg") or "ffmpeg"
 
 # ==================== JSONL 日志（独立实现，不依赖旧项目存储引擎） ====================
-_日志路径 = Path(__file__).parent / "录屏诊断.jsonl"
+_日志路径 = Path(__file__).parent / "logs" / "录屏诊断.jsonl"  # 治理20261206：日志统一入 logs/
 _会话ID = ""
 
 def _写日志(步骤, 状态, 详情="", ffmpeg输出=""):

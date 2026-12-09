@@ -51,7 +51,7 @@ def read_memory(role, max_chars=2000):
     try:
         with open(fp, 'r', encoding='utf-8-sig') as f:
             return filter_voided(f.read(max_chars * 8))[:20]
-    except Exception:
+    except (OSError, ValueError):
         return []
 
 
@@ -70,7 +70,7 @@ def write_memory(role, entry):
             with open(_os.path.join(_MEM_DIR, role + '.md'), 'a', encoding='utf-8') as f:
                 f.write('\n- %s\n' % str(entry)[:500])
             return {'ok': True}
-        except Exception as e:
+        except OSError as e:
             return {'ok': False, 'err': str(e)}
 
 
@@ -90,7 +90,7 @@ def void_memory(role, keyword):
             with open(fp, 'w', encoding='utf-8') as f:
                 f.writelines(lines)
             return {'ok': True, 'voided': n}
-        except Exception as e:
+        except OSError as e:
             return {'ok': False, 'err': str(e)}
 
 
@@ -108,10 +108,10 @@ def _read_events(limit=50):
                 continue
             try:
                 out.append(_json.loads(ln))
-            except Exception:
+            except ValueError:
                 logging.debug("swallow", exc_info=True)
         return out
-    except Exception:
+    except (OSError, ValueError):
         return []
 
 
@@ -139,7 +139,7 @@ def _read_chat(limit=120):
                                 continue
                             try:
                                 o = _json.loads(ln)
-                            except Exception:
+                            except ValueError:
                                 continue
                             msgs.append({
                                 'ts': o.get('ts') or 0,
@@ -147,9 +147,9 @@ def _read_chat(limit=120):
                                 'kind': str(o.get('type') or 'chat'),
                                 'text': str(o.get('text') or '')[:300],
                             })
-                except Exception:
+                except (AttributeError, TypeError, KeyError, ValueError):
                     logging.debug("swallow", exc_info=True)
-    except Exception:
+    except (OSError, ValueError):
         logging.debug("swallow", exc_info=True)
     # 村民记忆（作为工作日志类消息）
     try:
@@ -159,7 +159,7 @@ def _read_chat(limit=120):
             role = fn[:-3]
             for m in read_memory(role):
                 msgs.append({'ts': 0, 'from': role, 'kind': 'memory', 'text': m[:300]})
-    except Exception:
+    except (OSError, TypeError, KeyError, AttributeError):
         logging.debug("swallow", exc_info=True)
     # 2026-11-20 去重：同 (from,kind,text) 只保留最早一条，消掉 bus.jsonl/记忆追加式带来的重复刷屏
     seen = set()
@@ -197,11 +197,11 @@ def _read_outputs(limit=60):
             try:
                 st = _os.stat(fp)
                 out.append({'file': fn, 'size': st.st_size, 'mtime': st.st_mtime})
-            except Exception:
+            except OSError:
                 logging.debug("swallow", exc_info=True)
             if len(out) >= limit:
                 break
-    except Exception:
+    except OSError:
         logging.debug("swallow", exc_info=True)
     return out
 
@@ -215,7 +215,7 @@ def _read_output_file(fn, max_chars=4000):
     try:
         with open(fp, 'r', encoding='utf-8-sig') as f:
             return f.read(max_chars * 4)
-    except Exception:
+    except (OSError, ValueError):
         return None
 
 
@@ -286,7 +286,7 @@ def _sync_crew_villagers():
             try:
                 with open(_os.path.join(crew_dir, fn), 'r', encoding='utf-8') as f:
                     board = json.load(f)
-            except Exception:
+            except (OSError, ValueError):
                 continue
             wins = board.get('windows') or board.get('members') or {}
             roles = []
@@ -300,9 +300,9 @@ def _sync_crew_villagers():
                     try:
                         _ts.bump_xp(r, 0, note='落户建档')  # xp+0 首次自动建卡
                         have.add(r)
-                    except Exception:
+                    except (OSError, TypeError, ValueError, KeyError):
                         continue
-    except Exception:
+    except OSError:
         logging.debug("swallow", exc_info=True)
 
 def _route_get_state(self, path, parsed):
@@ -325,7 +325,7 @@ def _route_get_state(self, path, parsed):
         else:
             try:
                 _sync_crew_villagers()
-            except Exception:
+            except (OSError, TypeError, ValueError, KeyError, AttributeError):
                 logging.debug("swallow", exc_info=True)
             out = []
             try:
@@ -334,7 +334,7 @@ def _route_get_state(self, path, parsed):
                 for fn in sorted(_os.listdir(d)):
                     if fn.endswith('.md'):
                         out.append(_read_state(fn[:-3]) or '')
-            except Exception:
+            except OSError:
                 logging.debug("swallow", exc_info=True)
             self._send_json({'ok': True, 'villagers': len(out), 'states': out})
         return True
@@ -386,7 +386,7 @@ def _job_ledger(job_id, role, source, state, review_state='', task='', result=''
         _os.makedirs(_os.path.dirname(_JOB_LEDGER_PATH), exist_ok=True)
         with open(_JOB_LEDGER_PATH, 'a', encoding='utf-8') as f:
             f.write(_json.dumps(rec, ensure_ascii=False) + '\n')
-    except Exception:
+    except (OSError, TypeError, ValueError):
         logging.debug("swallow", exc_info=True)
 
 
@@ -474,7 +474,7 @@ def _revive_scan_once():
         _revive_scan_done = True
         try:
             dead_jobs = _store().mark_stale_dead()
-        except Exception:
+        except Exception:  # 宽捕理由：boot 早期屏障，失败置回重试标志，收窄会让未知异常打断启动（治理v2措施3登记）
             _revive_scan_done = False  # 失败置回：允许后续小镇接口触发重试（boot 早期环境未就绪场景）
             return
         for j in dead_jobs:
@@ -482,7 +482,7 @@ def _revive_scan_once():
                 from engines.common.town_events import emit
                 emit('镇长', 'system', {'text': '工单 %s（%s…）因重启中断，已标记死亡'
                                             % (j.get('job_id'), str(j.get('task') or '')[:40])})
-            except Exception:
+            except (ImportError, TypeError, ValueError, OSError):
                 logging.debug("swallow", exc_info=True)
         if not TOWN_REVIVE_ENABLE or not dead_jobs:
             return
@@ -502,7 +502,7 @@ def _revive_scan_once():
                 from engines.common.town_events import emit
                 emit('镇长', 'system', {'text': '工单 %s 已自动复活为 %s，村民重新开工'
                                             % (rec.get('job_id'), new_id)})
-            except Exception:
+            except (ImportError, TypeError, ValueError, OSError):
                 logging.debug("swallow", exc_info=True)
 
         # FIFO 旧单先复活（dead_jobs 最新在头部，reversed 后先派的先回来）；
@@ -582,7 +582,7 @@ def _deliverable_gate(ov_dir, job_ts):
         if _biggest < 100:
             return '新产出最大文件仅 %d 字节，不足成稿' % _biggest
         return None
-    except Exception as _ve:
+    except (OSError, ValueError, TypeError) as _ve:
         return '交付物闸异常: %s' % _ve
 
 
@@ -610,14 +610,14 @@ def _manual_impl(role, task, output=''):
             safe_out = (output or task).replace('\r', ' ').replace('\n', ' ')\
                 .replace('#', '\\#').strip() or task
             f.write('# %s 的产出（任务：%s）\n\n- 时间：%s\n\n%s\n' % (role, task, ts, safe_out))
-    except Exception as e:
+    except OSError as e:
         return {'ok': False, 'err': '产出落盘失败: %s' % e}
     steps = {}
     # 2) 记忆追加（经历入档）
     try:
         mem = write_memory(role, '- 【派工完成】%s（job=%s）' % (task, job_id))
         steps['memory'] = {'ok': bool(mem.get('ok')), 'err': mem.get('err', '')}
-    except Exception as e:
+    except (OSError, TypeError) as e:
         steps['memory'] = {'ok': False, 'err': str(e)}
         mem = {'ok': False}
     # 3) XP +1
@@ -625,7 +625,7 @@ def _manual_impl(role, task, output=''):
         from engines.common.town_state import bump_xp
         bump_xp(role, 1, note='manual %s' % job_id)
         steps['xp'] = {'ok': True}
-    except Exception as e:
+    except (OSError, TypeError, ValueError, KeyError) as e:
         steps['xp'] = {'ok': False, 'err': str(e)}
     # 4) 事件总线
     try:
@@ -633,7 +633,7 @@ def _manual_impl(role, task, output=''):
         emit('dispatch_post', 'dispatch', {'job_id': job_id, 'role': role, 'task': task[:200], 'output_path': out_path})
         ensure_flusher()
         steps['event'] = {'ok': True}
-    except Exception as e:
+    except (ImportError, TypeError, ValueError, OSError, AttributeError) as e:
         steps['event'] = {'ok': False, 'err': str(e)}
     # B5 旁挂记账：手动派工销账一行（异常全吞，不影响返回）
     _job_ledger(job_id, role, 'manual', 'done' if steps.get('event', {}).get('ok') else 'error',
@@ -689,7 +689,7 @@ def _llm_generate(system, user, max_tokens=700):
         # 线程的相对路径 I/O 全指错地方），且与启动 cwd 纠缠不清。绝对路径一次根除。
         _root = _os.path.dirname(_srv)
         return _call(_root, msgs, max_tokens=max_tokens, temperature=0.7)
-    except Exception:
+    except Exception:  # 宽捕理由：LLM 引擎调用边界，失败回退模板兜底层，任何异常不得外溢（治理v2措施3登记）
         return None
 
 
@@ -704,7 +704,7 @@ def _crew_chat_bus(who, txt):
         with open(_os.path.join(crew_dir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': int(_tt.time()), 'from': who,
                                 'type': 'chat', 'text': txt}, ensure_ascii=False) + '\n')
-    except Exception:
+    except (OSError, TypeError, ValueError):
         logging.debug("swallow", exc_info=True)
 
 
@@ -716,13 +716,13 @@ def _pick_all_villagers(exclude=()):
         for fn in _os.listdir(_SD):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
+    except OSError:
         logging.debug("swallow", exc_info=True)
     try:
         for fn in _os.listdir(_MEM_DIR):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
+    except OSError:
         logging.debug("swallow", exc_info=True)
     pool -= set(exclude)
     return sorted(pool)
@@ -736,13 +736,13 @@ def _pick_villagers(n=2, exclude=()):
         for fn in _os.listdir(_SD):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
+    except OSError:
         logging.debug("swallow", exc_info=True)
     try:
         for fn in _os.listdir(_MEM_DIR):
             if fn.endswith('.md'):
                 pool.add(fn[:-3])
-    except Exception:
+    except OSError:
         logging.debug("swallow", exc_info=True)
     pool -= set(exclude)
     pool = sorted(pool)
@@ -757,7 +757,7 @@ def _ai_line(role, buddy, context_hint):
     try:
         from engines.common.town_state import get_soulcard
         soul = get_soulcard(role)
-    except Exception:
+    except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError):
         logging.debug("swallow", exc_info=True)
     mems = read_memory(role, max_chars=600)
     last = ''
@@ -787,7 +787,7 @@ def _social_impl(a, b, rounds=3):
         return {'ok': False, 'err': '需要两名不同村民'}
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     dialogue = []
     # v3 真 LLM 引擎：一次调用生成整段对话（含村民灵魂+记忆人设）；失败回退模板兜底
@@ -798,7 +798,7 @@ def _social_impl(a, b, rounds=3):
             try:
                 from engines.common.town_state import get_soulcard as _gs
                 soul = _gs(r) or {}
-            except Exception:
+            except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError):
                 logging.debug("swallow", exc_info=True)
             mems = read_memory(r, max_chars=300)
             return {'name': r, '灵魂': soul.get('creed') or soul.get('mission') or '',
@@ -828,7 +828,7 @@ def _social_impl(a, b, rounds=3):
                 write_memory(who, '【和%s聊天】%s' % ((b if who == a else a), body))
             if dialogue:
                 used_llm = True
-    except Exception:
+    except (TypeError, ValueError, KeyError, AttributeError, OSError, ImportError):
         dialogue = []
     if not used_llm:
         for i in range(rounds):
@@ -840,7 +840,7 @@ def _social_impl(a, b, rounds=3):
                 write_memory(who, '【和%s聊天】%s' % (buddy, line))
     try:
         ensure_flusher()
-    except Exception:
+    except (ImportError, AttributeError, TypeError, OSError):
         logging.debug("swallow", exc_info=True)
     return {'ok': True, 'rounds': rounds, 'dialogue': dialogue, 'engine': 'llm' if used_llm else 'template'}
 
@@ -871,11 +871,11 @@ def _roundtable_impl(topic='', host='', members=None):
             with open(_os.path.join(cdir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'ts': int(_tt.time()), 'from': who,
                                     'type': 'chat', 'text': txt}, ensure_ascii=False) + '\n')
-        except Exception:
+        except (OSError, TypeError, ValueError):
             logging.debug("swallow", exc_info=True)
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     host_r = panel[0]
     speeches = []
@@ -887,7 +887,7 @@ def _roundtable_impl(topic='', host='', members=None):
             try:
                 from engines.common.town_state import get_soulcard as _gs
                 soul = _gs(r) or {}
-            except Exception:
+            except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError):
                 logging.debug("swallow", exc_info=True)
             mems = read_memory(r, max_chars=300)
             return {'name': r, '使命': soul.get('mission') or '', '信条': soul.get('creed') or '',
@@ -913,7 +913,7 @@ def _roundtable_impl(topic='', host='', members=None):
                 write_memory(who, '- 【圆桌发言】%s' % body)
             if speeches:
                 used_llm = True
-    except Exception:
+    except (TypeError, ValueError, KeyError, AttributeError, OSError, ImportError):
         speeches = []
     if not used_llm:
         for r in panel:
@@ -921,7 +921,7 @@ def _roundtable_impl(topic='', host='', members=None):
             try:
                 from engines.common.town_state import get_soulcard
                 soul = get_soulcard(r)
-            except Exception:
+            except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError):
                 logging.debug("swallow", exc_info=True)
             mems = read_memory(r, max_chars=400)
             base = '关于「%s」' % topic
@@ -947,12 +947,12 @@ def _roundtable_impl(topic='', host='', members=None):
         with open(_os.path.join(d, job_id + '.md'), 'w', encoding='utf-8') as f:
             safe = conclusion.replace('\r', ' ').replace('\n', ' ').replace('#', '\\#')
             f.write('# 圆桌结论\n\n- 议题：%s\n\n%s\n' % (topic.replace('#', '\\#'), safe))
-    except Exception:
+    except (OSError, TypeError, ValueError):
         logging.debug("swallow", exc_info=True)
     emit(host_r, 'roundtable_conclusion', {'topic': topic, 'text': conclusion})
     try:
         ensure_flusher()
-    except Exception:
+    except (ImportError, AttributeError, TypeError, OSError):
         logging.debug("swallow", exc_info=True)
     return {'ok': True, 'topic': topic, 'panel': panel, 'speeches': speeches,
             'conclusion': conclusion, 'engine': 'llm' if used_llm else 'template'}
@@ -974,7 +974,7 @@ def _system_memory_brief():
                 for fn in sorted(_os.listdir(d))[:30]:
                     if fn.endswith('.md') and not fn.startswith('_'):
                         names.append(fn[:-3])
-        except Exception:
+        except OSError:
             logging.debug("swallow", exc_info=True)
     if not names:
         return ''
@@ -992,7 +992,7 @@ def _user_speak_impl(text, target=''):
         return {'ok': False, 'err': '发言内容为空'}
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     import time as _t
     import threading as _th
@@ -1004,7 +1004,7 @@ def _user_speak_impl(text, target=''):
         with open(_os.path.join(crew_dir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': int(_t.time()), 'from': from_name,
                                 'type': 'chat', 'text': text}, ensure_ascii=False) + '\n')
-    except Exception:
+    except (OSError, TypeError, ValueError):
         logging.debug("swallow", exc_info=True)
     emit(from_name, 'chat', {'role': from_name, 'text': text})
 
@@ -1021,11 +1021,11 @@ def _user_speak_impl(text, target=''):
         for buddy in buddies:
             try:
                 _reply_one(buddy, text, crew_dir)
-            except Exception:
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError):
                 logging.debug("swallow", exc_info=True)
         try:
             ensure_flusher()
-        except Exception:
+        except (ImportError, AttributeError, TypeError, OSError):
             logging.debug("swallow", exc_info=True)
     if buddies:
         _th.Thread(target=_gen, daemon=True).start()
@@ -1041,12 +1041,12 @@ def _reply_one(buddy, text, crew_dir):
     try:
         from engines.common.town_state import get_soulcard
         soul = get_soulcard(buddy) or {}
-    except Exception:
+    except (ImportError, OSError, TypeError, ValueError, KeyError, AttributeError):
         logging.debug("swallow", exc_info=True)
     own_mem = []
     try:
         own_mem = read_memory(buddy, max_chars=600)[:5]
-    except Exception:
+    except (OSError, TypeError):
         logging.debug("swallow", exc_info=True)
     sys_mem = _system_memory_brief()
     sys_p = ('你是小镇村民「%s」。信条：%s。镇长刚才说：%s。'
@@ -1072,7 +1072,7 @@ def _reply_one(buddy, text, crew_dir):
         with open(_os.path.join(crew_dir, 'user.bus.jsonl'), 'a', encoding='utf-8') as f:
             f.write(json.dumps({'ts': int(_t.time()), 'from': buddy,
                                 'type': 'chat', 'text': reply}, ensure_ascii=False) + '\n')
-    except Exception:
+    except (OSError, TypeError, ValueError):
         logging.debug("swallow", exc_info=True)
     write_memory(buddy, '【和镇长聊天】%s' % reply)
 
@@ -1214,7 +1214,7 @@ def _town_assign_impl(role, task, meta=None):
     from datetime import datetime as _dt
     try:
         from engines.common.town_events import emit, ensure_flusher
-    except Exception:
+    except ImportError:
         return {'ok': False, 'err': '事件总线不可用'}
     if not role:
         pool = _pick_villagers(1)

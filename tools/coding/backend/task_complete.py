@@ -1,6 +1,16 @@
 ﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """task_complete - 任务完成标记"""
+import sys  # 【验证#新2 2026-12-04】L32 file=sys.stderr 此前未导入——改必读闸门异常留痕路径必 NameError
+
+
+TOOL_META = {
+    'capability': ['fs'],
+    'risk': 'low',
+    'rw': 'w',
+    'idempotent': True,
+    'scope': 'task_complete handler',
+}
 
 TOOL_NAME = 'task_complete'
 
@@ -25,9 +35,11 @@ def handle(body, ctx):
                     'message': '收尾被拦截：以下文件改过后还没有回读过（改必读规则），请先用 read/read_lines 确认改动结果，再重新收尾。\n' + names,
                     'unread_files': unread})
                 return
-        except Exception:
-            pass
-    # 变更溯源结算：把本会话累积的文件改动写入 变更日志.md + 文件变更索引.md（旁路，失败静默）
+        except Exception as _ge:
+            # 【修复 2026-12-04·foxtrot车道 #110】原 except: pass 使改必读闸门自身异常=完全静默放行
+            # （审计：闸门不可达——模块坏/IO坏时永拦不住且无从审计）。改为 stderr 留痕：
+            # 放行但不静默，收尾日志可回查闸门故障。
+            print('[task_complete] 改必读闸门自身异常(已放行但留痕): %r' % (_ge,), file=sys.stderr)
     flushed = 0
     try:
         from tools.coding.backend import _changelog

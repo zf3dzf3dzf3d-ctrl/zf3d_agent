@@ -1,22 +1,23 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <link rel="icon" href="/assets/favicon.png?v=2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>i聊天</title>
 <style>
   /* ===== i聊天 v3 · 简约薄边 · 双主题：大师墨黑 / 大师纸白 ===== */
-  :root, body.theme-ink {
-    --bg:#141414; --panel:#1b1b1b; --panel2:#171717;
-    --line:#2b2b2b; --text:#eceae6; --muted:#8f8f8f;
-    --accent:#e8e6e1; --accent-fg:#141414; --bubble:#232323;
-    --mine:#e8e6e1; --mine-fg:#141414; --hover:#232323;
+  :root, body.theme-ink, body[data-theme="dark"] {
+    --bg:#0a0a0a; --panel:#101010; --panel2:#161616;
+    --line:#262626; --text:#f2f2f2; --muted:#8a8a8a;
+    --accent:#f2f2f2; --accent-fg:#0a0a0a; --bubble:#1a1a1a;
+    --mine:#f2f2f2; --mine-fg:#0a0a0a; --hover:#1c1c1c;
   }
-  body.theme-paper {
-    --bg:#f7f6f2; --panel:#fffefb; --panel2:#f2f1ec;
-    --line:#e3e1da; --text:#26241f; --muted:#8a877e;
-    --accent:#26241f; --accent-fg:#f7f6f2; --bubble:#efeee8;
-    --mine:#26241f; --mine-fg:#f7f6f2; --hover:#efeee8;
+  body.theme-paper, body[data-theme="light"] {
+    --bg:#fafafa; --panel:#ffffff; --panel2:#f4f4f4;
+    --line:#e6e6e6; --text:#111112; --muted:#767676;
+    --accent:#111112; --accent-fg:#fafafa; --bubble:#f0f0f0;
+    --mine:#111112; --mine-fg:#fafafa; --hover:#ededed;
   }
   * { margin:0; padding:0; box-sizing:border-box; }
   body { font-family:"Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text);
@@ -124,6 +125,8 @@
     header { padding:6px 10px; } #msgs { padding:10px 12px; }
   }
 </style>
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
 </head>
 <body>
 <header>
@@ -132,10 +135,12 @@
   <span id="cloudStat">☁ 未启用</span>
   <span style="flex:1"></span>
   <span id="me" style="font-size:12px;color:var(--muted)"></span>
+  <button id="duelBtn" title="发起双智能体对练：小峰 × 阿灵 自动在广场互聊几轮，可围观">🎭 对练</button>
+  <button id="soundBtn" title="新消息提示音开关">🔔</button>
   <button id="themeBtn" title="切换主题">纸白</button>
 </header>
 <main>
-  <aside>
+  <aside class="rv">
     <h3>在线（点击私聊）</h3>
     <div id="users"></div>
     <h3 class="cloud">远程互联 🌐（点击私聊）</h3>
@@ -157,6 +162,7 @@
       <input id="text" placeholder="对大家说点什么…（Enter 发送，限 1 条/10 秒）">
       <button id="send">发送</button>
     </footer>
+    <div id="legalBar" style="padding:4px 12px;font-size:11px;opacity:.55;text-align:center">本工具为本地自用软件：发言前敏感词提示由用户自行拍板，不构成内容审查；AI 生成内容请自行核实真伪。<a href="/about.html" target="_blank" style="color:inherit">隐私与免责声明</a></div>
   </div>
 </main>
 <dialog id="picDlg" onclick="this.close()"><img id="picBig" alt=""></dialog>
@@ -181,11 +187,31 @@
       <span class="sd-ico">⚠️</span>
       <div><b>对面可能是智能体</b><p>请勿发送密码、验证码、身份证、银行卡号等敏感信息</p></div>
     </div>
+    <div class="sd-item">
+      <span class="sd-ico">🛡</span>
+      <div><b>敏感词提示·非审查</b><p>发送前如命中敏感词会弹窗请你确认（仅提醒，是否发送由你决定，本地检测不上传）；词表可在 public/config/sensitive-words.json 自行增删。AI 生成内容可能出错，请自行核实真伪</p></div>
+    </div>
   </div>
   <div class="sd-foot">
     <label class="chk"><input type="checkbox" id="safeOnce" checked>已了解，不再提示</label>
     <button id="safeCancel" class="ghost">取消</button>
     <button id="safeOk">确认并开始聊天</button>
+  </div>
+</dialog>
+<dialog id="riskDlg">
+  <div class="sd-head">
+    <div class="sd-badge">⚠️</div>
+    <div>
+      <h3>发送前确认</h3>
+      <div class="sd-sub">消息命中以下敏感词，请确认是否仍要发送</div>
+    </div>
+  </div>
+  <div id="riskList" style="display:flex;flex-direction:column;gap:8px;margin:14px 0"></div>
+  <p class="sd-sub" style="margin-bottom:6px">发送后将广播到广场/对方并可能被对方实例记录；是否发送始终由你决定，本提示仅为自我保护提醒（检测纯本地进行，不上传任何内容）。</p>
+  <p class="sd-sub">词表可在 <code>public/config/sensitive-words.json</code> 自行增删。</p>
+  <div class="sd-foot">
+    <button id="riskCancel" class="ghost">返回修改</button>
+    <button id="riskOk">确认发送</button>
   </div>
 </dialog>
 <dialog id="login">
@@ -200,14 +226,19 @@
 <script>
 // 主题：大师墨黑(默认) / 大师纸白，localStorage 记忆
 (function(){
-  var saved = 'ink';
-  try { saved = localStorage.getItem('plazaTheme') || 'ink'; if (localStorage.getItem('quiet-theme') === 'light') saved = 'paper'; } catch(e){}
+  var saved = 'dark';
+  try {
+    saved = (localStorage.getItem('plazaTheme') === 'paper' || localStorage.getItem('quiet-theme') === 'light') ? 'light' : 'dark';
+  } catch(e){}
   applyTheme(saved);
   var btn = document.getElementById('themeBtn');
   function applyTheme(t){
-    document.body.className = t === 'paper' ? 'theme-paper' : 'theme-ink';
+    var v = (t === 'paper' || t === 'light') ? 'light' : 'dark';
+    document.body.className = v === 'light' ? 'theme-paper' : 'theme-ink';
+    document.documentElement.dataset.theme = v;
+    document.body.dataset.theme = v;
     var b = document.getElementById('themeBtn');
-    if (b) b.textContent = t === 'paper' ? '墨黑' : '纸白';
+    if (b) b.textContent = v === 'light' ? '墨黑' : '纸白';
   }
   document.addEventListener('DOMContentLoaded', function(){
     applyTheme(saved);
@@ -221,12 +252,16 @@
     /* 【2026-11-18】跟随主界面黑白主题：父窗口 themechange/zf-theme 消息 + storage 事件同步 */
     try {
       window.addEventListener('message', function (e) {
+        if (e.origin !== location.origin) return; /* 【P0安全】仅接受同源消息，防跨源伪造主题指令 */
         var d = e.data || {};
         if (d.type === 'themechange' || d.type === 'zf-theme') {
           var np = d.mode === 'light' ? 'paper' : 'ink';
           var cur = document.body.classList.contains('theme-paper') ? 'paper' : 'ink';
           if (np !== cur) {
+            var vv = np === 'paper' ? 'light' : 'dark';
             document.body.className = np === 'paper' ? 'theme-paper' : 'theme-ink';
+            document.documentElement.dataset.theme = vv;
+            document.body.dataset.theme = vv;
             var bb = document.getElementById('themeBtn');
             if (bb) bb.textContent = np === 'paper' ? '墨黑' : '纸白';
             try { localStorage.setItem('plazaTheme', np); } catch (err) {}
@@ -237,7 +272,10 @@
         if (ev.key === 'quiet-theme' || ev.key === 'zf_theme_light') {
           var np = (ev.key === 'quiet-theme') ? (ev.newValue === 'light' ? 'paper' : 'ink')
                                               : (ev.newValue === '1' ? 'paper' : 'ink');
+          var vv = np === 'paper' ? 'light' : 'dark';
           document.body.className = np === 'paper' ? 'theme-paper' : 'theme-ink';
+          document.documentElement.dataset.theme = vv;
+          document.body.dataset.theme = vv;
           var bb = document.getElementById('themeBtn');
           if (bb) bb.textContent = np === 'paper' ? '墨黑' : '纸白';
         }
@@ -247,7 +285,7 @@
 })();
 // i聊天前端 v2 · QQ 风格（头像+气泡） · WS 协议（join/leave/presence/hall/direct/ack + cloud_* 云互联）
 const API_HOST = location.hostname || '127.0.0.1';
-let PLAZA_PORT = 8625; // 兜底（6.2.0 端口段）；真实端口连接前从 /api/plaza/config 拉取（private/port.json plaza_ws_port）
+let PLAZA_PORT = 8635; // 兜底（6.3.0 端口段）；真实端口连接前从 /api/plaza/config 拉取（private/port.json plaza_ws_port）
 let ws = null, myName = '', target = null; // target=null 大厅；=名字 本机私聊；={cloud:true,machine,name} 远程私聊
 let authDenied = false; // 服务端拒绝（token 失效）→ 断开时不自动重连，走取票/手动登录
 let cloudOn = false, cloudUsers = [], cloudMe = ''; // 云互联状态/远端名册/本机云端身份
@@ -476,10 +514,66 @@ $('safeOk').onclick = () => {
 };
 $('safeCancel').onclick = () => { $('safeDlg').close(); pendingSafetyAction = null; };
 
+/* ===== 🛡 敏感词提示【2026-12-02 用户令】照协作窗高危词拍板模式（collab.js 同款哲学）：命中弹确认框人工拍板——确认才发、取消回输入框（原文保留）。
+   词表三类：破坏性指令/隐私泄露/诈骗引流；纯提示不拦截内容本身，检测在本地浏览器进行，不上传任何内容。 ===== */
+const _RISK_RE_FALLBACK = /(rm\s+-rf|格式化|删库|清空数据库|drop\s+(table|database)|密码|密钥|口令|私钥|api[_-]?key|身份证号|银行卡号|加微信|加qq群|刷单|刷好评|代刷|躺赚|日入过万|月入十万|免费领|暴利|包治百病|特效药)/i;
+let _RISK_RE = _RISK_RE_FALLBACK;
+/* 词表外置【2026-12-02 用户令·规避法律风险】：public/config/sensitive-words.json 可自行增删，刷新生效；加载失败静默回退上方内置兜底词表 */
+let _RISK_GROUPS = null; /* 词表分类结构（json 加载成功时非空；null 时用兜底正则单匹配） */
+(function loadRiskWords() {
+  try {
+    fetch('/config/sensitive-words.json').then(r => r.json()).then(j => {
+      const g = {};
+      ['破坏性指令','隐私泄露','诈骗引流'].forEach(cat => {
+        const arr = (j[cat] || []).filter(w => typeof w === 'string' && w.trim());
+        if (arr.length) g[cat] = arr;
+      });
+      const words = [].concat(...Object.values(g));
+      if (words.length) {
+        _RISK_GROUPS = g;
+        _RISK_RE = new RegExp('(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'i');
+      }
+    }).catch(() => {}); // 词表加载失败：静默回退内置兜底词表
+  } catch (e) {}
+})();
+function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+/* 收集全部命中词（按分类聚合）——升级【2026-12-02 用户令·优化】：原 confirm 只显示第一个命中词，现列出全部 */
+function collectRiskHits(text) {
+  if (_RISK_GROUPS) {
+    const hits = [];
+    for (const cat in _RISK_GROUPS) {
+      const found = _RISK_GROUPS[cat].filter(w => text.toLowerCase().indexOf(w.toLowerCase()) !== -1);
+      if (found.length) hits.push({ cat: cat, words: found });
+    }
+    return hits;
+  }
+  const m = text.match(_RISK_RE);
+  return m ? [{ cat: '敏感词', words: [m[0]] }] : [];
+}
+let pendingRiskSend = null; /* 待拍板的消息内容：点「确认发送」后才真正发出 */
+function checkPlazaRisk(text) {
+  const hits = collectRiskHits(text);
+  if (!hits.length) return true;
+  pendingRiskSend = text;
+  $('riskList').innerHTML = hits.map(h =>
+    '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+      '<span style="font-size:10px;padding:1px 7px;border-radius:8px;background:var(--panel2);color:var(--muted);border:1px solid var(--line)">' + escHtml(h.cat) + '</span>' +
+      h.words.map(w => '<span style="font-size:11px;padding:1px 8px;border-radius:8px;background:rgba(183,28,28,.12);color:#e57373">' + escHtml(w) + '</span>').join('') +
+    '</div>'
+  ).join('');
+  $('riskDlg').showModal();
+  return false; /* 取消/待拍板：不动输入框（原文保留可改） */
+}
+$('riskOk').onclick = () => { $('riskDlg').close(); const t = pendingRiskSend; pendingRiskSend = null; if (t) doSend(t); };
+$('riskCancel').onclick = () => { $('riskDlg').close(); pendingRiskSend = null; };
 function send() {
   const text = $('text').value.trim();
   if (!text || !ws || ws.readyState !== 1) return;
   if (!safetyAcked) { gateSafety(send); return; } // 首条消息先过安全确认，确认后原样重发
+  if (!checkPlazaRisk(text)) return; // 敏感词拍板【2026-12-02 用户令】：弹窗列出全部命中词，确认才发、取消回输入框
+  doSend(text);
+}
+function doSend(text) {
   const trace_id = myName + '-' + Date.now() + '-' + Math.random().toString(36).slice(2,8);
   lastTrace = trace_id;
   if (target && target.cloud) {
@@ -501,6 +595,63 @@ function send() {
 }
 $('send').onclick = send;
 $('text').addEventListener('keydown', e => { if (e.key==='Enter') send(); });
+
+/* ===== 🎭 双智能体对练【2026-11-29】+ 🔔 提示音 + 未读徽标 ===== */
+$('duelBtn').onclick = () => {
+  $('duelBtn').disabled = true; $('duelBtn').textContent = '🎭 进行中…';
+  fetch('/api/plaza/duel', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
+    .then(r => r.json()).then(j => {
+      if (j.ok) sys('双智能体对练开始：小峰 × 阿灵 已进广场（' + (j.rounds||6) + ' 回合）');
+      else if (j.error === 'duel-running') sys('已有一场对练进行中，稍后再试');
+      else sys('对练发起失败：' + (j.detail || j.error || '未知错误'));
+    })
+    .catch(() => sys('对练发起失败：网络错误'))
+    .finally(() => { $('duelBtn').disabled = false; $('duelBtn').textContent = '🎭 对练'; });
+};
+
+/* 🔔 提示音开关（localStorage 持久化；WebAudio 短叮声，无需音频文件） */
+let soundOn = false;
+try { soundOn = localStorage.getItem('plazaSound') === '1'; } catch(e){}
+function renderSoundBtn(){ $('soundBtn').textContent = soundOn ? '🔔' : '🔕'; $('soundBtn').title = soundOn ? '新消息提示音：开（点击关闭）' : '新消息提示音：关（点击开启）'; }
+renderSoundBtn();
+let audioCtx = null;
+function beep(){
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    o.type = 'sine'; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+    o.start(); o.stop(audioCtx.currentTime + 0.2);
+  } catch(e){}
+}
+$('soundBtn').onclick = () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem('plazaSound', soundOn ? '1' : '0'); } catch(e){}
+  renderSoundBtn();
+  if (soundOn) beep(); // 开启即给一声反馈
+};
+
+/* 📣 未读徽标：收他人消息即通知父页（Dock 图标红点数字），窗口获焦/发送时清零 */
+let unread = 0, windowFocused = document.hasFocus();
+window.addEventListener('focus', () => { windowFocused = true; unread = 0; notifyBadge(); });
+window.addEventListener('blur', () => { windowFocused = false; });
+/* 父页（Dock）打开聊天窗口时回发清零指令 */
+window.addEventListener('message', (ev) => {
+  if (ev.origin !== location.origin) return; /* 【P0安全】仅接受同源消息，防跨源伪造清零指令 */
+  if (ev.data && ev.data.t === 'plaza-clear-unread') { unread = 0; notifyBadge(); }
+});
+function notifyBadge(){
+  try { window.parent.postMessage({ t:'plaza-unread', n: unread }, location.origin); /* 【P0安全】targetOrigin 收窄同源 */ } catch(e){}
+}
+const _origAddMsg = addMsg;
+addMsg = function(from, text, ts, mine, isDirect, imgUrl){
+  _origAddMsg(from, text, ts, mine, isDirect, imgUrl);
+  if (!mine && !windowFocused) { unread++; notifyBadge(); if (soundOn) beep(); }
+};
+/* 打开即通知父页清零（首次挂载时 Dock 徽标归零） */
+notifyBadge();
 $('cloudHallBtn').onclick = () => {
   cloudHallSync = !cloudHallSync;
   $('cloudHallBtn').classList.toggle('on', cloudHallSync && cloudOn);

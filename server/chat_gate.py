@@ -578,7 +578,11 @@ def force_recover(ticket, reason='主脑自动处置'):
         info = _active.pop(ticket, None)
         if info is None:
             return False
-        info.pop('_evt', None)
+        # [B-04 修复 2026-12-03] 原实现只 pop('_evt') 丢弃、只 set('_done')——HTTP 等待线程
+        # 手里的 _evt 永远无人 set，只能干等 360s 超时（审计报告 B-04）。
+        # 修复：两个事件都摘出、锁外都 set——_evt 唤醒 HTTP 等待方（读到 state=failed
+        # 立即 GateRejected 返回），_done 唤醒车道 worker 取下一张票。
+        http_evt = info.pop('_evt', None)
         done_evt = info.pop('_done', None)
         info['ended'] = time.time()
         info['state'] = 'failed'
@@ -589,7 +593,9 @@ def force_recover(ticket, reason='主脑自动处置'):
         lane = info.get('lane')
         box = info.get('box')
     if done_evt:
-        done_evt.set()   # 唤醒车道 worker 取下一张票 / HTTP 线程收到失败
+        done_evt.set()   # 唤醒车道 worker 取下一张票
+    if http_evt:
+        http_evt.set()   # [B-04] 唤醒 HTTP 等待线程：state=failed → 立即失败返回，不再等满 360s
     # F3（2026-10-15）：强制回收≠上游拥塞，error 带专用标记 → _note_result
     # 按非拥塞失败处理（只记历史，不动 gap_mult），防止超时强收毒化 AIMD。
     _note_result(lane, False, info.get('run_s'), error='__force_recover__')
@@ -1001,9 +1007,9 @@ def _note_result(lane, ok, run_s, error='', out_tokens=None):
                 elif error and not _is_net_error(error):
                     pass    # 业务类失败：不动 AIMD（不收紧也不放松）
                 else:
-                    mult = min(float(_auto_cfg.get('max_gap_mult', 16.0)), mult * 2.0)
+                    mult = min(float(_auto_cfg.get('max_gap_mult', 4.0)), mult * 2.0)  # 【fix2#124】fallback 与 DEFAULT(4.0) 对齐
             elif slow:
-                mult = min(float(_auto_cfg.get('max_gap_mult', 16.0)), mult * 1.5)
+                mult = min(float(_auto_cfg.get('max_gap_mult', 4.0)), mult * 1.5)  # 【fix2#124】同上对齐
             else:
                 mult = max(1.0, mult * (0.5 if mult > 2.0 else 0.75))
             _lane_gap_mult[lane] = mult
@@ -1053,7 +1059,11 @@ def _maybe_adjust_lanes():
     if target is not None:
         _set_lanes_inmem(target)
         _last_lane_adjust = now
-        log.error('[ChatGate][auto] 车道数自适应 %d → %d（近%d次失败率 %.0f%%）'
+        # 【2026-11-30 车道体检】日志分级纠偏：扩容是健康自愈（INFO），
+        # 收缩意味着失败潮（WARNING）。此前一律 log.error，健康扩容
+        # 9→10→11→12 每次重启刷 3 条 ERROR（实测三天 55 条），纯噪音。
+        _emit = log.warning if target < old else log.info
+        _emit('[ChatGate][auto] 车道数自适应 %d → %d（近%d次失败率 %.0f%%）'
               % (old, target, n, ratio * 100))
 
 
@@ -1513,6 +1523,8 @@ def get_max_parallel(provider_key):
         return 0
     rec = _provider_max_parallel.get(provider_key)
     if rec and rec.get('max_parallel'):
+        if rec.get('manual'):
+            return int(rec['max_parallel'])   # 手动钳制值（set_parallel）不吃保鲜期，仅显式重测可覆盖
         ts = rec.get('tested_ts') or 0
         if not ts or (time.time() - ts) > _PROBE_TTL:
             return _PROBE_UNKNOWN   # 无时间戳的旧坏值 / 过期 → 保守默认（调度层会触发重测）
@@ -1525,10 +1537,50 @@ def is_probe_fresh(provider_key):
     rec = _provider_max_parallel.get(provider_key)
     if not rec or not rec.get('max_parallel'):
         return False
+    if rec.get('manual'):
+        return True   # 手动钳制值不算「待重测」，避免调度层自动重测把它冲掉
     ts = rec.get('tested_ts') or 0
     if not ts:
         return False   # 旧格式无时间戳 → 视为不新鲜，触发重测补上时间戳（旧坏值自愈）
     return (time.time() - ts) <= _PROBE_TTL
+
+
+def set_max_parallel(provider_key, value):
+    """手动钳制某 provider 的最大并发（管理 API action=set_parallel）。
+    value>=1：写入带 manual 标记的记录并落盘——手动值不吃 7 天保鲜期，
+    调度层也不会自动重测覆盖；调度/AIMD 照常按该值钳制运行。
+    value<=0：清除该 provider 的记录，恢复探测值或保守默认。
+    面板「重新探测」（force）仍会覆盖手动值——用户的显式动作优先于手动值。"""
+    if not provider_key:
+        return False, '缺少 provider（接口域名）'
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return False, 'max_parallel 必须是整数'
+    with _gate_lock('_gate_admin.py'):
+        if v <= 0:
+            removed = _provider_max_parallel.pop(provider_key, None)
+            saved = _save_probe_cfg()
+            if removed:
+                return True, '%s 已清除手动钳制（恢复探测值/保守默认 %d）%s' % (
+                    provider_key, _PROBE_UNKNOWN,
+                    '' if saved else '（落盘失败，仅本次运行内有效）')
+            return True, '%s 本无钳制记录，无需清除' % provider_key
+        v = max(1, min(16, v))   # 与车道数同界（1~16）
+        old = _provider_max_parallel.get(provider_key) or {}
+        _provider_max_parallel[provider_key] = {
+            'max_parallel': v,
+            'manual': True,
+            'tested_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'tested_ts': time.time(),
+            'model': old.get('model', ''),
+            'detail': ['手动设置（set_parallel，覆盖原值 %s）' % old.get('max_parallel', '-')],
+        }
+        saved = _save_probe_cfg()
+    log.info('[ChatGate][probe] %s 并发容量手动钳制为 %d（原值 %s）'
+             % (provider_key, v, old.get('max_parallel', '-')))
+    return True, '%s max_parallel=%d 已生效%s' % (
+        provider_key, v, '' if saved else '（落盘失败，仅本次运行内有效）')
 
 
 def _resolve_model_for(provider_key):
@@ -1564,6 +1616,21 @@ def _resolve_model_for(provider_key):
 
 def _probe_one(model, timeout=25):
     """发一个极小真实请求（max_tokens=1）。返回 (ok, is_rate_limit, err)。"""
+    # 【fix3#163】探针出站必须过双闸：kill_switch 紧急停机 + egress_gate 出域审查。
+    # 原实现裸 urlopen 携带真实 Bearer key 直接出网，绕开全部出网管控面。
+    try:
+        import kill_switch as _ks
+        if _ks.is_on():
+            return False, False, 'kill_switch 已开启，探测被拦截'
+    except Exception:
+        pass
+    try:
+        from egress_gate import check as _egc
+        _ed = _egc('llm', 'chat_gate_probe', model.get('endpoint') or '', actor='chat_gate')
+        if _ed.get('decision') == 'block':
+            return False, False, 'egress_gate 拦截: %s' % str(_ed.get('reason'))[:80]
+    except Exception:
+        pass
     import urllib.request
     import urllib.error
     payload = json.dumps({

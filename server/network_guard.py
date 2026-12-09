@@ -148,6 +148,7 @@ def report(ok, err=''):
     logs = []           # 锁外统一打印
     trigger = None      # ('restart'|'escalate') 锁外起线程
     down_seconds = 0.0
+    _cleared = False    # 【2026-11-29 残留修复】本次是否发生了"断网恢复清零"
 
     if not STATE_LOCK.acquire(timeout=0.5):
         return {'down': not ok, 'triggered': False, 'skipped': True}  # 锁忙：丢弃本次上报，绝不阻塞请求线程
@@ -158,6 +159,7 @@ def report(ok, err=''):
             if down_since:
                 st.clear()
                 _dirty = True
+                _cleared = True
                 logs.append('[NetworkGuard] 网络恢复，断网计时清零')
             return {'down': False, 'triggered': False}
 
@@ -203,7 +205,9 @@ def report(ok, err=''):
         except Exception:
             snap = {}
         STATE_LOCK.release()
-        if snap:
+        # 【2026-11-29 残留修复】恢复清零后 snap 为空 dict 也必须落盘（写入 "{}"），
+        # 否则磁盘 state.json 永远残留旧的 down_since，重启后又被当活断网计时。
+        if snap or _cleared:
             _save_state(snap)
         for m in logs:
             log.info(m)

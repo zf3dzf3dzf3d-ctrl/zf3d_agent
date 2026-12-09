@@ -2,6 +2,15 @@
 # -*- coding: utf-8 -*-
 """get_tool_result - 查回已丢弃的工具结果"""
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'get_tool_result handler',
+}
+
 TOOL_NAME = 'get_tool_result'
 
 _archive_store = {}

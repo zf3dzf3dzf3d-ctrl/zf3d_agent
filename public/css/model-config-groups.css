@@ -1,0 +1,18 @@
+/* ===== v6 分组标签行（智谱/火山方舟/… 标题分组按钮，选中只列该组）+ JSON导入 =====
+   独立文件：被 public/index.html L111 引入（追加版缓存参数 ?v=mgrp1 防旧缓存） */
+.mc-group-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; }
+.mc-group-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 12px; border-radius: 999px; font-size: 12px; cursor: pointer;
+  border: 1px solid rgba(143, 163, 181, 0.35); background: rgba(143, 163, 181, 0.08);
+  color: var(--text2, #aebdca); transition: all .15s ease;
+}
+.mc-group-chip:hover { border-color: rgba(24, 144, 255, 0.55); color: var(--text1, #e6eef7); }
+.mc-group-chip.active { background: rgba(24, 144, 255, 0.18); border-color: #1890ff; color: #1890ff; font-weight: 600; }
+.mc-group-n { font-size: 10px; opacity: .7; padding: 0 4px; border-radius: 8px; background: rgba(127,127,127,.18); }
+.mc-group-chip.active .mc-group-n { background: rgba(24, 144, 255, .22); opacity: 1; }
+.mc-group-manage, .mc-group-import { border-style: dashed; opacity: .8; }
+.mc-group-manage:hover, .mc-group-import:hover { opacity: 1; }
+[data-theme="light"] .mc-group-chip { color: #5c6f80; border-color: rgba(90, 110, 130, 0.4); background: rgba(90, 110, 130, 0.06); }
+[data-theme="light"] .mc-group-chip:hover { color: #1d2b3a; }
+[data-theme="light"] .mc-group-chip.active { color: #1890ff; background: rgba(24, 144, 255, 0.1); }

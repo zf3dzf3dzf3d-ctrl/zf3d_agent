@@ -7,6 +7,16 @@ POST /api/novel/generate      -> AI 点播生成：body {prompt, genre, length, 
                                 生成一篇短篇正文，返回文本（不落盘；保存走 /api/novel/save）
 安全：file 只取 basename，限制在 小说/books/ 内。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os, json, shutil, time, threading, re
 from routes._shared import *
 from routes.mixin_base import MixinBase
@@ -29,6 +39,36 @@ _NOVEL_WEB_SOURCES = ('www.69shu.pro', 'www.69shu.com', '69shu.cx')
 _novel_fetch_lock = threading.Lock()
 _novel_fetch_last = [0.0]  # 速率限制：>=1秒/请求
 _novel_progress_lock = threading.Lock()
+
+
+def _novel_gated_urlopen(req, timeout, ctx=None, text=''):
+    """【出域统一闸口 2026-12-04】i小说两个带自定义 SSL 上下文（CERT_NONE 白名单站）的
+    出网点专用入口。闸检序列与 util_net_guard.gated_urlopen 完全一致（kill_switch /
+    egress check，闸 import 失败与 check 异常一律 fail-closed 拒绝，红线 2a）；
+    仅最后一步按调用方 ctx 打开——gated_urlopen 固定签名不支持 context 参数，而
+    白名单站 CERT_NONE 降级不能丢，故照 mixin_download._dl_urlopen 先例内联同款闸检。
+    ctx=None 时直接走 gated_urlopen。抛 URLError 由调用方既有异常路径处理。"""
+    import urllib.request as _ureq
+    import urllib.error as _uerr
+    if ctx is None:
+        from util_net_guard import gated_urlopen
+        return gated_urlopen(req, timeout=timeout, text=text or '', actor='mixin_novel.py')
+    from kill_switch import is_on as _ks_on
+    if _ks_on():
+        raise _uerr.URLError('[novel] KILL_SWITCH 在位，出网已中止')
+    url = getattr(req, 'full_url', None) or str(req)
+    try:
+        from egress_gate import check as _eg_check
+    except Exception as _exc:
+        raise _uerr.URLError('[novel] 出域闸不可用，fail-closed 拒绝: %r' % (_exc,))
+    try:
+        _dec = _eg_check('net', url, text=text or '', actor='mixin_novel.py')
+    except Exception as _exc:
+        raise _uerr.URLError('[novel] 出域闸检查异常，fail-closed 拒绝: %r' % (_exc,))
+    if not isinstance(_dec, dict) or _dec.get('decision') != 'allow':
+        _why = _dec.get('reason') if isinstance(_dec, dict) else str(_dec)
+        raise _uerr.URLError('[novel] egress blocked: %s' % _why)
+    return _ureq.urlopen(req, timeout=timeout, context=ctx)
 
 
 class MixinNovel(MixinBase):
@@ -56,8 +96,8 @@ class MixinNovel(MixinBase):
                 t = f.read().strip()
             if t:
                 return t
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_novel.py:L59", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         import secrets
         t = secrets.token_hex(16)
         os.makedirs(os.path.dirname(_NOVEL_TOKEN_FILE), exist_ok=True)
@@ -462,7 +502,7 @@ class MixinNovel(MixinBase):
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE  # 仅限 _GUTENBERG_WHITELIST 域
         req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-        return urllib.request.urlopen(req, timeout=60, context=ctx)
+        return _novel_gated_urlopen(req, timeout=60, ctx=ctx, text='')
 
     def _handle_novel_import(self):
         try:
@@ -495,8 +535,8 @@ class MixinNovel(MixinBase):
                 try:
                     text = raw.decode(enc)
                     break
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_novel.py:L498", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             else:
                 text = raw.decode('utf-8', 'ignore')  # 双编码均失败：忽略非法字节兜底
             # 入库：本地 txt（HTTP 不可直读）+ 写入书架 .novel.json 供 inovel 阅读
@@ -550,7 +590,7 @@ class MixinNovel(MixinBase):
                     'Accept-Language': 'zh-CN,zh;q=0.9',
                     'Referer': url,
                     'Accept-Encoding': 'gzip'})
-                raw = urllib.request.urlopen(req, timeout=timeout, context=ctx).read()
+                raw = _novel_gated_urlopen(req, timeout=timeout, ctx=ctx, text='').read()
                 if raw[:2] == b'\x1f\x8b':
                     raw = _gzip.decompress(raw)
                 return raw.decode(enc, 'ignore')
@@ -598,16 +638,16 @@ class MixinNovel(MixinBase):
             # 2) 网络书源聚合（失败静默）
             try:
                 items += self._novel_search_web(wd)[:20]
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_novel.py:L601", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # 3) 书架本地匹配
             try:
                 for it in self._novel_index_read():
                     if wd in str(it.get('title') or ''):
                         items.append({'src': 'local', 'file': it.get('file'),
                                       'title': it.get('title'), 'site': '本地书架'})
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_novel.py:L609", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             if not items:
                 items.append({'src': 'none', 'title': '未找到「' + wd + '」：网络书源暂不可达，可搜公版经典（三国演义/红楼梦等）或换关键词', 'site': ''})
             self._send_json({'ok': True, 'items': items})

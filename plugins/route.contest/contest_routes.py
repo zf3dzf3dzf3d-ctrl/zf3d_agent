@@ -113,16 +113,16 @@ def _default_target_url(model):
         except Exception:
             pass
     # 兜底：走本机 ai_proxy 转发网关（其内部再按模型路由到真实上游）
-    # 【端口修正】6.2.0 端口段迁移后网关实际端口在 private/port.json 的 ai_proxy_port
-    # （本版=8624），不能硬编码旧默认 8787——否则兜底必打空端口，分支瞬时 failed。
+    # 【端口修正】6.3.0 端口段迁移后网关实际端口在 private/port.json 的 ai_proxy_port
+    # （本版=8634），不能硬编码旧默认 8787——否则兜底必打空端口，分支瞬时 failed。
     try:
         import json as _j
         _pj = _o.path.join(_root, 'private', 'port.json')
         with open(_pj, 'r', encoding='utf-8-sig') as _f:  # utf-8-sig: port.json 实际带 BOM
-            _port = (_j.load(_f) or {}).get('ai_proxy_port') or 8624
+            _port = (_j.load(_f) or {}).get('ai_proxy_port') or 8634
         return 'http://127.0.0.1:%s/v1/chat/completions' % _port
     except Exception:
-        return 'http://127.0.0.1:8624/v1/chat/completions'
+        return 'http://127.0.0.1:8634/v1/chat/completions'
 
 
 def _submit_question(branch_body, question, turn_id):

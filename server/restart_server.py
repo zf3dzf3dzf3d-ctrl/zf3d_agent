@@ -28,7 +28,7 @@ SERVER_DIR = os.path.join(BASE_DIR, 'server')
 SERVER_PY = os.path.join(SERVER_DIR, 'server.py')
 PORT_JSON = os.path.join(BASE_DIR, 'private', 'port.json')
 RESULT_FILE = os.path.join(SERVER_DIR, '.restart_result.json')
-LOG_FILE = os.path.join(SERVER_DIR, '.restart_out.log')
+LOG_FILE = os.path.join(SERVER_DIR, 'logs', 'restart_out.log')  # 治理20261206：日志统一入 logs/
 LOCK_FILE = os.path.join(SERVER_DIR, '.restart_lock')
 MAX_LOG_BYTES = 5 * 1024 * 1024  # 日志上限：每次重启时检查，超过即轮转（保留一代 .1）
 
@@ -491,10 +491,45 @@ def main():
     try:
         # 顺序要义：先杀 server（其内部代理看门狗随之消失）→ 再杀 ai_proxy 常驻进程
         # → 最后拉新。若先杀代理，旧 server 的看门狗可能在窗口期把旧代码代理重新拉起。
+        # 【重启预检 2026-12-06 bravo】坏代码拦在 kill 之前：编译预检失败=拒绝重启，
+        # 旧进程不动（服务跑旧代码总比新进程 import 即崩挂死强），坏文件清单入台账。
+        try:
+            from restart_preflight import preflight_compile, ledger_event as _pf_le
+            _pf = preflight_compile()
+            _pf_le('preflight', 'ok=%s bad=%d checked=%d%s' % (
+                _pf.get('ok'), len(_pf.get('bad_files') or []), _pf.get('checked', 0),
+                (' skipped=%s' % _pf['skipped']) if _pf.get('skipped') else ''),
+                files=[b[0] for b in (_pf.get('bad_files') or [])])
+            if not _pf.get('ok'):
+                _bad = ['%s:L%s' % (os.path.relpath(b[0], os.path.dirname(SERVER_DIR)) if os.path.isabs(b[0]) else b[0], b[1] or '?')
+                        for b in (_pf.get('bad_files') or [])]
+                write_result(False, '重启预检失败(坏代码拦截,旧进程未动): %s' % '; '.join(_bad[:5]))
+                log('⛔ 重启预检失败，拒绝重启（坏文件 %d 个，旧服务继续跑）: %s'
+                    % (len(_bad), '; '.join(_bad[:5])))
+                return 1
+        except ImportError:
+            pass  # 预检模块缺失（旧版本兼容）→ 跳过保护，不阻断重启
         kill_old()
         kill_proxy()   # 【P0 2026-11-25】停掉旧 ai_proxy，让新 server 自动拉新代码代理
         new_proc = start_new()
         ok = wait_up(30, expect_pid=(new_proc.pid if new_proc else None))
+        # 【健康失败自动回滚 2026-12-06 bravo】新进程起不来/健康不过 → .bak 链回滚后重拉
+        if not ok:
+            try:
+                from restart_preflight import rollback_restart, preflight_compile as _pfc
+                _bad_files = [b[0] for b in (_pfc().get('bad_files') or [])]
+                def _restart_fn():
+                    p = start_new()
+                    return p.pid if p else None
+                def _health_fn(pid):
+                    return wait_up(15, expect_pid=pid)
+                _rb = rollback_restart(_restart_fn, _health_fn, max_attempts=2)
+                if _rb.get('ok'):
+                    ok = True
+                    log('✅ 回滚重拉成功（回滚 %d 个文件）: %s'
+                        % (len(_rb.get('rolled_back') or []), _rb.get('detail', '')[:100]))
+            except (OSError, ValueError) as _rb_e:
+                log('回滚验证异常(不改变重启结果): %s' % _rb_e)
         write_result(ok, 'restart took %.1fs' % (time.time() - t0))
         log('===== 重启%s，耗时 %.1f 秒 =====' % ('成功' if ok else '失败', time.time() - t0))
         return 0 if ok else 1

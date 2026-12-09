@@ -10,6 +10,9 @@ DACL 判定，deny ACE 对它无效；它能否写一个文件，取决于**有�
     仓库根            授 RX（可读可执行，全局继承）
     代码目录          授 M（工作区可写）
     private/、.git/   不授 M（继承到的 RX 只够读 → 写被中央检查拒绝）
+    private/、.git/   读侧封禁（2026-12-06 bravo，缺口①）：切断继承+剥离包 SID 全部
+                      ACE（/T 整树）→ 零授权=零读写（与写保护同源「授权缺席」机制；
+                      不用 deny ACE——M1.0 实测 deny 对包 SID 无效）
     执法文件（RO+CR） 切断继承 → 移除包 SID 条目 → 显式只授 RX（目录 M 不可再穿透）
 
 运行在 AppContainer 里的进程，对执法文件与 private/.git 的写入会全部失败；用户会话
@@ -46,11 +49,43 @@ from util_log import get_logger
 
 log = get_logger('util_acl')
 
-AC_PROFILE_NAME = 'ZF.Sandbox.Validate'
+# 【OS沙箱攻坚 2026-12-06 alpha】容器名与执行器 sandbox_ac 同源（bravo 互审定罪：
+# 原 'ZF.Sandbox.Validate' 是 M1.0 验证容器，生产执行容器名是 sandbox_ac.AC_CONTAINER_NAME
+# （默认 ZF.Sandbox.Run）——两个名字=两个 SID，ACL 全授给验证容器=生产 AC 进程零授权）。
+try:
+    from engines.common.sandbox_ac import AC_CONTAINER_NAME as AC_PROFILE_NAME
+except Exception:
+    AC_PROFILE_NAME = os.environ.get('ZF_SANDBOX_AC_NAME', 'ZF.Sandbox.Run')
+
+# 【缺口② 全容器族布防（2026-12-06 bravo，test_acl_m16 B1 FAIL 取证）】
+# ZF.Sandbox.Validate（M1.0 验证容器，launcher.ps1 默认 AcName）SID 在执法文件
+# DACL 上残留 M 授权（并集生效→验证容器可写执法文件）。修复：执法文件与读侧
+# 封禁按「容器族」布防——家族内每个 SID 一律 RX-only/零授权，新容器只需在此
+# 追加名字。代码目录/根的验证容器授权保留（验证车道需写工作区跑测试）。
+_AC_FAMILY_NAMES: Tuple[str, ...] = tuple(dict.fromkeys(
+    (AC_PROFILE_NAME, 'ZF.Sandbox.Validate')))
+
+
+def _family_sids() -> List[Tuple[str, str]]:
+    """容器族 [(name, sid)]；SID 解析失败的成员跳过并告警。"""
+    out = []
+    for n in _AC_FAMILY_NAMES:
+        s = _ac_sid(n)
+        if s:
+            out.append((n, s))
+        else:
+            log.warning('容器族成员 SID 解析失败: %s' % n)
+    return out
+
 STATE_PATH_MARK = 'private/policy/acl_state.json'
 
 _CODE_DIRS = ('server', 'plugins', 'tools', 'tests', 'public', 'scripts', 'tmp', 'docs', 'extensions')
 _NO_GRANT_DIRS = ('private', '.git')
+# 运行时只读目录（2026-12-06 bravo，B0 回归根因修复）：python\ 是 AC 内解释器启动
+# 依赖（DLL+Lib 标志文件）。它不在 _CODE_DIRS（代码目录授权 M 不适用于它），历史上
+# 靠根继承链获得读权——14:16 八窗口收口并发跑 D 组 revoke 清掉继承链 ACE 后永久挂
+# （ensure 不覆盖 python\，A 组全 skip 不自愈）。修法=显式全家族 RX（无写权，纯读）。
+_RUNTIME_RX_DIRS = ('python',)
 
 
 def _repo_root() -> str:
@@ -130,7 +165,8 @@ def _signature() -> str:
         ro, cr = list(util_enforcement.ENFORCEMENT_READONLY), list(util_enforcement.ENFORCEMENT_CRITICAL)
     except ImportError:
         ro, cr = [], []
-    payload = json.dumps({'ro': ro, 'cr': cr, 'dirs': list(_CODE_DIRS)}, sort_keys=True)
+    payload = json.dumps({'ro': ro, 'cr': cr, 'dirs': list(_CODE_DIRS),
+                          'denyread': 1}, sort_keys=True)
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]
 
 
@@ -161,9 +197,14 @@ def ensure(force: bool = False) -> Dict[str, Any]:
     sid = _ac_sid(AC_PROFILE_NAME)
     if not sid:
         return {'ok': False, 'err': '无法取得 AppContainer SID'}
+    family = _family_sids()
     state = _load_state()
     sig = _signature()
-    if not force and state.get('signature') == sig and state.get('ac_sid') == sid:
+    # 家族 SID 变化（新容器注册/SID 重建）→ 签名附加段漂移 → 触发重新布置
+    fam_mark = hashlib.sha256(
+        json.dumps(sorted(s for _, s in family)).encode('utf-8')).hexdigest()[:8]
+    if not force and state.get('signature') == sig and state.get('ac_sid') == sid \
+            and state.get('family_mark') == fam_mark:
         return {'ok': True, 'applied': False, 'skipped': True,
                 'sid': sid, 'signature': sig, 'applied_at': state.get('applied_at')}
 
@@ -178,6 +219,7 @@ def ensure(force: bool = False) -> Dict[str, Any]:
             continue
         is_dir = os.path.isdir(path)
         flags = ':(OI)(CI)' if is_dir else ':'
+        # 生产容器（主循环）授权
         rc, out = _icacls([path, '/grant', '*%s%s%s' % (sid, flags, rights)])
         if rc != 0:
             bad += 1
@@ -192,7 +234,81 @@ def ensure(force: bool = False) -> Dict[str, Any]:
             if rc3 != 0:
                 bad += 1
                 log.warning('RX-only 失败 %s: %s' % (path, out3[:60]))
-    _save_state({'signature': sig, 'ac_sid': sid, 'applied_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            # 【缺口②】容器族其余成员（Validate 等）：同样 RX-only，
+            # 先剥全部历史 ACE（含 M1.0 验证期残留的 M）再显式补 RX。
+            for _n, _s in family:
+                if _s == sid:
+                    continue
+                _icacls([path, '/remove', '*%s' % _s])
+                rc6, out6 = _icacls([path, '/grant', '*%s:RX' % _s])
+                if rc6 != 0:
+                    bad += 1
+                    log.warning('RX-only(族 %s) 失败 %s: %s' % (_n, path, out6[:60]))
+
+    # ---- 缺口① 读侧封禁（2026-12-06 bravo，alpha E2E T-R1 实锤）----
+    # 根 RX 授权的继承链让 AC 可整读 private/（密钥/隐私）。封禁=切断继承+
+    # 剥离包 SID 全部 ACE：零授权=零读写（「授权缺席」模型，与写保护同源）。
+    # .git/ 目录级封禁（对象库非密钥面，写已被堵，整树遍历数千文件不划算）。
+    # 【缺口②】读侧封禁同样按容器族执行（任何家族成员都不得读 private/）。
+    for d in _NO_GRANT_DIRS:
+        p = os.path.join(root, d)
+        if not os.path.isdir(p):
+            continue
+        _icacls([p, '/inheritance:d'])
+        for _n, _s in family:               # 家族全成员剥离（主 sid 在族内，不再单独重复）
+            rc4, out4 = _icacls([p, '/remove', '*%s' % _s])
+            if rc4 != 0:
+                bad += 1
+                log.warning('读侧封禁(目录 %s) 失败 %s: %s' % (_n, p, out4[:60]))
+        if d == 'private':
+            # junction/symlink 快扫（os.walk 快；逐条目 icacls spawn=数千进程，force 曾 300s 超时）
+            links = []
+            for dirpath, dirnames, filenames in os.walk(p):
+                for name in dirnames + filenames:
+                    cp = os.path.join(dirpath, name)
+                    if os.path.islink(cp):
+                        links.append(cp)
+            if links:
+                # 慢路径：有链接时逐条目处理并跳过（防 /T 穿越链接改树外目标 ACL）
+                n_bad = 0
+                for dirpath, dirnames, filenames in os.walk(p):
+                    for name in dirnames + filenames:
+                        cp = os.path.join(dirpath, name)
+                        if os.path.islink(cp):
+                            continue
+                        _icacls([cp, '/inheritance:d'])
+                        for _n, _s in family:
+                            rc5, out5 = _icacls([cp, '/remove', '*%s' % _s])
+                            if rc5 != 0:
+                                n_bad += 1
+                                if n_bad <= 3:
+                                    log.warning('读侧封禁(条目 %s) 失败 %s: %s' % (_n, cp, out5[:40]))
+                bad += n_bad
+            else:
+                # 快路径：/T 一次落全树（1+家族 个 spawn 替代数千进程）
+                _icacls([p, '/inheritance:d', '/T'])
+                for _n, _s in family:
+                    rc5, out5 = _icacls([p, '/remove', '*%s' % _s, '/T'])
+                    if rc5 != 0:
+                        bad += 1
+                        log.warning('读侧封禁(/T %s) 失败 %s: %s' % (_n, p, out5[:40]))
+    # ---- 【B0 修复】运行时目录全家族 RX（2026-12-06 bravo）----
+    # python\ 解释器树：AC 内启动依赖（DLL+Lib 标志文件），仅读权（无 M/F），
+    # 家族全成员显式 RX，不再依赖根继承链（断链即挂且 ensure 不自愈）。
+    # 单条 icacls 带 3 个 /grant（1 spawn 走一遍树，家族 3 SID 一次落齐）。
+    for rd in _RUNTIME_RX_DIRS:
+        rp = os.path.join(root, rd)
+        if os.path.isdir(rp):
+            grants = []
+            for _n, _s in family:
+                grants.extend(['/grant', '*%s:(OI)(CI)RX' % _s])
+            rcR, outR = _icacls([rp] + grants + ['/T'])
+            if rcR != 0:
+                bad += 1
+                log.warning('运行时RX(%s) 失败 %s: %s' % (rd, rp, outR[:60]))
+    _save_state({'signature': sig, 'ac_sid': sid, 'denyread_applied': True,
+                 'family_mark': fam_mark,
+                 'applied_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
                  'files': len(_enf_files()), 'bad': bad})
     log.info('ACL 布置完成: sid=%s 文件=%d 失败=%d' % (sid, len(_enf_files()), bad))
     return {'ok': bad == 0, 'applied': True, 'skipped': False, 'sid': sid,
@@ -200,22 +316,37 @@ def ensure(force: bool = False) -> Dict[str, Any]:
 
 
 def revoke() -> Dict[str, Any]:
-    """撤除全部包 SID 的 ACE，并恢复执法文件的继承（回到布置前）。"""
+    """撤除全部包 SID 的 ACE，并恢复执法文件的继承（回到布置前）。
+
+    【缺口②】容器族全成员撤除：Validate 等族内 SID 的历史授权（含 M1.0
+    验证期在执法文件上残留的 M）一并清掉，不留任何家族成员 ACE。
+    """
     sid = _ac_sid(AC_PROFILE_NAME)
     if not sid:
         return {'ok': False, 'err': '无法取得 AppContainer SID'}
+    family = _family_sids()
     root = _repo_root()
     targets = [root] + [os.path.join(root, d) for d in _CODE_DIRS] + \
-        [os.path.join(root, d) for d in _NO_GRANT_DIRS] + _enf_files()
+        [os.path.join(root, d) for d in _NO_GRANT_DIRS] + \
+        [os.path.join(root, d) for d in _RUNTIME_RX_DIRS] + _enf_files()
     bad = 0
     for path in targets:
         if not os.path.exists(path):
             continue
-        rc, _ = _icacls([path, '/remove', '*%s' % sid])
-        if rc != 0:
-            bad += 1
+        for _n, _s in family:
+            rc, _ = _icacls([path, '/remove', '*%s' % _s])
+            if rc != 0:
+                bad += 1
         if os.path.isfile(path):
             _icacls([path, '/inheritance:e'])   # 布置期切断了继承，撤除后恢复
+    # 读侧封禁恢复（2026-12-06）：先整树剥残留显式条目，再恢复目录继承
+    for d in _NO_GRANT_DIRS:
+        p = os.path.join(root, d)
+        if os.path.isdir(p):
+            for _n, _s in family:
+                _icacls([p, '/remove', '*%s' % _s, '/T'])
+            _icacls([p, '/remove', '*%s' % sid, '/T'])
+            _icacls([p, '/inheritance:e'])
     os.remove(_state_path()) if os.path.isfile(_state_path()) else None
     log.info('ACL 已撤除（失败 %d）' % bad)
     return {'ok': bad == 0, 'removed': True, 'bad': bad}
@@ -251,9 +382,12 @@ def status() -> Dict[str, Any]:
         for f in sample
     ) if sample else False
     st = _load_state()
+    priv = os.path.join(root, 'private')
+    priv_lines = ace_lines(priv) if os.path.isdir(priv) else []
     return {'ok': True, 'sid': sid, 'applied_at': st.get('applied_at'),
             'signature_current': st.get('signature') == _signature(),
-            'enf_sample_rx_only': rx_only, 'enf_files': len(enf)}
+            'enf_sample_rx_only': rx_only, 'enf_files': len(enf),
+            'private_read_blocked': not priv_lines}
 
 
 if __name__ == '__main__':

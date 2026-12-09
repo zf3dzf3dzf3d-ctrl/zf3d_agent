@@ -43,7 +43,7 @@ class Dispatcher:
     # ---------- 引擎 ----------
     def _load_engine(self):
         if self._engine is None:
-            name = self.cfg.get("engine", "openclaw_style")
+            name = self.cfg.get("engine", "zf_core")   # [20261129 引擎精简] openclaw_style 已移除，缺省回退朱峰内核
             mod = __import__(f"engines.{name}.engine", fromlist=["run"])
             self._engine = mod
             log.info(f"[bot_gateway] 引擎已加载: {name}")
@@ -153,9 +153,29 @@ class Dispatcher:
                 from bot_gateway import approve_hook
                 _tool = approve_hook.parse_approve_reply(msg.text)
                 if _tool:
+                    # 【审计#24 2026-12-04】审批指令只认私聊：群聊里审批码全员
+                    # 可见，任意群成员都能抢批 dangerous 工具。群聊内回复
+                    # 「同意 …」一律拒绝并提示改走私聊。
+                    if str(msg.chat_id) != str(msg.user_id):
+                        adapter.send_reply(msg, _BR(
+                            "⛔ 审批指令只接受私聊发送（群聊中审批码全员可见，"
+                            "存在抢批风险）。请私聊本 Bot 发送审批指令。"))
+                        return
                     from engines.common.syscall import approve as _approve
-                    _approve(_tool, by='bot:%s:%s' % (msg.channel, msg.user_id))
-                    adapter.send_reply(msg, _BR("✅ 已批准工具 %s（1小时内免重复确认）。" % _tool))
+                    from engines.common.syscall import audit as _sc_audit
+                    _code = str(msg.text or '').strip().split()
+                    _code = (_code[2] if len(_code) >= 3 else '')
+                    _r = _approve(_tool, code=_code,
+                                  by='bot:%s:%s' % (msg.channel, msg.user_id))
+                    if _r.get('ok'):
+                        # 【P0#10】放行成功后销单（防重放；parse 只对账不销单）
+                        try:
+                            approve_hook.confirm_consumed(_tool)
+                        except Exception:
+                            pass
+                        adapter.send_reply(msg, _BR("✅ 已批准工具 %s（1小时内免重复确认）。" % _tool))
+                    else:
+                        adapter.send_reply(msg, _BR("⚠️ 批准失败: %s" % (_r.get('err') or 'unknown')))
                     return
             except Exception as _ae:
                 log.error(f"[bot_gateway] 审批指令处理失败: {_ae}")

@@ -70,9 +70,16 @@
 
     function start() {
         // MutationObserver：动态新建的 chatbox 自动补按钮
-        var mo = new MutationObserver(function () { refreshBtns(); });
+        // 【FPS攻坚·二批 2026-12-05 alpha】原版无去抖：流式吐字期每条消息变更都全扫一遍 header 行。
+        // 改 300ms 尾沿去抖；版本号轮询在页面隐藏时跳过 fetch（省网络+渲染）。
+        var _pend = false;
+        var mo = new MutationObserver(function () {
+            if (_pend) return;
+            _pend = true;
+            setTimeout(function () { _pend = false; refreshBtns(); }, 300);
+        });
         mo.observe(document.body, { childList: true, subtree: true });
-        setInterval(check, 10000); // 10s 轻轮询版本号
+        setInterval(function () { if (!document.hidden) check(); }, 10000); // 10s 轻轮询版本号
         setTimeout(check, 2000);
     }
 

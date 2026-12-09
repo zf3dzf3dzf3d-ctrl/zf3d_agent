@@ -4,7 +4,8 @@ secure_store.py - 敏感数据（API Key）DPAPI 加密存储（纯标准库，W
 - CryptProtectData/CryptUnprotectData（ctypes → crypt32），当前用户级加密，密文绑定本机本用户
 - 文件格式: {'_meta': {..., 'encrypted': True}, 'keys': {name: 'dpapi:<base64>'}}
 - 兼容旧明文 api_keys.json：读到明文 key 时解密层自动返回原值；写盘时统一加密（自动迁移）
-- 非 Windows 或 DPAPI 失败时回退明文存储（不阻塞主流程），并在 _meta 里标记
+- DPAPI 失败/非 Windows 时【显式报错，绝不降级明文落盘】（K5 修复 2026-11-26）
+- 解密方向保留旧明文兼容（历史降级文件可读），解密失败返回空串（宁缺勿泄）
 """
 import base64
 import sys
@@ -19,6 +20,11 @@ except Exception:
 
 _PREFIX = 'dpapi:'
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
+
+
+class SecureStoreError(RuntimeError):
+    """DPAPI 加密不可用时抛出（fail-closed 信号，调用方不得把明文落盘）。"""
+    pass
 
 
 class DATA_BLOB(ctypes.Structure):
@@ -68,13 +74,19 @@ def _dpapi_unprotect(cipher_b64: str) -> str:
 
 
 def encrypt_value(plain: str) -> str:
-    """加密单个 key；任何失败回退返回原值（不阻塞）。"""
-    if not plain or str(plain).startswith(_PREFIX):
-        return plain
+    """加密单个 key；加密失败显式抛 SecureStoreError（fail-closed，绝不静默降级明文落盘）。
+    K5 修复（2026-11-26）：原实现 except 后原样返回明文属静默降级存储。
+    现改为抛 SecureStoreError：调用方（model_config._save_keys_map）捕获后拒绝写盘，
+    密钥保留在内存等待下次保存，不会出现明文落盘的窗口。"""
+    s = str(plain or '')
+    if not s or s.startswith(_PREFIX):
+        return s  # 空值/已加密值原样返回（非明文降级路径）
     try:
-        return _dpapi_protect(str(plain))
-    except Exception:
-        return plain  # 降级明文
+        return _dpapi_protect(s)
+    except SecureStoreError:
+        raise
+    except Exception as e:
+        raise SecureStoreError('DPAPI 加密失败（fail-closed，拒绝明文降级）: %s' % e) from e
 
 
 def decrypt_value(val: str) -> str:
@@ -108,20 +120,17 @@ def load_keys(path, loader):
 def save_keys(path, keys_map, saver, version):
     """
     加密写入 key 映射表（调用方提供原子写 saver 与版本号）。
-    返回 saver 的结果；_meta.encrypted 标记实际是否全部加密成功。
+    返回 saver 的结果；加密失败抛 SecureStoreError（由调用方决定拒写，不静默降级明文）。
+    _meta.encrypted 恒为 True（能走到 saver 说明全部加密成功）。
     """
     enc = {}
-    all_ok = True
     for k, v in (keys_map or {}).items():
-        ev = encrypt_value(str(v or ''))
-        if not is_encrypted(ev):
-            all_ok = False
-        enc[k] = ev
+        enc[k] = encrypt_value(str(v or ''))
     return saver(path, {
         '_meta': {
             'version': version,
             'updated_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
-            'encrypted': all_ok,
+            'encrypted': True,
             'crypto': 'dpapi-user',
         },
         'keys': enc,

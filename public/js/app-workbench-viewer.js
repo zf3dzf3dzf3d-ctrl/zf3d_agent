@@ -100,6 +100,14 @@
         tabs.forEach(function (t) {
             var b = document.createElement('div');
             b.className = 'wfv-tab' + (t.path === activePath ? ' active' : '');
+            /* 【v2.1 打开动画】新开标签挂入场类；动画结束后摘类，保证二次渲染不重播 */
+            if (t._justOpened) {
+                t._justOpened = false;
+                b.classList.add('wfv-tab-enter');
+                b.addEventListener('animationend', function h(ev) {
+                    if (ev.animationName === 'wfvTabIn') { b.classList.remove('wfv-tab-enter'); b.removeEventListener('animationend', h); }
+                });
+            }
             b.title = t.path;
             var icon = isMd(t.name) ? '📝' : '📄';
             b.innerHTML = '<span class="wfv-tab-ico">' + icon + '</span><span class="wfv-tab-name">' + esq(t.name) +
@@ -115,7 +123,19 @@
 
     function closeTab(p) {
         var t = findTab(p); if (!t) return;
-        if (t.dirty && !window.confirm('「' + t.name + '」有未保存修改，确定关闭？')) return;
+        if (t.dirty) {
+            var ask = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.confirm)
+                ? ConfirmDialog.confirm({ title: '关闭标签', message: '「' + t.name + '」有未保存修改，确定关闭？', okText: '关闭', danger: true })
+                : (typeof _dlgConfirm === 'function' ? _dlgConfirm('「' + t.name + '」有未保存修改，确定关闭？') : null);
+            if (!ask) return;
+            ask.then(function (ok) { if (ok) _closeTabNow(p); });
+            return;
+        }
+        _closeTabNow(p);
+    }
+
+    function _closeTabNow(p) {
+        var t = findTab(p); if (!t) return;
         tabs.splice(tabs.indexOf(t), 1);
         if (activePath === p) activePath = tabs.length ? tabs[tabs.length - 1].path : null;
         renderTabBar(); renderContent();
@@ -179,6 +199,32 @@
             });
             body.appendChild(ta);
             setTimeout(function () { ta.focus(); }, 30);
+        } else if (t.diffMode) {
+                /* 【2026-12-02 用户令】diff 视图：只渲染有差异的行（- 旧行 / + 新行 / @@ 区块），非全文 */
+                var dhead = document.createElement('div');
+                dhead.className = 'wfv-diff-head';
+                dhead.textContent = t.diffHead || '';
+                body.appendChild(dhead);
+                var dpre = document.createElement('pre');
+                dpre.className = 'wfv-code wfv-diff';
+                var lines = String(t.text || '').split('\n');
+                var dmax = 2000;
+                var frag = document.createDocumentFragment();
+                for (var li = 0; li < lines.length && li < dmax; li++) {
+                    var ln = lines[li];
+                    var dln = document.createElement('div');
+                    dln.className = 'wfv-diff-line ' + (ln.indexOf('--- ') === 0 ? 'd-file' : (ln.indexOf('+++ ') === 0 ? 'd-file' : (ln.indexOf('@@') === 0 ? 'd-hunk' : (ln.indexOf('-') === 0 ? 'd-del' : (ln.indexOf('+') === 0 ? 'd-add' : '')))));
+                    dln.textContent = ln.length > 500 ? ln.slice(0, 500) + '…' : ln;
+                    frag.appendChild(dln);
+                }
+                if (lines.length > dmax) {
+                    var dmore = document.createElement('div');
+                    dmore.className = 'wfv-diff-line d-hunk';
+                    dmore.textContent = '……（超出 2000 行已截断，共 ' + lines.length + ' 行差异）';
+                    frag.appendChild(dmore);
+                }
+                dpre.appendChild(frag);
+                body.appendChild(dpre);
         } else if (isMd(t.name) && (window.ZFMD || window.marked)) {
             var md = document.createElement('div');
             md.className = 'wfv-markdown';
@@ -268,7 +314,17 @@
                     mode: isMd(name) ? 'view' : 'view'
                 });
                 activePath = tabs[tabs.length - 1].path;
+                /* 【v2.1 打开动画】新标签打 _justOpened 标记 → renderTabBar 挂 .wfv-tab-enter */
+                tabs[tabs.length - 1]._justOpened = true;
                 renderTabBar(); renderContent();
+                /* 【v2.1】内容面板淡入+上移入场（wfv-body-enter，含 md 渲染/代码高亮容器） */
+                var bodyEl = document.querySelector('.wfv-pane .wfv-body:not(.wfv-diff)');
+                if (bodyEl) {
+                    bodyEl.classList.add('wfv-body-enter');
+                    bodyEl.addEventListener('animationend', function h(ev) {
+                        if (ev.animationName === 'wfvBodyIn') { bodyEl.classList.remove('wfv-body-enter'); bodyEl.removeEventListener('animationend', h); }
+                    });
+                }
                 /* 内容到位后再次确保「文本」页签处于激活——保证打开后界面直接定位到该文件 */
                 activateFilesTab();
             }).catch(function (err) {
@@ -280,5 +336,58 @@
         return true;
     }
 
-    window.WBFileViewer = { open: open };
+    /* 【2026-12-02 用户令】diff 视图打开：拉取该文件在「本对话自验收起点→终点」的 git diff，
+       只渲染有差异的行（- 旧行红 / + 新行绿 / @@ 区块蓝），不显示全文。
+       数据源 POST /api/self-check/view-diff {chatId, file}（后端白名单校验文件名）。 */
+    function openDiff(path, name, chatId) {
+        preferredBox = preferredBox || null;
+        var pane = paneEl();
+        if (!pane) return false;
+        ensureConv();
+        buildRoot();
+        var key = 'diff::' + path + '::' + (chatId || '');
+        var exist = findTab(key);
+        if (exist) { activePath = key; renderTabBar(); renderContent(); activateFilesTab(); return true; }
+        if (tabs.length >= MAX_TABS) {
+            if (window.ToastStack && ToastStack.show) ToastStack.show('最多同时打开 ' + MAX_TABS + ' 个文件标签', 'info');
+            return true;
+        }
+        var tabName = (name || (String(path).split(/[\\/]/).pop() || path));
+        var loading = document.createElement('div');
+        loading.style.cssText = 'padding:14px;opacity:.6;';
+        loading.textContent = '加载 diff 中…';
+        var conv = activeConv && activeConv.querySelector('.wfv-content');
+        if (conv) conv.appendChild(loading);
+        fetch('/api/self-check/view-diff', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chatId: chatId || '', file: path })
+        }).then(function (r) { return r.json(); }).then(function (d) {
+            if (loading.parentNode) loading.parentNode.removeChild(loading);
+            if (!d || d.ok === false) {
+                var msg = (d && d.message) || '无法获取 diff';
+                if (window.ToastStack && ToastStack.show) ToastStack.show(msg, 'error');
+                return;
+            }
+            var head = '#' + String(d.startCommit || '?') + ' → #' + String(d.endCommit || '?')
+                + '  +' + (d.insertions || 0) + ' -' + (d.deletions || 0);
+            var t = {
+                path: key,
+                name: tabName + '（本次改动 diff）',
+                text: (d.diff || '').replace(/\r/g, ''),
+                orig: '', dirty: false,
+                mode: 'view', diffMode: true, diffHead: head
+            };
+            tabs.push(t);
+            activePath = key;
+            renderTabBar();
+            renderContent();
+            activateFilesTab();
+        }).catch(function (err) {
+            if (loading.parentNode) loading.parentNode.removeChild(loading);
+            if (window.ToastStack && ToastStack.show) ToastStack.show('diff 拉取失败: ' + err.message, 'error');
+        });
+        return true;
+    }
+
+    window.WBFileViewer = { open: open, openDiff: openDiff };
 })();

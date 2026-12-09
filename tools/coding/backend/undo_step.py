@@ -13,6 +13,15 @@ from tools.coding.backend import git_async
 import time
 
 
+TOOL_META = {
+    'capability': ['fs', 'process'],
+    'risk': 'medium',
+    'rw': 'w',
+    'idempotent': False,
+    'scope': 'undo_step handler',
+}
+
+
 TOOL_NAME = 'undo_step'
 
 STEPS_FILE = os.path.join('private', 'agent_steps', 'steps.jsonl')
@@ -97,6 +106,7 @@ def handle(body, ctx):
                 ctx.send_error('步骤 %s 不属于当前对话（属于对话 %s），拒绝跨对话撤销' % (step_no, target.get('chatId')))
                 return
         else:
+            scope_ai = str(body.get('scope') or '').strip().lower() == 'ai'
             for i in range(len(records) - 1, -1, -1):
                 rec = records[i]
                 if rec.get('undone'):
@@ -105,6 +115,27 @@ def handle(body, ctx):
                     continue
                 if not rec.get('commit'):
                     continue
+                # 【P2 AI身份过滤 2026-12-05 alpha】scope=ai：Aider 式 /undo，
+                # 只回滚 [自动快照]/[AI] 前缀机器提交，跳过人类手工提交
+                # 【P2 origin 字段优先 2026-12-05 bravo】优先按台账 origin 字段过滤
+                # （git_save_step 打标，三分类 auto_snapshot/ai/human）；旧台账无
+                # origin 时降级用 message 前缀猜（alpha 原逻辑），两层兼容。
+                if scope_ai:
+                    _origin = str(rec.get('origin') or '')
+                    if _origin:
+                        if _origin not in ('auto_snapshot', 'ai'):
+                            continue
+                if scope_ai:
+                    _msg = (rec.get('message') or '')
+                    if _msg and not (_msg.startswith('[自动快照]') or _msg.startswith('[AI]')):
+                        continue
+                    if not _msg:
+                        # 账本缺 message 字段：git log 实证提交身份，防误撤人工提交
+                        _lr = git_async.run('git log -1 --format=%s ' + git_async.shquote(str(rec.get('commit'))),
+                                            cwd=path)
+                        _subj = (_lr.stdout or '').strip()
+                        if not (_subj.startswith('[自动快照]') or _subj.startswith('[AI]')):
+                            continue
                 # 【并发隔离】传了 chatId 就只撤本对话的步骤
                 if chat_id and rec.get('chatId') and rec.get('chatId') != chat_id:
                     continue

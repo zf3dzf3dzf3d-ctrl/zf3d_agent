@@ -14,6 +14,16 @@
 数据存 db.py app_data 表 category='evolve3'：
   key='skills' → {'skills':[...], 'round':N}
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import json
 import re
@@ -23,6 +33,9 @@ import traceback
 from routes.dispatcher import route_get, route_post
 from db import get_db as _get_db
 
+from util_log import get_logger
+
+log = get_logger('domain_evolve')
 CATEGORY = 'evolve3'
 
 # 技能库 read-modify-write 互斥（审计 2026-11-23）：keep/skill_op/draw/reset 的
@@ -86,9 +99,9 @@ def _call_llm(prompt, budget=800):
             # 本文件在 server/routes/，项目根 private 在上两级（与 supervisor.py 的 ../private 同一真源）
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'private', 'port.json'),
                       'r', encoding='utf-8-sig') as _pf:
-                _api_port = _j.load(_pf).get('api_port') or 8620
+                _api_port = _j.load(_pf).get('api_port') or 8630
         except Exception:
-            _api_port = 8620
+            _api_port = 8630
         relay_body = _j.dumps({'model': model, 'payload': payload}, ensure_ascii=True).encode('utf-8')
         req = _u.Request('http://127.0.0.1:%d/api/zf3d/relay-proxy' % _api_port,
                          data=relay_body, method='POST')
@@ -152,6 +165,9 @@ def _draw_prompt(intent, skills, round_no):
 def _evolve_draw(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -191,6 +207,9 @@ def _evolve_reset(handler, path, parsed):
         body = handler._read_json()
     except Exception:
         body = {}
+    _jchk = handler._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+    if _jchk:
+        return
     with STATE_LOCK:
         old = _load('skills') or {'skills': [], 'round': 0}
         if old['skills']:
@@ -219,8 +238,8 @@ def _evolve_archives(handler, path, parsed):
             d = json.loads(v)
             out.append({'key': k, 'topic': d.get('topic'), 'round': d.get('round'),
                         'count': len(d.get('skills') or []), 'archived_at': d.get('archived_at')})
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_evolve.py:L222", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     handler._send_json({'ok': True, 'archives': out})
 
 
@@ -229,6 +248,9 @@ def _evolve_archive_load(handler, path, parsed):
     """把历史课题档案恢复为当前构筑。"""
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -249,6 +271,9 @@ def _evolve_archive_load(handler, path, parsed):
 def _evolve_keep(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return
@@ -278,6 +303,9 @@ def _evolve_skills(handler, path, parsed):
 def _evolve_skill_op(handler, path, parsed):
     try:
         body = handler._read_json()
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'body 必须为 JSON'}, 400)
         return

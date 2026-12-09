@@ -16,6 +16,15 @@ import json
 from tools.coding.backend import git_async
 
 
+TOOL_META = {
+    'capability': ['fs', 'process'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'verify_brief handler',
+}
+
+
 TOOL_NAME = 'verify_brief'
 
 STEPS_FILE = os.path.join('private', 'agent_steps', 'steps.jsonl')

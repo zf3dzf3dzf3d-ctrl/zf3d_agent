@@ -1,17 +1,39 @@
-﻿{
-    "id":  "ui.demo",
-    "name":  "UI 挂载示例",
-    "version":  "1.0.0",
-    "spec":  1,
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "capabilities":  [
-                         "http.route",
-                         "ui.mount",
-                         "log.write"
-                     ],
-    "provides":  "ui_demo",
-    "description":  "S7 前端挂载点示例：向 banner slot 挂一段只读徽标 JS",
-    "type":  "ui"
+{
+  "id": "ui.demo",
+  "name": "UI 挂载示例",
+  "version": "1.0.0",
+  "spec": 3,
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "ui_demo",
+  "description": "S7 前端挂载点示例：向 banner slot 挂一段只读徽标 JS",
+  "type": "ui",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:49a8c6de8580f7b38beaec9bae2b5bc1ce66a0763d24e2cc29d2b4b6bdca168c",
+    "sig": "UJIYg3K3QRNbpZcODuWkR0ACTarP46dTrLipFmdmd29ekhbTyOaRjZqvSJiWSj+ykzErCiOIjiydHtpSlfv3Aw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "ui.mount",
+    "log.write"
+  ]
 }

@@ -9,11 +9,19 @@
 // TAIL 30→100、FULL 40→120；按钮从"每点一次补 30 条"改为一键展开全部；
 // 展开后 body._histExpanded=true，实时裁剪 v4 / trimMsgDom 见标记跳过（不再裁掉展开的历史）。
 // 数据层零改动：Store/DB/chat.history 照旧，AI 上下文、搜索、导出（经 loadAllBeforeExport）不受影响。
+// 【v2.1 口径升级 2026-11-26】用户再拍板"新对话要实时顶掉老对话"：
+// ①发现泄漏：_histExpanded 一键展开后永久停裁 → 用户点过一次展开的窗从此不顶掉，历史越滚越多回到卡顿
+//   （实测：400 条重 md = 2.8 万 DOM 节点，滚动到底 707ms，构建 208ms，真机更甚）。
+// ②修复=展开态自动降级：展开后挂 _histExpTimer（默认 90s 无新消息交互即收回到 TAIL 窗口，
+//   _histExpanded 复位、恢复上翻按钮，数据层零动——用户要看再点上翻，分批渲染防长任务）。
+// ③每条新消息（App.addMsg）都会 bumpTimer 重置倒计时：正在聊的展开窗保持展开，停下 90s 后自然收回。
+// ④展开历史区挂 content-visibility:auto 懒渲染（屏外气泡跳过 layout/paint，治展开态滚动卡）。
 (function () {
     'use strict';
     var TAIL = 100;     // 初始渲染尾部条数（用户拍板 100 条口径）
     var FULL = 120;     // 总条数 ≤ FULL 时全量渲染（短对话零感知）
     var BATCH = 30;     // 单批渲染粒度（展开全部时逐批让出主线程防长任务卡帧）
+    var COLLAPSE_IDLE_MS = 90000; // 【v2.1】展开态自动降级倒计时：90 秒无新消息即收回到 TAIL 窗口
     // 【md 渲染 LRU 缓存】key = chatId + '::' + 序号 + '::' + 内容 hash，命中即零解析
     var _cache = new Map();
     var _CACHE_MAX = 600;
@@ -360,6 +368,66 @@ function _isCollabBoot(m) { return m && m.role === 'user' && String(m.content ||
         try { if (typeof App._refreshUserMsgBtns === 'function') App._refreshUserMsgBtns(body); } catch (e) {}
     };
 
+    // ============ v2.1 展开态自动降级 —— "新对话实时顶掉老对话"闭环 ============
+    // 【为什么】v2.0 的一键展开 = _histExpanded=true 永久停裁（历史越滚越多→卡顿回归）。
+    // 【怎么做】展开后挂倒计时定时器；90s 无新消息即 collapseExpandedHistory 收回到 TAIL 窗口；
+    // App.addMsg 每条新消息调 bumpExpandedTimer 重置倒计时（正在聊保持展开，停下自动收回）。
+    // 数据层零动：chat.history 从未被裁，收回只是摘 DOM，用户再点上翻分批重渲（有 LRU 缓存秒回）。
+    function _armTimer(body, ms) {
+        var st = _state(body);
+        if (st._collapseTimer) { clearTimeout(st._collapseTimer); st._collapseTimer = null; }
+        st._collapseTimer = setTimeout(function () {
+            st._collapseTimer = null;
+            // 到点复核：仍处展开态才收（期间可能已被 reset/手动复位）
+            if (body._histExpanded) App.collapseExpandedHistory(body);
+        }, ms || COLLAPSE_IDLE_MS);
+    }
+    // 新消息进来重置倒计时（chatbox-06 addMsg 裁剪路径调用；展开态才有效）
+    App.bumpExpandedTimer = function (body) {
+        if (!body || !body._histExpanded) return;
+        _armTimer(body);
+    };
+    // 收回展开态：摘掉超出的头部气泡 DOM（保留最后 TAIL 条 + 按钮钩子），复位 _histExpanded
+    App.collapseExpandedHistory = function (body) {
+        if (!body) return 0;
+        var st = _state(body);
+        if (st._collapseTimer) { clearTimeout(st._collapseTimer); st._collapseTimer = null; }
+        if (!st.renderable || !st.msgs) return 0; // 无惰性状态（短对话全量渲染）不适用
+        var els = body.querySelectorAll('.msg');
+        var totalRenderable = st.renderable.length;
+        var keep = Math.min(TAIL, totalRenderable);
+        var removeN = els.length - keep;
+        if (removeN <= 0) { body._histExpanded = false; _updateBtn(body); return 0; }
+        // 记录收起前沿感知：如果用户正盯着底部（几乎滚到底），收头部无需滚动补偿；否则保底部锚
+        var nearBottom = (body.scrollHeight - body.scrollTop - body.clientHeight) < 60;
+        var prevTop = body.scrollTop;
+        var prevH = body.scrollHeight;
+        for (var i = 0; i < removeN; i++) {
+            var el = els[i];
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+        }
+        st.head = totalRenderable - keep; // 头部未渲染个数复位
+        body._histExpanded = false;
+        if (!nearBottom) {
+            var newH = body.scrollHeight;
+            body.scrollTop = Math.max(0, prevTop - (prevH - newH));
+        }
+        _updateBtn(body); // 重新挂"显示更早的全部 N 条"按钮
+        return removeN;
+    };
+    // 展开历史区挂 content-visibility 懒渲染：屏外气泡跳过 layout/paint（v2.1 治展开态滚动卡）
+    function _markExpandedCv(body) {
+        if (!body) return;
+        body.classList.add('zf-hist-expanded');
+        // 只给头部已渲染但屏外的气泡挂 cv（尾屏气泡保留即时布局，防滚底跳动）
+        var els = body.querySelectorAll('.msg');
+        var cvFrom = Math.max(0, els.length - TAIL);
+        for (var i = 0; i < cvFrom; i++) {
+            if (!els[i].style.contentVisibility) els[i].style.contentVisibility = 'auto';
+            if (!els[i].style.containIntrinsicSize) els[i].style.containIntrinsicSize = 'auto 120px';
+        }
+    }
+
     // ============ 核心入口 2b：expandAllHistory —— 点击一次看到上面全部内容（v2.0） ============
     // 用户拍板口径："点击向上可以看到上面全部内容"。分批调 loadEarlierMessages（每批自带
     // 高度差补偿 + 复制按钮补挂），批间 setTimeout(0) 让出主线程防长任务卡帧。
@@ -377,7 +445,13 @@ function _isCollabBoot(m) { return m && m.role === 'user' && String(m.content ||
         }
         (function drain() {
             var st2 = _state(body);
-            if (!st2.renderable || st2.head <= 0) { st2.busy = false; return; } // 最后一批内已置灰"✓ 已到最早消息"并定时移除
+            if (!st2.renderable || st2.head <= 0) {
+                st2.busy = false;
+                // 【v2.1】展开完成：①给屏外历史挂 content-visibility 懒渲染 ②武装 90s 自动降级倒计时
+                try { _markExpandedCv(body); } catch (eCv) {}
+                _armTimer(body);
+                return;
+            } // 最后一批内已置灰"✓ 已到最早消息"并定时移除
             if (st2.btn) st2.btn.textContent = '\u23f3 \u6b63\u5728\u52a0\u8f7d\u5168\u90e8\u5386\u53f2\u2026\u5269\u4f59 ' + st2.head + ' \u6761';
             App.loadEarlierMessages(body);
             setTimeout(drain, 0);
@@ -415,5 +489,11 @@ function _isCollabBoot(m) { return m && m.role === 'user' && String(m.content ||
     };
 
     // ============ 状态复位（对话真正切换/清空 body 时调用，防串扰） ============
-    App.resetLazyHistory = function (body) { if (body) delete body._lazyHist; };
+    App.resetLazyHistory = function (body) {
+        if (!body) return;
+        var st = body._lazyHist;
+        if (st && st._collapseTimer) { clearTimeout(st._collapseTimer); st._collapseTimer = null; } // 【v2.1】清降级倒计时
+        if (body.classList) body.classList.remove('zf-hist-expanded'); // 【v2.1】摘展开标记
+        delete body._lazyHist;
+    };
 })();

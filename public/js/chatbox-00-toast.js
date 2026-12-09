@@ -5,15 +5,39 @@
 Object.assign(App, {
 
 
-        // ===== 防风暴提示（右上角轻提示，自动消失） =====
+        // ===== 防风暴提示（右上角轻提示，自动消失）===== v2 渐变+动画版 2026-12-01
+        // 设计：蓝紫渐变底+流光横移，入场右滑微弹，退场上浮淡出；color 参数仍兼容（作为渐变主色）
         _showStormToast: function(text, color) {
             try {
+                // 一次性注入样式（keyframes 无法用 inline style 表达）
+                if (!document.getElementById('zf-storm-toast-style')) {
+                    var st = document.createElement('style');
+                    st.id = 'zf-storm-toast-style';
+                    st.textContent = [
+                        '@keyframes zfStormIn{from{opacity:0;transform:translateX(48px) scale(.85)}60%{opacity:1;transform:translateX(-4px) scale(1.02)}to{opacity:1;transform:translateX(0) scale(1)}}',
+                        '@keyframes zfStormOut{to{opacity:0;transform:translateY(-12px) scale(.92)}}',
+                        '@keyframes zfStormFlow{0%{background-position:0% 50%}100%{background-position:200% 50%}}',
+                        '.zf-storm-toast{position:fixed;top:16px;right:16px;z-index:99999;display:flex;align-items:center;gap:9px;color:#fff;padding:11px 18px;border-radius:12px;font-size:13px;font-weight:500;letter-spacing:.3px;font-family:system-ui,sans-serif;background:linear-gradient(120deg,#243b8f 0%,#4a6cf7 45%,#8b5cf6 100%);background-size:200% 100%;animation:zfStormIn .45s cubic-bezier(.22,1.2,.36,1) both,zfStormFlow 5s linear infinite;box-shadow:0 6px 24px rgba(74,108,247,.35),0 2px 8px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(6px);pointer-events:none;}',
+                        '.zf-storm-toast.zf-storm-out{animation:zfStormOut .35s ease forwards}',
+                        '.zf-storm-toast .zf-storm-icon{font-size:15px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}'
+                    ].join('\n');
+                    document.head.appendChild(st);
+                }
                 var t = document.createElement('div');
-                t.textContent = '🛡 ' + text;
-                var bg = color || '#c0392b';
-                t.style.cssText = 'position:fixed;top:16px;right:16px;z-index:99999;background:' + bg + ';color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.35);font-family:system-ui,sans-serif;';
+                t.className = 'zf-storm-toast';
+                var ic = document.createElement('span');
+                ic.className = 'zf-storm-icon';
+                ic.textContent = '🛡';
+                var tx = document.createElement('span');
+                tx.textContent = text;
+                t.appendChild(ic);
+                t.appendChild(tx);
+                if (color) { t.style.background = 'linear-gradient(120deg,' + color + ' 0%,#6a5af9 100%)'; t.style.backgroundSize = '200% 100%'; }
                 document.body.appendChild(t);
-                setTimeout(function() { t.remove(); }, 4000);
+                setTimeout(function() {
+                    try { t.classList.add('zf-storm-out'); } catch (e2) {}
+                    setTimeout(function() { try { t.remove(); } catch (e3) {} }, 360);
+                }, 3600);
             } catch (e) { console.warn('[ChatBox] toast失败', e); }
         },
 
@@ -62,16 +86,30 @@ Object.assign(App, {
         },
 
         // ===== 新建窗口尺寸记忆（localStorage 持久化，重启后依然生效） =====
+        // 【2026-12-06 收口】所有出口统一过 _qcClampSize：w∈[280, 85%视口宽≤2000] h∈[160, 90%视口高≤1400]
+        // 出口1（UserSettings 偏好）此前只查 h>=200 下限、无上限（user-settings.js L106-118），
+        // 偏好被污染成超高时新建框直接全面板——单窗快速创建首当其冲。
+        // 【2026-12-06 第三层】固定上限 5000/1600 放行了历史「全画布宽条」脏值（≈视口宽，如 1840×900，
+        // 恰在合法区间）→ 钳制形同虚设，用户复报巨大占位框。上限改为视口相关，脏值自动弃用走默认。
+        _qcClampSize: function (o) {
+            if (!o || !isFinite(o.w) || !isFinite(o.h)) return null;
+            var w = Math.round(o.w), h = Math.round(o.h);
+            /* 上限取视口相关值：1080p 下约 w≤1632 h≤972；上限保护（≤2000/1400）防极端超大显示器直放全屏 */
+            var _vw = (window.innerWidth || 1200) * 0.85, _vh = (window.innerHeight || 800) * 0.90;
+            var _mw = Math.min(_vw, 2000), _mh = Math.min(_vh, 1400);
+            if (w < 280 || w > _mw || h < 160 || h > _mh) return null; /* 越界=脏值，弃用走默认 */
+            return { w: w, h: h };
+        },
         getLastBoxSize: function() {
             try {
+                var self = this;
                 var pref = window.UserSettings && UserSettings.getDefaultChatBoxSize ? UserSettings.getDefaultChatBoxSize() : null;
-                if (pref) return pref;
+                var c1 = self._qcClampSize(pref); if (c1) return c1;
                 var raw = UserSettings.get('zf3d_lastBoxSize');
                 if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch (e) { raw = null; } }
                 if (raw) {
                     var o = (typeof raw === 'string') ? JSON.parse(raw) : raw;
-                    if (o && typeof o.w === 'number' && typeof o.h === 'number' &&
-                        o.w >= 280 && o.w <= 5000 && o.h >= 200 && o.h <= 5000) return o;
+                    var c2 = self._qcClampSize(o); if (c2) return c2;
                 }
             } catch (e) { }
             /* 【2026-11-26 用户需求】无偏好/无记忆时对话框默认 550x520（此前 null=走 CSS 动态宽） */
@@ -81,9 +119,16 @@ Object.assign(App, {
             try {
                 /* 专注模式下对话区是全屏宽，尺寸不代表普通布局，不记忆，避免新建对话变得很宽 */
                 if (document.body && document.body.classList.contains('zf-focus')) return;
-                if (w >= 280 && h >= 200) {
-                    UserSettings.set('zf3d_lastBoxSize', JSON.stringify({ w: Math.round(w), h: Math.round(h) }));
-                    if (window.UserSettings && UserSettings.setChatPreferences) UserSettings.setChatPreferences(null, { w: w, h: h }, null);
+                /* 【2026-12-06 修复】写入端与读取端 _qcClampSize 同口径：上限=视口相关（85%宽/90%高，
+                   防极端屏放大到 ≤2000/1400），此前固定 5000/1600 放行了历史「全画布宽条」脏记忆，
+                   成为下次快速创建单窗巨型占位框的污染源。 */
+                if (!isFinite(w) || !isFinite(h)) return;
+                var _vw = (window.innerWidth || 1200) * 0.85, _vh = (window.innerHeight || 800) * 0.90;
+                var _wMax = Math.min(_vw, 2000), _hMax = Math.min(_vh, 1400);
+                var _w = Math.round(w), _h = Math.round(h);
+                if (_w >= 280 && _w <= _wMax && _h >= 160 && _h <= _hMax) {
+                    UserSettings.set('zf3d_lastBoxSize', JSON.stringify({ w: _w, h: _h }));
+                    if (window.UserSettings && UserSettings.setChatPreferences) UserSettings.setChatPreferences(null, { w: _w, h: _h }, null);
                 }
             } catch (e) { }
         },
@@ -369,10 +414,12 @@ Object.assign(App, {
             }
 
             // 2) 频率限制：10 秒内创建 > 8 个 → 判定为风暴，拒绝（窗口期过后自动恢复）
-            // 【派单信任豁免】trustedSpawn=true（策划师/审核员/多角色等程序化派单链路）跳过频率闸门，总量上限仍生效
+            // 【fix2#99】trustedSpawn 不再无条件跳过频率闸（审计 #99：程序化链路被滥用/劫持时风暴保护完全失效）：
+            // 信任来源放宽为 5 倍配额（10 秒 40 个——策划师/审核员/多角色正常派单单轮 ≤10 窗完全无感），
+            // 超出仍按风暴拦截；总量上限（60）对所有来源始终生效
             self0._createHistory = self0._createHistory.filter(function(t) { return now - t < CREATE_WINDOW_MS; });
-            if (!trustedSpawn && self0._createHistory.length >= MAX_PER_WINDOW) {
-                console.warn('[ChatBox] 创建频率超限（10秒内 ' + self0._createHistory.length + ' 个），疑似风暴，已拦截');
+            if (self0._createHistory.length >= (trustedSpawn ? MAX_PER_WINDOW * 5 : MAX_PER_WINDOW)) {
+                console.warn('[ChatBox] 创建频率超限（10秒内 ' + self0._createHistory.length + ' 个' + (trustedSpawn ? '，信任来源放宽5倍仍超' : '') + '），疑似风暴，已拦截');
                 self0._showStormToast('创建过快，10秒后再试（防失控保护）');
                 return null;
             }
@@ -385,7 +432,7 @@ Object.assign(App, {
                 var _last = parseInt(localStorage.getItem('zf_model_sync_ts') || '0', 10) || 0;
                 if (_now - _last > 30000) {
                     localStorage.setItem('zf_model_sync_ts', String(_now));
-                    fetch('/api/models/refresh', { method: 'POST' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+                    fetch('/api/models/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
                         if (!data) return;
                         try {
                             if (Models.load) Models.load();
@@ -394,7 +441,7 @@ Object.assign(App, {
                             if (_cur && Models.get && !Models.get(_cur)) {
                                 // 当前线路已被官网下架 → 三级优先级找默认（官网下发 → 本地 isDefault），都没有则留空白等用户手选，绝不取第一个
                                 var _all = Models.list ? Models.list() : [];
-                                var _isZf = function (m) { return !!(m && (m.zfLine || m.zfManaged || m.zfPinned || m.keyRef === 'zf_token' || m.keyRef === 'server' || /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(m.endpoint || '') + String(m.baseUrl || '')))); };
+                                var _isZf = function (m) { return !!(m && (m.zfLine || m.zfManaged || m.zfPinned || m.keyRef === 'zf_token' || m.keyRef === 'server' || (typeof Models !== 'undefined' && Models.isZfOfficial ? Models.isZfOfficial(m) : (typeof Models !== 'undefined' && Models.ZF_ENDPOINT_RE ? Models.ZF_ENDPOINT_RE.test(String(m.endpoint || '') + String(m.baseUrl || '')) : /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(m.endpoint || '') + String(m.baseUrl || '')))))); }; // 【fix2#180】端口正则引 Models.ZF_ENDPOINT_RE 正源（兜底保留防时序）
                                 var _def = _all.find(function (m) { return m.isDefault && m.enabled !== false && m.endpoint && _isZf(m); }) || _all.find(function (m) { return m.isDefault && m.enabled !== false && m.endpoint; }) || null;
                                 if (_def && box._modelId !== undefined) box._modelId = _def.id;
                             }
@@ -408,7 +455,7 @@ Object.assign(App, {
                 var _last2 = parseInt(localStorage.getItem('zf_model_sync_ts') || '0', 10) || 0;
                 if (_now2 - _last2 > 30000) {
                     localStorage.setItem('zf_model_sync_ts', String(_now2));
-                    fetch('/api/models/refresh', { method: 'POST' })
+                    fetch('/api/models/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) })
                         .then(function(res) { return res.json(); })
                         .then(function(r) {
                             if (r && r.ok && typeof Models.load === 'function') {
@@ -436,6 +483,9 @@ Object.assign(App, {
             var box = document.createElement('div');
             box.className = 'chatbox';
             box.id = this.nextBoxId();
+            /* 【窗口ID重启漂移 bug 2026-11-26 charlie 调查留痕】本文件此行保持原样：
+               哨兵/离场唤醒重建窗（app-monitor.js 两处）此前生成全新 id，导致 cb3-xxx 重启后变 cb53-xxx、
+               DB 会话错位/箭头断链。修复已落在 app-monitor.js 重建点（守卫+双改 id），此处注释防后人再走弯路。 */
             // 【鼠标跟随 + 视口钳制】未传坐标（或传 0/null）时回退到最近一次鼠标位置；
             // 再钳制到画布可视区内（按 scale 已含在 cRect 中），保证顶部/底部/左右不出屏
                             // 【信任派单守卫·v9】trustedSpawn 时传入的是画布逻辑坐标，可为负/超大，
@@ -497,7 +547,16 @@ Object.assign(App, {
             })();
             box.style.left = _lx + 'px';
             box.style.top = _ly + 'px';
-            box.style.zIndex = ++this.zCounter;
+            /* 【v6.2 修复 2026-12-06 用户报障·新建框巨型宽条】创建瞬间立即落内联宽高。
+               此前 width/height 依赖下方 lastSize 兜底（在 appendChild/欢迎语/模型回填等多步之后），
+               中间任一步抛异常或 localStorage 无 lastSize 时，.chatbox 的 CSS 默认尺寸是
+               「全画布大小」（style-chatbox.css: width calc(100%-2*inset) / height calc(100%-inset-15px)），
+               新框以巨大宽条形态出现、把面板全顶上去；进整理模式重排（走恢复路径，无条件设宽高）后才恢复。
+               恢复路径本就无条件设内联宽高，这里对齐同一保障；后续 lastSize/专注模式逻辑照常覆盖本默认值。 */
+            box.style.width = _DEF_W + 'px';
+            box.style.height = _DEF_H + 'px';
+            /* 【z序规则 2026-12-01】协作窗 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+            box.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(box, ++this.zCounter) : (++this.zCounter);
 
             // 【用户习惯继承】未显式指定模型线路时，使用上次选择的大模型线路
             // （仅继承线路；模型ID覆盖/思考强度一律取所选线路自身的默认值，不继承上次对话的）
@@ -635,10 +694,27 @@ Object.assign(App, {
             setTimeout(function() { box.classList.remove('zf-box-open'); }, 300);
 
             // 新建窗口应用"最后激活窗口"的尺寸（localStorage 记忆，重启后依然生效）
+            // 【2026-12-06 修复「快速创建单个对话出现巨型占位框把界面抬起来」】
+            // 根因：v6.2 修复只保证了 appendChild 前有内联尺寸，但此处用记忆尺寸覆盖时
+            //   宽度有钳制（280~5000）、高度却是裸赋值——一旦 localStorage 的
+            //   zf3d_lastBoxSize 或 UserSettings 本地缓存偏好（defaultChatBoxSize）里
+            //   的高度是脏值（超大/NaN/被污染），新框高度立即失控：
+            //   .chatbox 的 CSS 回退尺寸是「接近整个面板」（width 100%-4% / height 100%-15px），
+            //   巨型框把下方面板全部顶起 = 用户看到的"占位框抬起界面"。
+            //   组队路径建窗后走 collab v20 排布逻辑会重设规范尺寸所以无感；
+            //   进 i整理模式重排会无条件重设尺寸，退出后框恢复 = "整理一次就看不到"。
+            // 修复：w/h 双钳制（上限视口相关）+ NaN 防御 + 回退 CSS 默认尺寸（最后防线：宁可默认也不能全面板）。
             var lastSize = this.getLastBoxSize();
-            if (lastSize) {
-                box.style.width = Math.max(280, Math.min(lastSize.w, 5000)) + 'px';
-                box.style.height = lastSize.h + 'px';
+            if (lastSize && isFinite(lastSize.w) && isFinite(lastSize.h)) {
+                var _vw = (window.innerWidth || 1200) * 0.85, _vh = (window.innerHeight || 800) * 0.90;
+                var _nw = Math.max(280, Math.min(Math.round(lastSize.w), Math.min(_vw, 2000)));
+                var _nh = Math.max(160, Math.min(Math.round(lastSize.h), Math.min(_vh, 1400)));
+                box.style.width = _nw + 'px';
+                box.style.height = _nh + 'px';
+            } else {
+                /* 脏值防御：记忆尺寸无效时显式落 CSS 同款回退尺寸，绝不裸放任其全面板 */
+                box.style.width = '550px';
+                box.style.height = '520px';
             }
             /* 【专注模式宽度修复 2026-11-30】专注模式下新建/派出的对话宽度应与无限画布普通对话一致
                （源窗 host 前的真实宽），而不是舞台全屏宽。优先取 zfFocusMode.realPos 的 w，
@@ -673,6 +749,11 @@ Object.assign(App, {
                 abortController: null,
                 queue: [],
                 _stopped: false,
+                // 【2026-12-06 用户令·修「新建对话显示未知项目」】新建对话继承当前活动项目
+                // （只读 App.activeProject 快照，不广播不改全局状态）；无活动项目时保持无绑定。
+                // 注：此条覆盖 2026-12-05 圣旨令的「一律无绑定」——用户 2026-12-06 报障
+                // 「创建出来的对话框在项目的位置显示未知项目」并要求实时正确显示。
+                projectId: (function(){ try { return (App.activeProject && App.activeProject.id) ? App.activeProject.id : null; } catch(eAP) { return null; } })(),
                 _compressMode: compressionModes.toolResults,
                 _historyMode: compressionModes.historyAnswers,
                 _modelIdOverride: initialModelIdOverride,
@@ -680,74 +761,13 @@ Object.assign(App, {
                 _engine: (typeof DB !== 'undefined' && DB._engine) ? String(DB._engine) : ''
             };
             this.chatBoxes.push(chat);
+            // 【2026-12-06 用户令】projectId 继承在上方 chat 对象定义处；按钮初始化由下方
+            // 原有「初始化项目按钮显示」调用（_updateProjectBtn）完成，无需提前。
 
-            // 自动归入项目（5.2.5 改版）：优先继承「上一个焦点对话」的项目，无焦点对话时才回退全局活动项目
-            // 修复（5.0.2）：启动竞态窗口内 _activeProjectId 可能尚未从 DB 异步加载完成，
-            // 导致新建对话丢失项目归属。兜底层级：
-            //   0) 焦点对话的项目（5.2.5 新增：新建对话跟着上一个正在用的对话走）
-            //   1) 内存值（正常路径，项目面板已加载）
-            //   2) localStorage 同步读取（上次会话写入的永久备份，毫秒级可用）
-            //   3) DB 异步拉取 + 延迟补归（前两层都为空时，拉到后回填内存并补归本对话）
-            var _activePid = null;
-            try {
-                for (var _fi = 0; _fi < self.chatBoxes.length; _fi++) {
-                    var _fc = self.chatBoxes[_fi];
-                    if (_fc && _fc.el && _fc.el.classList.contains('active') && _fc.id !== chat.id) {
-                        if (_fc.projectId) { _activePid = _fc.projectId; break; } // 无项目的焦点对话不拦截，继续找下一个
-                    }
-                }
-            } catch (e) {}
-            if (!_activePid) _activePid = self._activeProjectId || null;
-            if (!_activePid) {
-                try {
-                    var _savedPid = localStorage.getItem('active_project_id');
-                    if (_savedPid) {
-                        _activePid = _savedPid;
-                        self._activeProjectId = _savedPid; // 回填内存，本页后续新建直接命中
-                    }
-                } catch (e) {}
-            }
-            if (_activePid) {
-                chat.projectId = _activePid;
-                for (var _pi = 0; _pi < Store.data.chatBoxes.length; _pi++) {
-                    if (Store.data.chatBoxes[_pi].id === chat.id) {
-                        Store.data.chatBoxes[_pi].projectId = _activePid;
-                        break;
-                    }
-                }
-                if (typeof DB !== 'undefined' && DB.online) {
-                    DB.setNodeProject(chat.id, _activePid).catch(function(e) { console.warn('[Chatbox] project link failed:', e); });
-                }
-                Store.addLog('info', chat.id, 'project-auto', '自动归入活动项目: ' + _activePid);
-            } else if (typeof DB !== 'undefined' && DB.getActiveProject) {
-                // 第三层兜底：异步拉取 DB 中的活动项目，拉到后补归（不阻塞对话框创建）
-                DB.getActiveProject().then(function (res) {
-                    if (!res || !res.ok || res.data === null || res.data === undefined) return;
-                    var pid2 = res.data;
-                    try { pid2 = JSON.parse(pid2); } catch (e) {}
-                    if (!pid2) return;
-                    // 回填内存 + localStorage，后续新建对话直接命中
-                    self._activeProjectId = pid2;
-                    try { localStorage.setItem('active_project_id', pid2); } catch (e) {}
-                    // 补归当前对话：仅当它仍存活且仍无归属（用户未手动改派到其他项目）时
-                    var alive = self.chatBoxes && self.chatBoxes.indexOf(chat) >= 0;
-                    if (alive && !chat.projectId) {
-                        chat.projectId = pid2;
-                        for (var _pj = 0; _pj < Store.data.chatBoxes.length; _pj++) {
-                            if (Store.data.chatBoxes[_pj].id === chat.id) {
-                                Store.data.chatBoxes[_pj].projectId = pid2;
-                                break;
-                            }
-                        }
-                        if (typeof DB !== 'undefined') {
-                            DB.setNodeProject(chat.id, pid2).catch(function () {});
-                        }
-                        if (typeof self._updateProjectBtn === 'function') self._updateProjectBtn(chat);
-                        Store.addLog('info', chat.id, 'project-auto', '自动归入活动项目(延迟补归): ' + pid2);
-                    }
-                }).catch(function () {});
-            }
-
+            // 自动归入项目 →【2026-12-06 用户令更新】新建对话继承当前活动项目（见上方 chat.projectId），
+            // 按钮由原 _updateProjectBtn 调用点立即初始化；旧「焦点继承/DB 延迟补归」层级仍停用。
+            // 2026-12-05 圣旨令的「一律无绑定」被用户 2026-12-06 报障覆盖：
+            // 「创建出来的对话框在项目位置显示未知项目」——新建必须实时显示当前项目。
             // 激活
             this.activate(box);
 
@@ -767,6 +787,26 @@ Object.assign(App, {
 
             // 持久化（立即写入，防抖会因快关/刷新丢数据）
             Store.saveChatBox(chat, true);
+            // 【战役B·默认入组 2026-12-05 bravo】新建对话自动领协作席（lp-collab-everyone 步骤3）：
+            // fire-and-forget，失败/无活组静默（不阻断建窗）；trustedSpawn（协作派窗）与
+            // 已带身份的窗跳过，防止占错席。响应回填身份 → Store 落库（collabIdentity 已持久化）。
+            if (!trustedSpawn && !(box._collabTeam || chat._collabTeam)) {
+                try {
+                    fetch('/api/collab/autobind', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ chat_id: box.id }) })
+                        .then(function (r) { return r.json(); })
+                        .then(function (j) {
+                            if (j && j.ok && j.bound && !chat._closed) {
+                                chat._collabTeam = String(j.team_id || '');
+                                chat._collabCodename = String(j.codename || '');
+                                try { if (box) { box._collabTeam = chat._collabTeam; box._collabCodename = chat._collabCodename; } } catch (e) {}
+                                Store.saveChatBox(chat);
+                                Store.addLog('info', box.id, 'collab-autobind', '默认入组: ' + j.team_id + '#' + j.codename);
+                            }
+                        })
+                        .catch(function () {});
+                } catch (e) {}
+            }
             // 【修复】欢迎语（data-welcome）不写入持久化消息，避免重启恢复后进入对话上下文
             var _wm0 = box.querySelector('.msg:not([data-welcome])');
             if (_wm0) Store.addMessage(box.id, 'assistant', _wm0.textContent, 'text', chat.modelId);
@@ -870,7 +910,8 @@ Object.assign(App, {
             // 4) 尺寸/层级与源一致
             newChat.el.style.width = srcW + 'px';
             newChat.el.style.height = srcH + 'px';
-            newChat.el.style.zIndex = (++this.zCounter);
+            /* 【z序规则 2026-12-01】协作窗克隆 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+            newChat.el.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(newChat.el, (++this.zCounter)) : (++this.zCounter);
 
             // 5) 折叠状态一致
             if (srcCollapsed) newChat.el.classList.add('collapsed');
@@ -966,7 +1007,8 @@ Object.assign(App, {
                 var sourceTop = typeof srcChat.y === 'number' ? srcChat.y : srcChat.el.offsetTop;
                 newChat.el.style.left = sourceLeft + 'px';
                 newChat.el.style.top = (sourceTop + CLONE_OFFSET_Y) + 'px';
-                newChat.el.style.zIndex = (++self.zCounter);
+                /* 【z序规则 2026-12-01】协作窗克隆 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+                newChat.el.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(newChat.el, (++self.zCounter)) : (++self.zCounter);
                 newChat.x = sourceLeft;
                 newChat.y = sourceTop + CLONE_OFFSET_Y;
             } catch (e) {

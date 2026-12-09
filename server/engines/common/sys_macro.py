@@ -16,6 +16,7 @@ import json
 import time
 
 from engines.common.syscall import check_permission as _sys_check
+from engines.common.syscall import gate as _sys_gate
 from engines.common.syscall import audit as _syscall_audit
 
 # ---- 动态闸门（不固化，运行中改 ZF_MACRO 即时生效） ----
@@ -161,8 +162,13 @@ def execute(tool_name, args, ctx=None):
         ops = lib[name].get('ops', [])
         if not ops:
             return False, '宏为空'
-        # dangerous 级：走 syscall 权限网关（enforce 下需人工确认）
-        okp, pmsg = _sys_check('sys_macro_run', 'common:sys_macro')
+        # dangerous 级：走 syscall 权限网关。【P1#15 修复 2026-12-04】原写法
+        # _sys_check('sys_macro_run', 'common:sys_macro') 把 engine_id 误传进 level
+        # 形参，check_permission 内 lv=level 永不等于 'dangerous' → 判等失效直接放行；
+        # 改用 syscall.gate()：登记 sys_macro_run 为 dangerous 并按登记级别检查，
+        # enforce 下需人工审批码，只审计模式下放行（语义与 sys_input 一致）。
+        okp, pmsg = _sys_gate('sys_macro_run', 'common:sys_macro',
+                              '宏回放（含键鼠自动化操作）')
         if not okp:
             return False, '[权限拦截] %s' % pmsg
 
@@ -193,7 +199,7 @@ def execute(tool_name, args, ctx=None):
             if not ok:
                 failed += 1
         _syscall_audit('sys_macro_run', 'common:sys_macro', failed == 0,
-                       len(ops), err='failed=%d name=%s' % (failed, name) if failed else '')
+                       float(len(ops)), err='failed=%d name=%s' % (failed, name) if failed else '')
         return failed == 0, '回放「%s」完成：%d/%d 步成功\n%s' % (
             name, len(ops) - failed, len(ops), '\n'.join(results))
 

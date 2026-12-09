@@ -64,7 +64,7 @@ def _proc_kill(args, ctx):
     _ok, _why = _check('sys_proc_kill')
     if not _ok:
         return False, _why
-        return False, 'SYSCALL_DANGEROUS_BLOCKED: sys_proc_kill 需人工确认（syscall.approve）'
+    # 【fix2#202 2026-12-04 charlie】删除不可达死 return（原第二 return 在 return 之后永不执行，纯误导）
     ps = _ps()
     if not ps:
         return False, 'psutil 不可用'
@@ -135,7 +135,7 @@ def _service(args, ctx):
     _ok, _why = _check('sys_service_control')
     if not _ok:
         return False, _why
-        return False, 'SYSCALL_DANGEROUS_BLOCKED: sys_service_control 需人工确认（syscall.approve）'
+    # 【fix2#202 2026-12-04 charlie】删除此处不可达死 return
     if action not in ('start', 'stop'):
         return False, 'action 仅支持 list/start/stop'
     import subprocess
@@ -162,7 +162,7 @@ def _task(args, ctx):
     _ok, _why = _check('sys_task_schedule')
     if not _ok:
         return False, _why
-        return False, 'SYSCALL_DANGEROUS_BLOCKED: sys_task_schedule 需人工确认（syscall.approve）'
+    # 【fix2#202 2026-12-04 charlie】删除此处不可达死 return
     if action == 'create':
         cmd = args.get('cmd') or ''
         trig = (args.get('trigger') or 'ONLOGON').upper()
@@ -215,14 +215,16 @@ def _reg(args, ctx):
     _ok, _why = _check('sys_reg')
     if not _ok:
         return False, _why
-        return False, 'SYSCALL_DANGEROUS_BLOCKED: sys_reg 需人工确认（syscall.approve）'
+    # 【fix2#202 2026-12-04 charlie】删除此处不可达死 return（原在 return 之后永不执行，纯误导）
     # 改前快照（export 不能只导单值，导出所在键）；key 白名单校验防注入，失败则拒绝写操作
     if not all(c.isalnum() or c in '\\._- ' for c in key):
         return False, 'key 含非法字符，拒绝操作: %r' % key
     try:
         os.makedirs(_REG_BACKUP, exist_ok=True)
-        ts = time.strftime('%Y%m%d_%H%M%S')
-        bak = os.path.join(_REG_BACKUP, '%s_%s.reg' % (key.replace('\\', '_')[:60], ts))
+        # 【fix2#203 2026-12-04 charlie】备份名 30 分钟精度+全名截断对齐：原 key[:60]+秒级
+        # 时间戳，同键 30 分钟内多次写备份同名互相覆盖，回滚链条断档。
+        ts = time.strftime('%Y%m%d_%H%M%S_') + '%04d' % (int(time.time() * 1000) % 10000)
+        bak = os.path.join(_REG_BACKUP, '%s_%s.reg' % (key.replace('\\', '_'), ts))
         p = subprocess.run(['reg', 'export', 'HKCU\\%s' % key, bak, '/y'],
                            capture_output=True, timeout=30,
                            creationflags=0x08000000)

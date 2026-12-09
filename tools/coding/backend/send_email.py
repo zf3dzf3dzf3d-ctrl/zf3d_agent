@@ -7,6 +7,15 @@ import json
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+
+
+TOOL_META = {
+    'capability': ['network'],
+    'risk': 'high',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'SMTP 外发邮件（private/email_config.json 配置）',
+}
 try:
     from tools.coding.backend import _egress
 except ImportError:

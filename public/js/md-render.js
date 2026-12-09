@@ -88,6 +88,21 @@
         return /^data:image\/(png|jpe?g|gif|webp|bmp);/i.test(s);         // 仅位图；data:image/svg+xml 可带脚本，不放行
     }
 
+    // 【fix4 F-21 2026-12-05】危险 CSS 深防御共享判定/剥除：keepStyle 放行 style 的所有路径
+    // （sanitizeHtml / sanTag / fallbackOpenTag）统一调用。原本只有 sanitizeHtml 一条路径做该检查，
+    // sanTag 与 fallbackOpenTag 放行 style 时绕过该正则——同一 payload 走不同路径结果不同。
+    function dangerousStyleVal(val) {
+        return /expression\s*\(|behavior\s*:|-moz-binding|url\s*\(\s*["']?\s*(javascript|data|vbscript):/i.test(String(val || ''));
+    }
+    function stripDangerousStyle(s) {
+        // 危险 CSS 模式的 style 属性整段剥除（双引号/单引号/无引号全覆盖）
+        return String(s).replace(/style\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, function (whole, dq, sq, bare) {
+            var val = dq !== undefined ? dq : (sq !== undefined ? sq : bare);
+            if (dangerousStyleVal(val)) return '';
+            return whole;
+        });
+    }
+
     // ===== DOMPurify 路径（主路径）=====
     // 为什么用 DOMPurify：它把"解析 HTML"交给浏览器自己的解析器，与随后渲染用的是同一个解析器，
     // 不存在"净化用一套正则、浏览器用另一套规则"的差异——旧实现的全部绕过都来自这种差异。
@@ -122,7 +137,8 @@
         return {
             ALLOWED_TAGS: ALL_TAGS.filter(function (t) { return tagAllowed(t, tagPattern(opts)); }),
             ALLOWED_ATTR: isRich(opts) ? RICH_ATTRS : BASE_ATTRS,
-            FORBID_ATTR: ['style', 'srcdoc', 'formaction', 'action', 'srcset', 'background'],
+            // keepStyle=true（本应用第一方模板富文本出口用）时放行 style 属性；其余禁令不变。
+            FORBID_ATTR: (opts && opts.keepStyle) ? ['srcdoc', 'formaction', 'action', 'srcset', 'background'] : ['style', 'srcdoc', 'formaction', 'action', 'srcset', 'background'],
             ALLOW_DATA_ATTR: true,
             ALLOW_ARIA_ATTR: true,
             FORCE_BODY: true,
@@ -135,7 +151,7 @@
     // 不"过滤"原标签，而是从零重建：只保留白名单标签名；属性只认"双引号值 / 单引号值 / 无引号值"
     // 三种规范写法且仅限白名单内的少数几个；值一律转义后重新加引号。输出里不可能出现重建之外的字符。
     var _ATTR_RE = /([a-zA-Z][a-zA-Z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-    function fallbackOpenTag(name, attrText, rich) {
+    function fallbackOpenTag(name, attrText, rich, keepStyle) {
         var allowed = rich ? RICH_ATTRS : BASE_ATTRS;
         var out = '<' + name, seen = {}, m;
         attrText = String(attrText || '');
@@ -144,9 +160,10 @@
             var an = m[1].toLowerCase();
             // sandbox / rel 一律由下面强制写入；iframe 的 class 由下面统一给（供样式表定位）
             if (seen[an] || an === 'sandbox' || an === 'rel' || (name === 'iframe' && an === 'class')) continue;
-            if (!(an.indexOf('data-') === 0 || an.indexOf('aria-') === 0 || allowed.indexOf(an) >= 0)) continue;
+            if (!(an === 'style' && keepStyle) && !(an.indexOf('data-') === 0 || an.indexOf('aria-') === 0 || allowed.indexOf(an) >= 0)) continue;
             var av = (m[2] !== undefined) ? m[2] : (m[3] !== undefined) ? m[3] : (m[4] !== undefined) ? m[4] : '';
             if ((an === 'href' || an === 'src') && !isSafeUrl(av)) continue;
+            if (an === 'style' && dangerousStyleVal(av)) continue;  // 【fix4 F-21】危险 CSS 与 sanitizeHtml 同口径剥除
             seen[an] = 1;
             out += ' ' + an + '="' + escapeHtml(av) + '"';
         }
@@ -187,8 +204,14 @@
         if (!tagAllowed(name, tagPattern(opts))) return escapeHtml(s);
         if (m[1]) return '</' + name + '>';                              // 闭标签不带属性
         var rest = s.slice(m[0].length);
+        // 【fix4 F-21】keepStyle 放行 style 前与 sanitizeHtml 同口径剥危险 CSS
+        // （DOMPurify 自身不拦 expression()/behavior 等 CSS 注入模式）
+        if (opts && opts.keepStyle) {
+            s = stripDangerousStyle(s);
+            rest = s.slice(m[0].length);
+        }
         var dp = purifier();
-        if (!dp) return fallbackOpenTag(name, rest, isRich(opts));
+        if (!dp) return fallbackOpenTag(name, rest, isRich(opts), opts && opts.keepStyle);
         var cfg = purifyConfig(opts), out;
         var wrap = _CTX_WRAP[name];
         if (wrap) {
@@ -223,10 +246,29 @@
             return '<audio src="' + escapeHtml(u) + '" controls preload="metadata" style="width:100%;margin:6px 0"></audio>';
         }
         if (/^(https?:\/\/|data:image\/(png|jpeg|gif|webp);|\/|\.\.\/|\.\/)/i.test(u)) {
-            return '<img src="' + escapeHtml(u) + '" alt="' + escapeHtml(alt || u) + '" loading="lazy" onerror="this.outerHTML=this.alt" style="max-width:100%;height:auto;border-radius:8px;margin:6px 0;display:block">';
+            // 【fix2#92】去内联 onerror（合规「一切 on* 不放行」，为 CSP 收紧扫障）：
+            // 失败降级改由文档级捕获委托监听处理（见下方 __zfMdImgErrBound 安装点），仅作用于本净化器产出的 zf-md-img
+            return '<img class="zf-md-img" src="' + escapeHtml(u) + '" alt="' + escapeHtml(alt || u) + '" loading="lazy" style="max-width:100%;height:auto;border-radius:8px;margin:6px 0;display:block">';
         }
         return escapeHtml(alt || u);
     }
+
+    // 【fix2#92】zf-md-img 失败降级委托监听：文档级只装一次，capture 捕获 error 不冒泡的场景，
+    // 行为对齐原内联 onerror（用 alt 文本替换坏图），但不再往 DOM 写任何 on* 事件属性
+    function _installImgErrDelegation() {
+        if (global.__zfMdImgErrBound) return;
+        if (typeof document === 'undefined' || !document.addEventListener) return;
+        global.__zfMdImgErrBound = true;
+        document.addEventListener('error', function (ev) {
+            var el = ev && ev.target;
+            if (!el || el.tagName !== 'IMG' || !el.classList || !el.classList.contains('zf-md-img')) return;
+            try {
+                var t = document.createTextNode(el.getAttribute('alt') || '');
+                if (el.parentNode) el.parentNode.replaceChild(t, el);
+            } catch (e) {}
+        }, true);
+    }
+    _installImgErrDelegation();
 
     global.ZFMD = {
         escapeHtml: escapeHtml,
@@ -237,15 +279,21 @@
         sanitizeFragment: sanitizeFragment,
         mediaHtml: mediaHtml,
         // 批量净化任意 HTML（富模式）。调用方传入的多为 marked 的输出。
-        sanitizeHtml: function (html) {
+        // opts.keepStyle=true：放行 style 属性——仅供本应用第一方模板富文本出口（如工具卡 result.html，
+        // 内部拼装的 inline style 不含外部可控值）；外部输入一律先经本函数净化再可入 innerHTML。
+        sanitizeHtml: function (html, opts) {
             var s = String(html === undefined || html === null ? '' : html);
+            // 【fix4 F-21】keepStyle 放行 style 属性前的深度防御，改走共享 stripDangerousStyle（三路径同口径）
+            s = stripDangerousStyle(s);
+            var cfgOpts = { tags: 'rich' };
+            if (opts && opts.keepStyle) cfgOpts.keepStyle = true;
             var dp = purifier();
-            if (dp) return String(dp.sanitize(s, purifyConfig({ tags: 'rich' })));
+            if (dp) return String(dp.sanitize(s, purifyConfig(cfgOpts)));
             // 严格兜底：文本片段是 marked 已转义的输出，原样保留；只重建标签。
             // 但"像标签开头"的裸 "<"（如未闭合的 <iframe srcdoc=…，没有 ">" 不构成标签令牌）
             // 必须转义——否则浏览器会把它和后续内容续成一个活标签。
             return s.split(/(<\/?[a-zA-Z][^>]*>)/g).map(function (seg) {
-                if (seg.charAt(0) === '<') return sanTag(seg, { tags: 'rich' });
+                if (seg.charAt(0) === '<') return sanTag(seg, cfgOpts);
                 return seg.replace(/<(?=[a-zA-Z\/])/g, '&lt;');
             }).join('');
         },
@@ -354,9 +402,17 @@
         s = s.replace(/!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)/g, function (m, alt, url) {
             return stash(store, opts.media ? Z.mediaHtml(url, alt) : esc(alt || url));
         });
-        // 链接：拦 javascript: / data:text\/html，其余协议（含本地路径）放行
+        // 链接：拦 javascript: / vbscript: / data:，其余协议（含本地路径）放行。
+        // 【审计#188 2026-12-04】对齐 marked 路径 safeUrl 口径：先剥全部控制字符再测协议——
+        // 否则 jav\tascript: 这类内嵌 TAB 的写法绕过前缀检查（浏览器解析 URL 时会剥掉 \t \n \r）。
         s = s.replace(/\[([^\]]+)\]\(\s*((?:[^()\s]|\([^)\s]*\))+)(?:\s+"[^"]*")?\s*\)/g, function (m, txt, url) {
-            if (/^\s*(javascript|data):/i.test(url)) return stash(store, esc(txt));
+            var lu = String(url || '').trim().toLowerCase().replace(/[\s\u0000-\u001F]/g, '');
+            // 【fix4 F-31 2026-12-05】data: 口径与 marked 路径 safeUrl 对齐：
+            // 媒体类（image/video/audio，svg 除外）放行、其余（text/html 等）拦截——
+            // 原本 inline 全拦 / marked 放行媒体，同一载荷两路径行为不同。
+            if (/^(javascript|vbscript):/.test(lu)) return stash(store, esc(txt));
+            if (/^data:/i.test(lu) && !/^data:(image|video|audio)\//.test(lu)) return stash(store, esc(txt));
+            if (/^data:image\/svg/i.test(lu)) return stash(store, esc(txt));
             return stash(store, '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(txt) + '</a>');
         });
         // 原生 HTML 标签：白名单净化后放行（默认只放行行内安全标签，其余转义显示）
@@ -465,6 +521,9 @@
             var lu = String(u || '').trim().toLowerCase().replace(/[\s\u0000-\u001F]/g, '');
             if (/^(javascript|vbscript):/.test(lu)) return null;
             if (/^data:/i.test(lu) && !/^data:(image|video|audio)\//.test(lu)) return null; // 拦 data:text/html 等
+            // 【审计#188 2026-12-04】data:image/svg+xml 可内嵌 <script>/foreignObject，进 href/embed/iframe 即可执行，
+            // 统一拒绝（点开链接=在新文档执行脚本）。普通位图 data:image/png|jpeg|gif|webp 不受影响。
+            if (/^data:image\/svg/i.test(lu)) return null;
             return String(u || '').trim();
         }
         renderer.link = function (token) {

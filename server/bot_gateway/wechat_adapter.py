@@ -22,6 +22,7 @@
 注意：国内公众号需 ICP 备案域名/公网可访问；本机调试可用内网穿透。
 """
 import hashlib
+import hmac
 import json
 import threading
 import time
@@ -56,7 +57,9 @@ class WechatAdapter(BaseAdapter):
         url = ("https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential"
                f"&appid={self.app_id}&secret={self.app_secret}")
         try:
-            with urllib.request.urlopen(url, timeout=10) as r:
+            # 【出域代理 Phase 2.5 2026-12-05】换唯一推荐入口 gated_urlopen：闸+broker
+            from util_net_guard import gated_urlopen
+            with gated_urlopen(url, timeout=10, actor='wechat_adapter') as r:
                 d = json.loads(r.read().decode("utf-8"))
         except Exception as e:
             # [安全] 官方 token 接口参数走 query string（POST 亦同），无法移出 URL；
@@ -78,11 +81,20 @@ class WechatAdapter(BaseAdapter):
                 pass
 
             def _check_sig(self, qs):
+                # 【审计#23 2026-12-04】token 为空时签名任何人可计算
+                # （"".join(sorted(["",ts,nonce])) 无秘密成分），fail-closed 拒绝。
+                # 公众号回调的鉴权完全依赖 token，未配置=无鉴权，必须先配置。
+                if not adapter.token:
+                    log.warning("[bot_gateway/wechat] 未配置 access_token，"
+                                "签名校验无鉴权意义，拒绝回调"
+                                "（请在 data/bot_tokens.json 配置 wechat.access_token）")
+                    return False
                 sig = qs.get("signature", [""])[0]
                 ts = qs.get("timestamp", [""])[0]
                 nonce = qs.get("nonce", [""])[0]
                 raw = "".join(sorted([adapter.token, ts, nonce]))
-                return hashlib.sha1(raw.encode("utf-8")).hexdigest() == sig
+                return hmac.compare_digest(
+                    hashlib.sha1(raw.encode("utf-8")).hexdigest(), sig)
 
             def do_GET(self):
                 from urllib.parse import urlparse, parse_qs
@@ -141,7 +153,9 @@ class WechatAdapter(BaseAdapter):
                 f"https://api.weixin.qq.com/cgi-bin/message/custom/send?access_token={tok}",
                 data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                 headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=10) as r:
+            # 【出域代理 Phase 2.5】客服消息发送走 gated_urlopen（闸+broker）
+            from util_net_guard import gated_urlopen
+            with gated_urlopen(req, timeout=10, channel='post', actor='wechat_adapter') as r:
                 d = json.loads(r.read().decode("utf-8", errors="replace"))
             if d.get("errcode") not in (0, None):
                 log.error(f"[bot_gateway/wechat] 发送失败: {d}")

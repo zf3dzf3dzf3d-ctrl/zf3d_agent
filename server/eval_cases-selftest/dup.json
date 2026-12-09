@@ -1,0 +1,4 @@
+[
+  {"id": "dup-x", "category": "meta", "desc": "夹具：与前一条 id 重复"},
+  {"id": "dup-x", "category": "meta", "desc": "夹具：与前一条 id 重复"}
+]

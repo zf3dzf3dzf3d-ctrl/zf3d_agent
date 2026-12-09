@@ -81,10 +81,62 @@
   ];
   var activeType = 'language';
   var editingId = null;
+  var focusId = null;         // 【v6.2 焦点式布局】当前分类下选中的模型配置 id（null=尚未选中，自动选第一个）
+  var addMode = false;        // 【v6.2 焦点式布局】true=焦点区显示「添加模型」空表单
   var editingModelIds = [];   // 新建（未保存）编辑器会话内的临时模型 ID 列表
   var listCache = [];
   var mountedRoot = null;
   var searchQuery = '';       // 低调搜索框当前词（跨分类过滤名称/模型ID/接口地址）
+  var activeGroup = '全部';   // 【v6 分组标签】当前分类下的模型标题分组（智谱/火山方舟/…），'全部'=不分组
+
+  // 朱峰官方线路判定（模块级）：groupsForType/ensureGroupTitles 会在 renderList 内被调用，
+  // 但此前 isZfOfficial 只在 renderList 里以局部 var 定义 → 这两个辅助函数一调用就 ReferenceError，
+  // renderList 整体中断于分类计数更新之前，所有分类 tab 计数永远停在初始 "0"（2026-12-05 修复：提升为模块级）
+  function isZfOfficial(m) { return !!(m && (m.zfManaged || m.zfPinned || m.zfLine || m.keyRef === 'zf_token')); } // 朱峰官方线路：锁定不可编辑（但仍展示，visible:false 才隐藏）
+
+  // ---------- 【v6 分组标签】按「模型标题」给当前分类的模型分组 ----------
+  // 分组来源：优先用模型自带 title 字段；老数据没有 title 时从名称启发式提取
+  //（已知服务商名直接识别，否则取名称首个词），并在 renderList 时回写 m.title 一次性固化。
+  var KNOWN_PROVIDERS = ['智谱', '火山方舟', '火山', '豆包', 'DeepSeek', 'kimi', 'moonshot', '通义', 'qwen', '千问', 'gemini', 'openai', 'claude', '硅基流动', 'siliconflow', 'grok', 'ollama', 'openrouter', 'tripo', 'meshy', 'rodin', '混元', 'hunyuan'];
+  function providerNameOf(name) {
+    var n = String(name || '').toLowerCase();
+    for (var i = 0; i < KNOWN_PROVIDERS.length; i++) {
+      if (n.indexOf(String(KNOWN_PROVIDERS[i]).toLowerCase()) > -1) return KNOWN_PROVIDERS[i];
+    }
+    return null;
+  }
+  function groupTitleOf(m) {
+    if (m.title && String(m.title).trim()) return String(m.title).trim();
+    var p = providerNameOf(m.name);
+    if (p) return p;
+    var n = String(m.name || '').trim();
+    // 无已知服务商名：取名称首个词（中文取前几字，英文取首个 - _ 空格 前的段）作为分组
+    var zh = n.match(/^[\u4e00-\u9fff]{1,4}/);
+    if (zh) return zh[0];
+    var en = n.split(/[\s\-_·]/)[0];
+    return en || '未分组';
+  }
+  // 分组名列表（按 Models.list 顺序去重，首项恒为「全部」）
+  function groupsForType(type) {
+    var out = ['全部'];
+    listCache.forEach(function (m) {
+      if (modelType(m) !== type) return;
+      if (isZfOfficial(m) || m.isOfficial) return;
+      var g = groupTitleOf(m);
+      if (g && out.indexOf(g) < 0) out.push(g);
+    });
+    return out;
+  }
+  // 把启发式提取的分组名回写为持久 title 字段（Models.update 全字段透传并持久化，见 models.js）
+  function ensureGroupTitles(type) {
+    if (!global.Models || typeof global.Models.update !== 'function') return;
+    listCache.forEach(function (m) {
+      if (modelType(m) !== type) return;
+      if (isZfOfficial(m) || m.isOfficial) return;
+      var g = groupTitleOf(m);
+      if (g && m.title !== g) global.Models.update(m.id, { title: g });
+    });
+  }
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -127,7 +179,133 @@
     });
     return ids;
   }
-  function maskKey(key) { return key ? (key.length <= 8 ? '****' : key.slice(0, 4) + '****' + key.slice(-4)) : '未配置'; }
+  // ---------- 【v6.1 JSON 自动匹配导入】粘贴别人分享的模型 JSON，一键识别字段建配置 ----------
+  // 兼容多种常见分享格式：单对象 / {list:[…]} / {models:[…]} / 裸数组 / openai sdk 嵌套形状；
+  // 密钥字段自动映射（apiKey/api_key/key），endpoint 自动补 https:// 与 /v1/chat/completions，
+  // 模型 ID 自动聚合成 主ID + modelIdOptions。
+  function _pick(obj, keys) {
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== '') return obj[k];
+    }
+    return '';
+  }
+  function parseModelJSON(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return { ok: false, error: '内容为空' };
+    // 容错：允许用户带 ```json 围栏 / 前后说明文字，自动截取第一个 { 或 [ 到最后一个 } 或 ]
+    var s = raw.indexOf('{'), a = raw.indexOf('[');
+    var start = (s === -1) ? a : (a === -1 ? s : Math.min(s, a));
+    if (start === -1) return { ok: false, error: '未找到 JSON 内容' };
+    var e1 = raw.lastIndexOf('}'), e2 = raw.lastIndexOf(']');
+    var end = Math.max(e1, e2);
+    if (end <= start) return { ok: false, error: 'JSON 不完整' };
+    var data;
+    try { data = JSON.parse(raw.slice(start, end + 1)); } catch (err) { return { ok: false, error: 'JSON 解析失败：' + err.message }; }
+    var arr = Array.isArray(data) ? data : (Array.isArray(data.list) ? data.list : (Array.isArray(data.models) ? data.models : [data]));
+    var out = [];
+    arr.forEach(function (item) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+      // openai sdk 嵌套形状拉平：{provider:{baseUrl,apiKey}, model:{id}}
+      if (item.provider && typeof item.provider === 'object' && !Array.isArray(item.provider)) {
+        item.baseUrl = item.baseUrl || item.provider.baseUrl || '';
+        item.apiKey = item.apiKey || item.provider.apiKey || '';
+        if (!item.title && item.provider.name) item.title = item.provider.name;
+      }
+      if (item.model && typeof item.model === 'object' && !Array.isArray(item.model)) {
+        item.modelId = item.modelId || item.model.id || '';
+      }
+      var name = String(_pick(item, ['name', 'title', 'label']) || '').trim();
+      var endpoint = String(_pick(item, ['endpoint', 'baseUrl', 'base_url', 'url', 'apiBase', 'api_base']) || '').trim();
+      var apiKey = String(_pick(item, ['apiKey', 'api_key', 'key']) || '').trim();
+      var modelId = String(_pick(item, ['modelId', 'model', 'model_id', 'resourceId', 'resource_id']) || '').trim();
+      var officialUrl = String(_pick(item, ['officialUrl', 'official_url', 'official', 'website', 'homepage']) || '').trim();
+      var title = String(_pick(item, ['title', 'providerName', 'group']) || '').trim();
+      if (!name && endpoint) name = '导入模型';
+      if (!name) return;
+      // endpoint 规范化：补 https://；裸域名补 /v1/chat/completions；已带 /v1 结尾的补 /chat/completions；
+      // 其他显式路径（azure/gemini 风格等）尊重原样不猜
+      if (endpoint && !/^https?:\/\//i.test(endpoint)) endpoint = 'https://' + endpoint;
+      if (endpoint && !/\/[a-z]/i.test(String(endpoint).replace(/^https?:\/\//i, ''))) {
+        endpoint = String(endpoint).replace(/\/+$/, '') + '/v1/chat/completions';
+      } else if (endpoint && /\/v1\/?$/i.test(endpoint)) {
+        endpoint = String(endpoint).replace(/\/+$/, '') + '/chat/completions';
+      }
+      if (!endpoint || !modelId) return;  // 名称必填 + 接口/模型ID缺一不可；字段不全条目计入 skipBroken
+      var ids = [modelId].concat(Array.isArray(item.modelIdOptions) ? item.modelIdOptions : []);
+      var seen = {};
+      ids = ids.filter(function (v) { v = String(v || '').trim(); if (!v || seen[v]) return false; seen[v] = true; return true; });
+      out.push({ name: name, title: title || groupTitleOf({ name: name }), endpoint: endpoint, baseUrl: endpoint, officialUrl: officialUrl, apiKey: apiKey, modelId: ids[0], modelIdOptions: ids.slice(1), provider: 'ark', modelType: 'language', visible: true, imported: true });
+    });
+    if (!out.length) return { ok: false, error: '未识别出有效模型（需含 名称+接口地址+模型ID）' };
+    return { ok: true, list: out };
+  }
+  function importModelJSON(text) {
+    var parsed = parseModelJSON(text);
+    if (!parsed.ok) { toast('导入失败：' + parsed.error, 'error'); return; }
+    var skipSame = 0, added = 0;
+    var chain = Promise.resolve();
+    parsed.list.forEach(function (item) {
+      chain = chain.then(function () {
+        // 去重：同分类同接口同模型ID已存在 → 跳过，避免重复导入堆积
+        var dup = listCache.filter(function (m) {
+          return modelType(m) === item.modelType && String(m.endpoint || m.baseUrl || '') === item.endpoint && String(m.modelId || '') === item.modelId;
+        })[0];
+        if (dup) { skipSame++; return Promise.resolve(); }
+        return Promise.resolve(global.Models.add(item)).then(function (r) {
+          if (r && r.ok) added++;
+        });
+      });
+    });
+    chain.then(function () {
+      return refresh();
+    }).then(function () {
+      renderList();
+      var parts = ['✓ 导入完成：新增 ' + added + ' 个模型'];
+      if (skipSame) parts.push('跳过重复 ' + skipSame + ' 个');
+      toast(parts.join('，'));
+    }).catch(function (err) { toast('导入出错：' + (err && err.message || err), 'error'); });
+  }
+  function openImportDialog() {
+    // 自建轻量导入浮层（不依赖 ConfirmDialog 多行能力）：粘贴 JSON → 实时识别预览 → 一键导入
+    var old = document.getElementById('mc-import-mask');
+    if (old) old.remove();
+    var light = (document.documentElement.getAttribute('data-theme') === 'light');
+    var mask = document.createElement('div');
+    mask.id = 'mc-import-mask';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;display:flex;align-items:center;justify-content:center;';
+    var box = document.createElement('div');
+    box.style.cssText = light
+      ? 'width:min(560px,92vw);background:#fff;color:#1d2b3a;border:1px solid #c9d4dd;border-radius:10px;padding:16px;box-shadow:0 8px 32px rgba(0,0,0,.18);'
+      : 'width:min(560px,92vw);background:#151b22;color:#e6eef7;border:1px solid #35414d;border-radius:10px;padding:16px;box-shadow:0 8px 32px rgba(0,0,0,.4);';
+    box.innerHTML =
+      '<div style="font-size:14px;font-weight:600;margin-bottom:6px;">粘贴 JSON 自动匹配导入</div>' +
+      '<div style="font-size:12px;opacity:.75;margin-bottom:8px;">支持单模型对象、{list:[…]}、裸数组，自动识别 名称/接口地址/模型ID/API Key 等字段；同接口同模型ID的重复项自动跳过。他人分享的配置直接粘贴进来即可。</div>' +
+      '<textarea id="mc-import-text" placeholder="例如：{&quot;name&quot;:&quot;智谱 GLM&quot;,&quot;endpoint&quot;:&quot;https://open.bigmodel.cn/api/paas/v4/chat/completions&quot;,&quot;modelId&quot;:&quot;glm-5&quot;,&quot;apiKey&quot;:&quot;填你的Key&quot;}" style="width:100%;height:180px;resize:vertical;font-family:Consolas,monospace;font-size:12px;background:rgba(127,127,127,.08);color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:6px;padding:8px;box-sizing:border-box;"></textarea>' +
+      '<div id="mc-import-preview" style="font-size:12px;margin:8px 0;min-height:18px;opacity:.85;"></div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+      '<button id="mc-import-cancel" type="button" style="padding:6px 14px;border-radius:6px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;cursor:pointer;">取消</button>' +
+      '<button id="mc-import-ok" type="button" style="padding:6px 14px;border-radius:6px;border:none;background:#1890ff;color:#fff;cursor:pointer;">自动匹配并导入</button></div>';
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+    var ta = box.querySelector('#mc-import-text');
+    var prev = box.querySelector('#mc-import-preview');
+    ta.addEventListener('input', function () {
+      var r = parseModelJSON(ta.value);
+      prev.textContent = r.ok
+        ? ('已识别 ' + r.list.length + ' 个模型：' + r.list.slice(0, 6).map(function (x) { return x.name; }).join('、') + (r.list.length > 6 ? ' 等' : ''))
+        : (ta.value.trim() ? ('待识别：' + r.error) : '');
+    });
+    box.querySelector('#mc-import-cancel').addEventListener('click', function () { mask.remove(); });
+    mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
+    box.querySelector('#mc-import-ok').addEventListener('click', function () {
+      var v = ta.value;
+      mask.remove();
+      importModelJSON(v);
+    });
+    setTimeout(function () { try { ta.focus(); } catch (e) {} }, 50);
+  }
+  // 【2026-12-06 用户令】原 maskKey() 已删除：唯一调用点「密钥 ****」掩码文本按用户要求移除
 
   function mount(container) {
     if (!container) return;
@@ -150,14 +328,16 @@
   }
 
   function renderShell() {
+    // 【v6.3 焦点式布局】顺序：分类tabs → 搜索（紧贴分类行）→ 标题行（最左「＋添加模型」）→ 隐藏分类恢复条 → 焦点配置区
+    // 【v6.3 去冗余】①搜索框从列表上方上移到分类 tabs 下（先选分类再过滤更顺）；②去掉分类说明条（纯说明文字，冗余）
     return [
       '<div class="mc-wrap" data-mc-wrap>',
       '  <nav class="mc-category-menu" aria-label="模型分类">',
       '    <div class="mc-type-tabs" role="tablist" aria-label="模型分类"></div>',
       '  </nav>',
-      '  <div class="mc-type-hidden" data-mc-type-hidden style="display:none"></div>',
       '  <div class="mc-toolbar"><div class="mc-toolbar-left"><input type="text" class="mc-quiet-search" data-mc-search placeholder="搜索模型：名称 / 模型 ID / 接口地址…" autocomplete="off" spellcheck="false" aria-label="搜索模型" value="' + esc(searchQuery) + '" /></div><div class="mc-toolbar-right"></div></div>',
-      '  <div class="mc-type-notice" data-mc-notice></div>',
+      '  <div class="mc-title-bar" data-mc-title-bar role="tablist" aria-label="模型列表"></div>',
+      '  <div class="mc-type-hidden" data-mc-type-hidden style="display:none"></div>',
       '  <div class="mc-list" id="mc-model-list" data-mc-list role="tabpanel"></div>',
       '  <div class="mc-edit-panel" data-mc-edit hidden><div class="mc-edit-inner">',
       '    <h3 data-mc-edit-title>添加配置</h3>',
@@ -196,7 +376,7 @@
     listCache = global.Models && Array.isArray(global.Models.list) ? global.Models.list : [];
     // 当前分类若已被眼睛隐藏，回落到语言分类（防止激活中的 tab 不可见）
     if (typeHidden(activeType)) { activeType = 'language'; }
-    var isZfOfficial = function (m) { return !!(m && (m.zfManaged || m.zfPinned || m.zfLine || m.keyRef === 'zf_token')); };  // 朱峰官方线路：锁定不可编辑（但仍展示，visible:false 才隐藏）
+    // 朱峰官方线路判定用模块级 isZfOfficial（原此处局部 var 定义曾导致 groupsForType/ensureGroupTitles 引用未定义而崩溃）
     var items = listCache.filter(function (model) {
       // 【下线保护】zf-builtin（朱峰大模型·免配置）已下线，不再注入设置面板：
       // 后端已过滤，但 Models 后端失败时会降级读 localStorage 旧缓存，这里再硬排除一道
@@ -214,6 +394,13 @@
     var q = searchInputEl ? String(searchInputEl.value || '').trim() : searchQuery;
     searchQuery = q;
     var searching = !!q;
+    // 【2026-12-05 用户令】分组过滤按钮行（全部~MiniMax/✏️重命名/📋JSON导入）已删：界面太挤没必要。
+    // JSON导入入口挪至标题行（见下方 importBtn，data-mc-group-import 点击处理保留不变）。
+    if (!searching) {
+      ensureGroupTitles(activeType);   // 启发式分组名回写持久 title（只写数据不再渲染分组条）
+    }
+    var gbarGone = document.getElementById('mc-group-bar');
+    if (gbarGone && gbarGone.parentNode) gbarGone.parentNode.removeChild(gbarGone);   // 清理可能残留的老节点
     if (searching) {
       var ql = q.toLowerCase();
       var matchSearch = function (model) {
@@ -228,11 +415,26 @@
         return matchSearch(model);
       });
     }
+    // 【v6.2 焦点式布局】标题行：最左「＋添加模型」→ 模型标题chips（当前焦点高亮），点击切换焦点配置
+    var titleBar = root ? $('[data-mc-title-bar]', root) : null;
+    if (titleBar) {
+      var addBtn = '<button type="button" class="mc-title-add" data-mc-add="1" title="添加' + typeLabel(activeType) + '">＋ 添加模型</button>';
+      var chips = items.map(function (model) {
+        var lockFlag = !!(model.zfManaged || model.zfPinned || model.zfLine);
+        var on = !addMode && String(model.id) === String(focusId || '');
+        return '<button type="button" class="mc-title-chip' + (on ? ' active' : '') + (lockFlag ? ' mc-chip-locked' : '') + '" data-mc-focus="' + esc(model.id) + '" title="' + esc(model.name || '未命名模型') + '">' + (lockFlag ? '⚡ ' : '') + esc(model.name || '未命名模型') + (model.visible === false ? ' <i class="mc-chip-hidden">隐藏</i>' : '') + '</button>';
+      }).join('');
+      var importBtn = '<button type="button" class="mc-title-add" data-mc-group-import="1" title="粘贴他人分享的模型 JSON，自动匹配导入">📋 导入</button>';
+      titleBar.innerHTML = addBtn + importBtn + chips;
+    }
+    // 焦点归一化：非添加模式下焦点无效或未设置时，自动选第一个模型
+    if (!addMode) {
+      var _focusOk = focusId && items.some(function (model) { return String(model.id) === String(focusId); });
+      if (!_focusOk) focusId = items.length ? String(items[0].id) : null;
+    }
     var listEl = root ? $('[data-mc-list]', root) : null;
     var notice = root ? $('[data-mc-notice]', root) : null;
-    if (notice) notice.innerHTML = searching
-      ? ('搜索「' + esc(q) + '」：命中 ' + items.length + ' 个配置（跨分类），清空搜索框恢复分类视图。')
-      : noticeFor(activeType);
+    if (notice) notice.textContent = '';
     (root ? root.querySelectorAll('[data-mc-type]') : []).forEach(function (tab) {
       var selected = tab.getAttribute('data-mc-type') === activeType;
       tab.classList.toggle('active', selected);
@@ -265,22 +467,37 @@
       }
     }
     if (!listEl) return;
+    // 【v6.2 焦点式布局】添加模式：焦点区显示空表单（标题行「＋添加模型」按钮已置 addMode=true）
+    if (addMode) {
+      listEl.innerHTML = renderAddCard();
+      _bindSearch(root);
+      return;
+    }
     if (!items.length) {
-      var emptyHtml = searching
-        ? '<div class="mc-empty">未找到匹配「' + esc(q) + '」的模型配置，换个关键词试试。</div>'
-        : '<div class="mc-empty">暂未配置' + typeLabel(activeType) + '，在下方表单填写即可添加。</div>';
-      if (activeType === 'model3d' && !searching) {
-        // 3D 分类为空时，展示预置服务商卡片，点击即填入下方表单，避免「看不到任何 3D 模型」的困惑
+      // 【v6.2】搜索无命中：只提示，不进添加模式（清空搜索自动回到焦点模型）
+      if (searching) {
+        listEl.innerHTML = '<div class="mc-empty">未找到匹配「' + esc(q) + '」的模型配置，换个关键词试试。</div>';
+        _bindSearch(root);
+        return;
+      }
+      // 空分类无焦点可选：自动进添加模式渲染空表单（3D 分类附加预置服务商卡片）
+      addMode = true;
+      focusId = null;
+      var emptyHtml = '<div class="mc-empty">暂未配置' + typeLabel(activeType) + '，在下方表单填写即可添加。</div>';
+      if (activeType === 'model3d') {
+        // 3D 分类为空时，展示预置服务商卡片，点击即填入下方表单
         emptyHtml += '<div class="mc-3d-providers" data-mc-3d-providers>' + MODEL3D_PROVIDERS.map(function (p) {
           return '<button type="button" class="mc-3d-provider-card" data-mc-3d-pick="' + esc(p.id) + '" title="点击填入下方表单">' +
             '<strong>' + esc(p.name) + '</strong><span>' + esc(p.desc) + '</span></button>';
         }).join('') + '</div>';
       }
-      listEl.innerHTML = emptyHtml + (searching ? '' : renderAddCard());
+      listEl.innerHTML = emptyHtml + renderAddCard();
       _bindSearch(root);
       return;
     }
-    listEl.innerHTML = items.map(renderModelItem).join('') + (searching ? '' : renderAddCard());
+    // 焦点模型渲染：只渲染当前焦点单卡（无添加卡，添加走标题行「＋添加模型」）
+    var focusModel = items.filter(function (model) { return String(model.id) === String(focusId); })[0];
+    listEl.innerHTML = focusModel ? renderModelItem(focusModel) : '';
     _bindSearch(root);
   }
 
@@ -346,7 +563,9 @@
     var ownIds = (global.Models && typeof global.Models.modelIdsFor === 'function') ? global.Models.modelIdsFor(model) : (Array.isArray(model.modelIdOptions) ? model.modelIdOptions : []);
     var modelField = '<div class="mc-key-row"><select data-inline-field="modelId" style="flex:1;min-width:0;">' + selectOptions(ownIds, model.modelId) + '</select><button class="mc-eye-btn" type="button" data-act="id-add" title="添加模型 ID" aria-label="添加模型 ID">＋</button><button class="mc-eye-btn" type="button" data-act="id-del" title="删除当前选中的模型 ID" aria-label="删除模型 ID">－</button></div>';
     return '<article class="mc-item mc-item-expanded" data-id="' + id + '">' +
-      '<div class="mc-item-heading"><div><div class="mc-item-name">' + (locked ? '⚡ ' : '') + esc(model.name || '未命名模型') + (model.visible === false ? ' <span style="color:#999;font-size:12px;">[已隐藏·仅面板可见]</span>' : '') + (locked ? ' <span style="color:#e6a23c;font-size:12px;">[朱峰官方·受保护]</span>' : '') + '</div><div class="mc-item-meta"><span>' + esc(typeLabel(type)) + '</span><span>' + (model.imageGen ? '支持生图' : '') + (model.visionInput ? '<span>支持识图</span>' : '') + '<span>密钥 ' + esc(maskKey(model.apiKey)) + '</span></div></div>' +
+      // 【v6.4 去冗余】heading 不再重复模型名称与类型标签（顶部标题行 chips 已展示），只保留状态标识/特性标记
+      // 【2026-12-06 用户令】「密钥 ****」掩码文本无用，整体去掉（maskKey 随之删除）
+      '<div class="mc-item-heading"><div class="mc-item-status">' + (model.visible === false ? '<span style="color:#999;font-size:12px;">已隐藏·仅面板可见</span> ' : '') + (locked ? '<span style="color:#e6a23c;font-size:12px;">朱峰官方·受保护</span> ' : '') + (model.imageGen ? '<span style="color:#999;font-size:12px;">支持生图</span> ' : '') + (model.visionInput ? '<span style="color:#999;font-size:12px;">支持识图</span> ' : '') + '</div></div>' +
       (locked
         ? '<div class="mc-item-tools"><span style="color:#999;font-size:12px;">官方线路由朱峰统一管理</span></div>'
         : '<div class="mc-item-tools"><button class="mc-icon-btn" type="button" data-act="move-up" title="上移">⬆</button><button class="mc-icon-btn" type="button" data-act="move-down" title="下移">⬇</button><button class="mc-icon-btn" type="button" data-act="visible" title="' + (model.visible === false ? '显示此模型' : '隐藏此模型') + '" style="display:inline-flex;align-items:center;justify-content:center;">' + (model.visible === false
@@ -423,6 +642,9 @@
     Promise.resolve(global.Models.add(data)).then(function (result) {
       if (!result || !result.ok) { toast((result && result.error) || '添加失败', 'error'); if (button) { button.disabled = false; button.textContent = '💾 保存'; } return; }
       toast('✓ 已添加「' + data.name + '」（' + typeLabel(activeType) + '）');
+      // 【v6.2 焦点式布局】添加成功后焦点直落新模型，退出添加模式（拿不到新 id 时由 renderList 自动归一化）
+      addMode = false;
+      focusId = (result && result.data && result.data.id) ? String(result.data.id) : (result && result.id ? String(result.id) : null);
       renderList();
     }).catch(function (error) { toast('添加出错：' + error.message, 'error'); if (button) { button.disabled = false; button.textContent = '💾 保存'; } });
   }
@@ -634,15 +856,7 @@
     }).catch(function (error) { toast('测试出错：' + error.message, 'error'); }).then(function () { if (button) { button.disabled = false; button.textContent = original; } });
   }
 
-  function noticeFor(type) {
-    if (type === 'embedding') return '向量化模型：方便搜索的模型种类，可将文本转为向量，用于知识库检索、语义搜索和相似度匹配，是快速搜索知识库的底层支撑。';
-    if (type === 'vision') return '图片模型：允许生成和修改图片。输入文字描述即可创作画面，也可对已有图片进行编辑与再生成。';
-    if (type === 'video') return '视频模型：允许生成视频（文生视频/图生视频）。输入文字描述或提供参考图即可创作视频，可在此选择并设为默认视频生成渠道（如火山方舟 Seedance 2.0、智谱 CogVideoX-3）。';
-    if (type === 'types_vision') return '识图模型：可以"看清"图片和视频的具体内容，理解画面中的物体、文字与场景，常用于图片问答与内容分析。';
-    if (type === 'speech') return '语音模型：可以识别语音并转换为文字（语音转文字），也能把文字合成为自然流畅的语音（文字转语音）。';
-    if (type === 'model3d') return '3D 模型：图生3D/文生3D，上传图片或描述文字即可生成可雕刻的 3D 模型（GLB/OBJ/STL）。推荐 Tripo（tripo3d.ai，注册后在控制台申请 API Key 填入本面板），也可对接 Meshy、Rodin 等同类 3D 大模型接口。';
-    return '语言模型：你可以创建一个大模型设置，连通到该模型后直接和它进行对话。可用于聊天、智能体和工具调用，建议选择 GLM-5.3-Flash——目前很划算，速度也很快。';
-  }
+  /* noticeFor 分类说明文案已废弃（v6.3 去冗余：设置面板不再显示分类说明文字） */
 
   // ---------- 思考强度档位 ＋/－ 增删 ----------
   // ＋：弹窗输入一个新的档位文本，保存到该模型的 reasoningLevels
@@ -746,7 +960,7 @@
       var eyeBtn = event.target.closest('[data-mc-eye]');
       if (eyeBtn) { toggleType(eyeBtn.getAttribute('data-mc-eye')); renderList(); return; }
       var typeTab = event.target.closest('[data-mc-type]');
-      if (typeTab) { activeType = typeTab.getAttribute('data-mc-type'); editingId = null; editingModelIds = []; hideEditor(); renderList(); return; }
+      if (typeTab) { activeType = typeTab.getAttribute('data-mc-type'); editingId = null; editingModelIds = []; activeGroup = '全部'; hideEditor(); addMode = false; focusId = null; renderList(root); return; }
       // 3D 预置服务商卡片：点击把该服务商的名称/接口/模型 ID 填入下方添加表单
       var providerCard = event.target.closest('[data-mc-3d-pick]');
       if (providerCard) {
@@ -763,8 +977,26 @@
         }
         return;
       }
-      if (event.target.closest('[data-mc-add]')) { openEditor(null); return; }
-      if (event.target.closest('[data-mc-cancel]')) { hideEditor(); return; }
+      // 【v6.2 焦点式布局】标题行模型chip：点击切换焦点配置（不进编辑器）；
+      // 搜索态命中跨分类模型时同步切分类，保证新分类 items 含焦点模型
+      var focusChip = event.target.closest('[data-mc-focus]');
+      if (focusChip) {
+        var fid = focusChip.getAttribute('data-mc-focus');
+        if (searchQuery) {
+          var crossModel = listCache.filter(function (m) { return String(m.id) === String(fid); })[0];
+          if (crossModel) activeType = modelType(crossModel);
+        }
+        if (addMode || String(fid) !== String(focusId || '')) {
+          addMode = false;
+          focusId = fid;
+          hideEditor();
+          renderList(root);
+        }
+        return;
+      }
+      // 【v6.2 焦点式布局】「＋添加模型」：焦点区切换为空表单（不再打开顶部编辑面板）
+      if (event.target.closest('[data-mc-add]')) { addMode = true; focusId = null; hideEditor(); renderList(root); return; }
+      if (event.target.closest('[data-mc-cancel]')) { hideEditor(); addMode = false; focusId = null; renderList(root); return; }
       if (event.target.closest('[data-mc-save]')) { saveEditor(); return; }
       if (event.target.closest('[data-mc-key-toggle]')) { var input = $('[data-mc-field="apiKey"]', root); if (input) { if (input.type === 'password') { Promise.resolve(_revealMaskedKey(input, event.target.closest('[data-mc-key-toggle]'))).then(function () { input.type = 'text'; event.target.closest('[data-mc-key-toggle]').classList.add('is-shown'); }); } else { input.type = 'password'; event.target.closest('[data-mc-key-toggle]').classList.remove('is-shown'); } } return; }
       if (event.target.closest('[data-mc-id-add]')) { var selAdd = $('[data-mc-field="modelId"]', root); addModelIdPrompt(selAdd, editingId || editingModelIds); return; }
@@ -782,6 +1014,23 @@
       if (reStepBtn) { var reItem = reStepBtn.closest('.mc-item-expanded'); if (reItem) { var reSel = reItem.querySelector('select[data-inline-field="reasoningEffort"]'); if (reStepBtn.getAttribute('data-act') === 're-add') addReasoningLevel(reSel, reItem.getAttribute('data-id')); else removeSelectedReasoningLevel(reSel, reItem.getAttribute('data-id')); } return; }
       if (event.target.closest('[data-mc-new-re-add], [data-mc-new-re-del]')) { var reCard = event.target.closest('[data-mc-add-card]'); if (reCard) { var reSel2 = reCard.querySelector('select[data-mc-new-field="reasoningEffort"]'); var tmp = cardTempLevels(reCard, reSel2); if (event.target.closest('[data-mc-new-re-add]')) addReasoningLevel(reSel2, tmp); else removeSelectedReasoningLevel(reSel2, tmp); } return; }
       var action = event.target.closest('button[data-act]');
+      // 【v6 分组标签】分组按钮无 data-act，必须放在 data-act 兜底 return 之前处理
+      var grpBtn = event.target.closest('[data-mc-group]');
+      if (grpBtn) { activeGroup = grpBtn.getAttribute('data-mc-group'); renderList(root); return; }
+      if (event.target.closest('[data-mc-group-manage]')) {
+        var members = listCache.filter(function (m) { return modelType(m) === activeType && !(isZfOfficial(m) || (m && m.isOfficial === true)) && groupTitleOf(m) === activeGroup; });
+        if (activeGroup === '全部' || !members.length) { toast('请先在上方选中一个分组再重命名', 'info'); return; }
+        if (global.ConfirmDialog && typeof global.ConfirmDialog.confirm === 'function') {
+          global.ConfirmDialog.confirm({ title: '重命名分组「' + activeGroup + '」', message: '将逐个修改该分组 ' + members.length + ' 个模型的「模型标题」。确定开始？' }).then(function (okFlag) {
+            if (!okFlag) return;
+            renameGroupMembers(members.slice());
+          }).catch(function () {});
+        } else {
+          renameGroupMembers(members.slice());
+        }
+        return;
+      }
+      if (event.target.closest('[data-mc-group-import]')) { openImportDialog(); return; }
       if (!action) return;
       if (addCard && action.getAttribute('data-act') === 'save') { /* fallthrough */ }
       var item = action.closest('.mc-item-expanded');
@@ -821,6 +1070,30 @@
       var next = event.key === 'ArrowRight' ? (current + 1) % tabs.length : (current - 1 + tabs.length) % tabs.length;
       tabs[next].focus();
       tabs[next].click();
+    });
+  }
+
+  // 【v6 分组标签】分组重命名执行器：弹系统样式输入弹窗逐个修改成员的模型标题，
+  // 全部改完后 activeGroup 跟随新名并重渲染
+  function renameGroupMembers(queue) {
+    if (!queue || !queue.length) {
+      renderList();
+      return;
+    }
+    var m = queue.shift();
+    var next = function () { renameGroupMembers(queue); };
+    var ask = (typeof ConfirmDialog !== 'undefined' && ConfirmDialog.prompt)
+      ? ConfirmDialog.prompt({ title: '分组标题', message: '模型「' + (m.name || '') + '」的分组标题：', value: groupTitleOf(m) })
+      : (typeof _dlgPrompt === 'function' ? _dlgPrompt('模型「' + (m.name || '') + '」的分组标题：', groupTitleOf(m)) : null);
+    if (!ask) { next(); return; }   // 弹窗组件缺失：沿用原标题跳过弹窗
+    ask.then(function (v) {
+      if (v === null) { next(); return; }   // 取消 → 跳过该条继续
+      v = String(v).trim();
+      if (v && v !== groupTitleOf(m) && global.Models && typeof global.Models.update === 'function') {
+        Promise.resolve(global.Models.update(m.id, { title: v })).then(next).catch(next);
+        return;
+      }
+      next();
     });
   }
 

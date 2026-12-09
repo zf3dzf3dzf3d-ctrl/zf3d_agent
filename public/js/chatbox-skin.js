@@ -52,6 +52,23 @@
         /* 大师皮肤：存储统一归一为 master，落 DOM 时按当前主题解析为 ink/paperwhite */
         var resolved = resolveSkin(id);
         var store = (id === 'ink' || id === 'paperwhite') ? 'master' : (id || '');
+        /* 【FPS攻坚·batch3 2026-12-05 alpha】no-op 快路径：body 与全部 .chatbox 已带目标皮肤时
+           跳过 DOM 写入遍历（MO 补挂路径常态是「全已涂装」）；持久化仍按 silent 语义执行。 */
+        var _noop = false;
+        try {
+            _noop = resolved
+                ? (document.body.getAttribute('data-skin') === resolved &&
+                   !document.querySelector('.chatbox:not([data-skin="' + resolved + '"])'))
+                : (!document.body.hasAttribute('data-skin') &&
+                   !document.querySelector('.chatbox[data-skin]'));
+        } catch (eN) { _noop = false; }
+        if (_noop) {
+            if (!opts || !opts.silent) {
+                try { localStorage.setItem(KEY, store); } catch (e) {}
+                try { if (window.UserSettings && typeof UserSettings.set === 'function') UserSettings.set('zf_chatbox_skin', store); } catch (e) {}
+            }
+            return;
+        }
         if (resolved) document.body.setAttribute('data-skin', resolved);
         else document.body.removeAttribute('data-skin');
         /* 阶段2: data-skin 下沉——同步挂到每个角色框，全局面板不再经过 body 皮肤 */
@@ -123,6 +140,7 @@ function inject() {
         // 改为：rAF 节流 + 只监听新增节点（childList 不含 characterData 场景已由 childList 覆盖），
         // 并且仅当新增节点包含/是 .chatbox-header 时才处理。
         var _moPending = false;
+        var _lastSkinApply = 0;
         var mo = new MutationObserver(function (muts) {
             if (_moPending) return;
             // 快速过滤：本次变更里若没有任何新增元素节点则直接跳过
@@ -136,9 +154,14 @@ function inject() {
                 _moPending = false;
                 /* 【样式一致性修复 2026-12】新建/恢复的对话框补挂当前皮肤 data-skin。
                    根因：applySkin 只在启动时执行一次，之后动态创建的 .chatbox 拿不到
-                   data-skin，导致画布上「启动时旧框带皮肤、新框默认」两种样式混存。 */
-                try { applySkin(getSkin(), { silent: true }); } catch (e) {}
+                   data-skin，导致画布上「启动时旧框带皮肤、新框默认」两种样式混存。
+                   【FPS攻坚·batch3 2026-12-05 alpha】顺序反转：先查有无新 header，没有就不跑
+                   全量 applySkin（3 段查询+每窗写属性）——流式风暴期本回调高频触发而新框稀有，
+                   砍掉 95%+ 空转；5s 兜底强制刷一次，防极低速场景（header 未及渲染）漏涂。 */
                 var headers = document.querySelectorAll('.chatbox-header:not([data-skin-attached])');
+                var _skNow = Date.now();
+                if (!headers.length && _skNow - _lastSkinApply < 5000) return;
+                try { applySkin(getSkin(), { silent: true }); _lastSkinApply = _skNow; } catch (e) {}
                 if (!headers.length) return;
                 headers.forEach(function (h) { h.setAttribute('data-skin-attached', '1'); attach(h); });
             });

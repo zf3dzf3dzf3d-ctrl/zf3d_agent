@@ -2,12 +2,44 @@
   "id": "route.games",
   "name": "i游戏域路由实现（T2.4 试点）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "tool",
-  "entry": { "py": "main.py" },
-  "capabilities": ["http.route", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "route_games",
   "depends": [],
   "description": "策划案v4 T2.4 首个实现体迁移试点：games 六端点的路由函数与实现体自 mixin_games/domain_games 迁入本插件（逐行等价搬运，self→handler）。禁用=回注册栈恢复 domain_games 静态接线（restore 语义）；共享服务面（_steam_*/_cache_get 等）暂经 handler 调用，T5 存储收口后随实现体下沉",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.games/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:29cd9b7c28a460b4dc25a6bf22a1a5d801af8f8f84267d13b4e290ca05627794",
+    "sig": "WE/TET9Z5xI0xC8j8UBOPMxa+RGLQFS7lfnN+GVdG50ucad4A8JIX/R/tL6xXNtHwMfx/UMpkXBroyFdazPABA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

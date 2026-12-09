@@ -110,6 +110,13 @@ def _get_config_value(category, key, default=''):
         return default
 
 
+def is_heartbeat_enabled():
+    """心跳独立开关（issue#83②，2026-11-26）。
+    默认关（OFF）：出厂未配置即不外传任何数据（machine_id/version/logged_in 也不传）。
+    用户须显式写入 app_data(zf3d, heartbeat_enabled)='1' 才开启。"""
+    return str(_get_config_value('zf3d', 'heartbeat_enabled', '') or '') == '1'
+
+
 def _get_login_status():
     """从数据库读取登录状态，返回 (logged_in, username, user_id)
 
@@ -168,10 +175,17 @@ def _send_heartbeat():
     【隐私整改 2026-11-05】最小化载荷：只报 version/logged_in/匿名ID。
     username/user_id/models_json(完整模型配置含自填endpoint)/projects_json(项目名)
     不再默认上报；仅当用户在设置页明确开启 chat_sync_enabled 且已登录时，
-    才随心跳附 username（用于网站端显示在线状态）。"""
+    才随心跳附 username（用于网站端显示在线状态）。
+    【issue#83② 2026-11-26】双重闸门：heartbeat_enabled 总开关(默认关) + api_key。
+    docstring 原文「仅当开启 chat_sync_enabled 且已登录时才上报」与旧代码不符，
+    现行为为真：开关关 or 未配 key => 直接 return False，零外传。"""
     api_key = _get_config_value('zf3d', 'heartbeat_api_key', '')
     if not api_key:
         return False  # 未配置 api_key，跳过（不再回退默认 key）
+    # 【issue#83② 2026-11-26】心跳独立总开关：默认关。用户未显式开启 heartbeat_enabled
+    # 时绝不外传任何数据（即使残留了历史 api_key 也不上报 machine_id/version）。
+    if not is_heartbeat_enabled():
+        return False
 
     logged_in, username, user_id = _get_login_status()
     share_identity = _get_config_value('zf3d', 'chat_sync_enabled', '') == '1' and logged_in
@@ -197,6 +211,17 @@ def _send_heartbeat():
 
         # [SSL 2026-11-02] 改走 _shared 统一证书校验（含 ssl_verify 开关），不再硬编码禁验
         from routes import _shared as _sh
+
+        # 【fix2#11b P0#11 2026-12-04】急停开关：KILL_SWITCH 在位时心跳外发直接中止
+        # （心跳外发 machine_id/登录状态，拉闸即停，不走到网络层）
+        try:
+            from kill_switch import is_on as _ks_on
+            if _ks_on():
+                _dbg('[zf3d-heartbeat] KILL_SWITCH 在位，心跳上报中止')
+                return False
+        except ImportError as _e:
+            _dbg('[zf3d-heartbeat] 急停模块不可用，fail-closed 中止心跳上报（红线2a）: %r' % (_e,))
+            return False
 
         resp_body = ''
         try:
@@ -280,6 +305,7 @@ def get_heartbeat_status():
         'machine_id': _MACHINE_ID,
         'api_key_configured': bool(api_key),
         'api_key_masked': f'{api_key[:4]}****{api_key[-4:]}' if len(api_key) > 8 else ('****' if api_key else ''),
+        'enabled': is_heartbeat_enabled(),  # issue#83②：独立开关状态，供设置页展示
         'running': _heartbeat_running,
         'interval': HEARTBEAT_INTERVAL,
         'website': ZF3D_WEBSITE,

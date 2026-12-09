@@ -2,15 +2,36 @@
   "id": "tool.template-scaffold",
   "name": "插件脚手架模板（复制我，别改我）",
   "version": "0.1.0",
-  "spec": 1,
+  "spec": 3,
   "type": "tool",
-  "entry": { "py": "main.py" },
-  "capabilities": ["tool.register", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "",
   "depends": [],
   "config": {
-    "greeting": { "default": "你好，插件世界" }
+    "greeting": {
+      "default": "你好，插件世界"
+    }
   },
   "description": "PFD 流程起点：复制整个 _template 目录为 plugins/<分类>.<名称>/，改 manifest 的 id/name/type/capabilities/provides，再改 main.py。本目录以 _ 开头，内核扫描时跳过、门禁豁免。",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:3d848fcd3a776713f0126e13bbf8ae2cb109c6737ed1df73bb4f97e136c93903",
+    "sig": "0VwFBQRERkUj3/+jg46tA9lFXzJDHXHF74wwjkA11lqA1CAok/MrODnuUgzAvlpKgvwC7RVQwTB+NTr/H2x0Dw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "log.write"
+  ],
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "registers-tools",
+      "writes-logs"
+    ]
+  }
 }

@@ -61,6 +61,13 @@
         },
 
         // ===== SSE 连接 =====
+        // 【6.3 出厂适配】热重载引擎默认关闭（官方设计：hot_reload.py 头注释，
+        // 开关在 private/port.json "hot_reload":true 或环境变量 ZF_HOT_RELOAD=1）。
+        // 引擎关闭时 /api/hot-reload/sse 返回 503，EventSource 无条件重连会造成
+        // 控制台 503 刷屏。改为：先探测 status 端点，ok:false 就待机不建 SSE，
+        // 每 30s 探活兜底——引擎一旦开启自动接入，行为与母体一致。
+        _standby: false,  // 引擎未启动时置 true，暂停 SSE 重连风暴
+
         _connect() {
             // 清理旧的 EventSource 和排队的 timer（防止多路并存/重入）
             if (this._sse) {
@@ -72,6 +79,32 @@
                 this._reconnectTimer = null;
             }
 
+            // 引擎关→不建 SSE：探测失败或 ok:false 都算引擎未启动，进入待机
+            try {
+                fetch('/api/hot-reload/status', { cache: 'no-store' })
+                    .then(r => r.json())
+                    .then(j => {
+                        if (j && j.ok) {
+                            this._standby = false;
+                            this._openSse();
+                        } else {
+                            this._standby = true;
+                            this._setStatus('standby');
+                        }
+                    })
+                    .catch(() => {
+                        // status 都不通：后端可能整体未起，维持待机等探活
+                        this._standby = true;
+                        this._setStatus('standby');
+                    });
+            } catch (e) {
+                this._standby = true;
+                this._setStatus('standby');
+            }
+        },
+
+        // 实际建立 SSE 连接（仅引擎确认启动后调用）
+        _openSse() {
             try {
                 this._sse = new EventSource('/api/hot-reload/sse');
 

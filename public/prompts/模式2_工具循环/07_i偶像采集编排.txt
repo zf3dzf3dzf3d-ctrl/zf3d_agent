@@ -2,7 +2,7 @@
 
 目标：把"以人物为中心的图/视频/资料"自动归集进本地私有档案馆 private/idols/。这是"提示词即功能"——你本身已握着搜图接口、浏览器扒站、写档案三把工具，按下面流程编排即可，不需要另找功能入口。
 
-## 后端接口真源（routes/mixin_idol.py，本机 http://127.0.0.1:8620）
+## 后端接口真源（routes/mixin_idol.py，本机 http://127.0.0.1:8630）
 - GET  /api/iimage/search?wd=关键词[&page=1][&site=id]  → 搜图，返回 {ok,total,list:[{id,source,url,thumb,w,h,tags,rating}]}，url 为 https 原图直链
 - POST /api/idol/save        {id, confirmed:"true", profile:{name,aliases[],tags[],avatar}, sources[]?}  → 建档/改档（写操作，必带 confirmed:"true"）
 - POST /api/idol/media/add    {id, item:{type, url, thumb?, title?, source_site?, source_url?, tags[]?, note?}}  → 追加媒体；type=image 且 url 为 https 时**自动下载落盘**到 private/idols/<id>/images/，返回 archived:true；type=video 只存播放指针 playVia=ivideo 不下载

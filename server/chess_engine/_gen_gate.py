@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """gen_gate.py — 程序化生成闸门脚本，避免手写笔误。生成后立即执行验证。"""
-import io, sys
+import io, os, sys
 from util_log import get_logger
 
 log = get_logger('_gen_gate')
@@ -10,9 +10,9 @@ CODE = r'''# -*- coding: utf-8 -*-
 """gate.py — i棋·象棋/围棋机器闸门（自动生成，勿手改）
 象棋规则用例 + 自对弈30局；围棋规则用例 + 自对弈20局。
 全过 GATE_PASS(退出0)，失败 GATE_FAIL(退出1)。"""
-import sys, io, time, random
+import sys, io, os, time, random
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-sys.path.insert(0, r'E:\朱峰智能体无限\朱峰社区智能体无限_6.0.0\server\chess_engine')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 【盘符治理 2026-12-05 alpha】生成器内嵌 6.0.0 绝对路径→自身目录
 import cchess, go_engine
 
 fails = []
@@ -133,7 +133,7 @@ if fails:
 print('GATE_PASS')
 '''
 
-out = r'E:\朱峰智能体无限\朱峰社区智能体无限_6.0.0\server\chess_engine\gate.py'
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gate.py')  # 【盘符治理 2026-12-05 alpha】输出落自身目录
 with io.open(out, 'w', encoding='utf-8') as f:
     f.write(CODE)
 log.info('%s %s', 'written:', out)

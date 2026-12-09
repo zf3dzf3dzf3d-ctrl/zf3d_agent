@@ -81,8 +81,8 @@ def _scan():
     except OSError:
         entries = []
     for name in sorted(entries):
-        if name.startswith('_') or name.startswith('.'):
-            continue
+        if name.startswith('_') or name.startswith('.') or name.endswith('.bak') or '.bak.' in name:
+            continue  # 2026-12-02 delta 加固：备份目录（.bak/.bak.时间戳）不得混入模式扫描
         mdir = os.path.join(_MODES_DIR, name)
         mpath = os.path.join(mdir, 'manifest.json')
         if not os.path.isfile(mpath):

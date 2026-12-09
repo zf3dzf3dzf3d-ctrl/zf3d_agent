@@ -59,11 +59,13 @@
         selectNote(n.id);
       });
       it.querySelector('.zfn-del').addEventListener('click', function () {
-        if (!confirm('删除「' + (n.title || '未命名') + '」？')) return;
-        apiSave({ id: n.id, deleted: true }).then(function () {
-          notes = notes.filter(function (x) { return x.id !== n.id; });
-          if (curId === n.id) curId = notes.length ? notes[0].id : null;
-          renderAll();
+        _dlgConfirm('删除「' + (n.title || '未命名') + '」？').then(function (ok) {
+          if (!ok) return;
+          apiSave({ id: n.id, deleted: true }).then(function () {
+            notes = notes.filter(function (x) { return x.id !== n.id; });
+            if (curId === n.id) curId = notes.length ? notes[0].id : null;
+            renderAll();
+          });
         });
       });
       list.appendChild(it);

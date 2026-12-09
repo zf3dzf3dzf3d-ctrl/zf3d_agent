@@ -9,6 +9,8 @@ zf_identity.py — 朱峰通道「可信身份票」与内部接口共享密钥�
           还能命中 free_usernames 白名单免账。
   [意见2] ai_proxy.py 的 /internal/* 只判来源 IP，private/port.json 的
           auth_token 为空且无强制校验，等于本机裸调即可充值/扣费/取令牌。
+          （历史背景·已修复：security.py 2026-11-30 起空 token 自动生成
+          + 持久化 + /internal/* 强制校验，此洞已闭合，勿再当活洞排查）
 
 本模块提供三样东西：
   1. internal_secret()      —— 内部接口共享密钥（首次运行自动生成，权限 0600）

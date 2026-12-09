@@ -5,6 +5,15 @@
 import json
 import time
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'work_order handler',
+}
+
 TOOL_NAME = 'work_order'
 
 CATEGORY = 'work_order'

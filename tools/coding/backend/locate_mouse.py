@@ -12,6 +12,15 @@ import ctypes.wintypes
 import time
 
 
+TOOL_META = {
+    'capability': ['process'],
+    'risk': 'medium',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'locate_mouse handler',
+}
+
+
 TOOL_NAME = 'locate_mouse'
 
 user32 = ctypes.windll.user32

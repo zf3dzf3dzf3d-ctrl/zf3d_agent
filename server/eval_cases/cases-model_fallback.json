@@ -1,0 +1,66 @@
+[
+  {"id": "mf-classify-4xx-fatal", "category": "tools", "desc": "4xx 客户端错误→fatal（重试无意义）；404→try_fallback（模型不存在换备用）",
+   "steps": [
+     {"name": "mk", "op": "construct", "module": "_mf_fixtures", "class": "MakeErr"},
+     {"name": "e400", "op": "call_method", "target": "mk", "method": "http_error", "args": [400, "Bad Request", {}]},
+     {"name": "c400", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "e400"}]},
+     {"name": "e401", "op": "call_method", "target": "mk", "method": "http_error", "args": [401, "Unauthorized", {}]},
+     {"name": "c401", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "e401"}]},
+     {"name": "e404", "op": "call_method", "target": "mk", "method": "http_error", "args": [404, "Not Found", {}]},
+     {"name": "c404", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "e404"}]}
+   ],
+   "asserts": [
+     {"path": "c400/$", "type": "equals", "value": "fatal"},
+     {"path": "c401/$", "type": "equals", "value": "fatal"},
+     {"path": "c404/$", "type": "equals", "value": "try_fallback"}
+   ]},
+  {"id": "mf-429-retry-after", "category": "tools", "desc": "429 限流→retryable_same 同模型重试；Retry-After 头秒数正确解析，无头→None（falsy）",
+   "steps": [
+     {"name": "mk", "op": "construct", "module": "_mf_fixtures", "class": "MakeErr"},
+     {"name": "e429", "op": "call_method", "target": "mk", "method": "http_error", "args": [429, "Too Many Requests", {"Retry-After": "7"}]},
+     {"name": "c429", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "e429"}]},
+     {"name": "ra7", "op": "call", "module": "model_fallback", "func": "retry_after_seconds", "args": [{"$ref": "e429"}]},
+     {"name": "e429b", "op": "call_method", "target": "mk", "method": "http_error", "args": [429, "Too Many Requests", {}]},
+     {"name": "ra_none", "op": "call", "module": "model_fallback", "func": "retry_after_seconds", "args": [{"$ref": "e429b"}]}
+   ],
+   "asserts": [
+     {"path": "c429/$", "type": "equals", "value": "retryable_same"},
+     {"path": "ra7/$", "type": "equals", "value": 7},
+     {"path": "ra_none/$", "type": "falsy", "value": true}
+   ]},
+  {"id": "mf-5xx-retryable", "category": "tools", "desc": "5xx 服务端错误→retryable_same（同模型退避重试）",
+   "steps": [
+     {"name": "mk", "op": "construct", "module": "_mf_fixtures", "class": "MakeErr"},
+     {"name": "e500", "op": "call_method", "target": "mk", "method": "http_error", "args": [500, "Internal Server Error", {}]},
+     {"name": "c500", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "e500"}]},
+     {"name": "e503", "op": "call_method", "target": "mk", "method": "http_error", "args": [503, "Service Unavailable", {}]},
+     {"name": "c503", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "e503"}]}
+   ],
+   "asserts": [
+     {"path": "c500/$", "type": "equals", "value": "retryable_same"},
+     {"path": "c503/$", "type": "equals", "value": "retryable_same"}
+   ]},
+  {"id": "mf-network-fallback", "category": "tools", "desc": "网络层故障（URLError 含超时文案）→try_fallback 换备用；未知异常兜底 fatal 不瞎重试",
+   "steps": [
+     {"name": "mk", "op": "construct", "module": "_mf_fixtures", "class": "MakeErr"},
+     {"name": "dns", "op": "call_method", "target": "mk", "method": "url_error", "args": ["dns fail"]},
+     {"name": "cdns", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "dns"}]},
+     {"name": "tmo", "op": "call_method", "target": "mk", "method": "url_error", "args": ["timed out"]},
+     {"name": "ctmo", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "tmo"}]},
+     {"name": "ve", "op": "call_method", "target": "mk", "method": "value_error", "args": ["boom"]},
+     {"name": "cve", "op": "call", "module": "model_fallback", "func": "classify_error", "args": [{"$ref": "ve"}]}
+   ],
+   "asserts": [
+     {"path": "cdns/$", "type": "equals", "value": "try_fallback"},
+     {"path": "ctmo/$", "type": "equals", "value": "try_fallback"},
+     {"path": "cve/$", "type": "equals", "value": "fatal"}
+   ]},
+  {"id": "mf-health-scores-parse", "category": "tools", "desc": "健康度分表可解析出真实打分（BB89①降级健康度动态排序的回归锚：本机 fallback 事件日志非空即有分）",
+   "steps": [
+     {"name": "hs", "op": "call", "module": "model_fallback", "func": "_health_scores"}
+   ],
+   "asserts": [
+     {"path": "hs/$", "type": "type", "value": "dict"},
+     {"path": "hs/$", "type": "len_gte", "value": 1}
+   ]}
+]

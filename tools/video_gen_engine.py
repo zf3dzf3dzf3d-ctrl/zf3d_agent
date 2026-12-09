@@ -30,6 +30,27 @@ from util_log import get_logger
 log = get_logger('video_gen_engine')
 TOOL_NAME = 'video_gen'
 
+
+def _gated_urlopen(req, timeout=15, text=''):
+    """出域统一闸口薄壳：确保 server/ 在 sys.path 后委托 util_net_guard.gated_urlopen（红线6/2a）。"""
+    import os as _os, sys as _sys, urllib.error as _ue
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    _root = _here
+    for _ in range(4):
+        if _os.path.isdir(_os.path.join(_root, 'server')):
+            break
+        _root = _os.path.dirname(_root)
+    _srv = _os.path.join(_root, 'server')
+    for _p in (_root, _srv):
+        if _p not in _sys.path:
+            _sys.path.insert(0, _p)
+    try:
+        from util_net_guard import gated_urlopen as _g
+    except Exception as _e:
+        # fail-closed：闸组件不可用时不允许裸连，直接拒绝出网（红线 2a）
+        raise _ue.URLError('[egress] 闸不可用，fail-closed 拒绝: %r' % (_e,))
+    return _g(req, timeout=timeout, text=text or '', actor='video_gen_engine')
+
 # ===================== 配置读取 =====================
 
 def _project_root():
@@ -161,7 +182,7 @@ def _zhipu_generate(cfg, prompt, duration, size, quality='quality',
     try:
         req = urllib.request.Request(ep + '/videos/generations',
                                      data=json.dumps(payload).encode(), headers=headers)
-        r = json.load(urllib.request.urlopen(req, timeout=30))
+        r = json.load(_gated_urlopen(req, timeout=30, text=(prompt or '')[:400]))
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', 'ignore')[:400]
         return {'ok': False, 'error': '智谱提交失败 HTTP %s: %s' % (e.code, detail), 'provider': 'zhipu'}
@@ -181,7 +202,7 @@ def _zhipu_generate(cfg, prompt, duration, size, quality='quality',
         time.sleep(5)
         try:
             req = urllib.request.Request(url_ep, headers={'Authorization': 'Bearer ' + cfg['key']})
-            rr = json.load(urllib.request.urlopen(req, timeout=20))
+            rr = json.load(_gated_urlopen(req, timeout=20, text=('zhipu轮询:' + str(task_id))[:200]))
         except Exception:
             continue   # 轮询中单次查询失败不中断（下轮重试）
         st = rr.get('task_status')
@@ -217,7 +238,7 @@ def _sf_generate(cfg, prompt, duration, size, wait=True, timeout=600, fps=30, im
     try:
         req = urllib.request.Request(ep + '/video/submit',
                                      data=json.dumps(payload).encode(), headers=headers)
-        r = json.load(urllib.request.urlopen(req, timeout=30))
+        r = json.load(_gated_urlopen(req, timeout=30, text=(prompt or '')[:400]))
     except urllib.error.HTTPError as e:
         return {'ok': False, 'error': '硅基流动提交失败 HTTP %s: %s' % (e.code, e.read().decode('utf-8', 'ignore')[:300]),
                 'provider': 'siliconflow'}
@@ -233,7 +254,7 @@ def _sf_generate(cfg, prompt, duration, size, wait=True, timeout=600, fps=30, im
         time.sleep(6)
         try:
             req = urllib.request.Request(ep + '/video/status?requestId=' + rid, headers=headers)
-            rr = json.load(urllib.request.urlopen(req, timeout=20))
+            rr = json.load(_gated_urlopen(req, timeout=20, text=('siliconflow状态:' + str(rid))[:200]))
         except Exception:
             continue
         st = rr.get('status')
@@ -263,7 +284,7 @@ def _ark_generate(cfg, prompt, duration, size, wait=True, timeout=600, fps=30, i
     try:
         req = urllib.request.Request(ep + '/contents/generations/tasks',
                                      data=json.dumps(payload).encode(), headers=headers)
-        r = json.load(urllib.request.urlopen(req, timeout=30))
+        r = json.load(_gated_urlopen(req, timeout=30, text=(prompt or '')[:400]))
     except urllib.error.HTTPError as e:
         body = e.read().decode('utf-8', 'ignore')[:400]
         hint = '（注意：方舟"计划/Coding Plan"类 key 需走 /api/plan/v3/ 通道，标准 key 走 /api/v3/）' \
@@ -281,7 +302,7 @@ def _ark_generate(cfg, prompt, duration, size, wait=True, timeout=600, fps=30, i
         time.sleep(8)
         try:
             req = urllib.request.Request(ep + '/contents/generations/tasks/' + tid, headers=headers)
-            rr = json.load(urllib.request.urlopen(req, timeout=20))
+            rr = json.load(_gated_urlopen(req, timeout=20, text=('ark轮询:' + str(tid))[:200]))
         except Exception:
             continue
         st = rr.get('status')
@@ -325,7 +346,7 @@ def _minimax_generate(cfg, prompt, duration, size, wait=True, timeout=600, fps=3
         payload['first_frame_image'] = image_url
     try:
         req = urllib.request.Request(ep, data=json.dumps(payload).encode('utf-8'), headers=headers)
-        r = json.load(urllib.request.urlopen(req, timeout=40))
+        r = json.load(_gated_urlopen(req, timeout=40, text=(prompt or '')[:400]))
     except urllib.error.HTTPError as e:
         try:
             body = e.read().decode('utf-8', 'ignore')[:400]
@@ -349,7 +370,7 @@ def _minimax_generate(cfg, prompt, duration, size, wait=True, timeout=600, fps=3
         time.sleep(6)
         try:
             req = urllib.request.Request(query + '?task_id=' + str(task_id), headers=headers)
-            rr = json.load(urllib.request.urlopen(req, timeout=25))
+            rr = json.load(_gated_urlopen(req, timeout=25, text=('minimax查询:' + str(task_id))[:200]))
         except Exception:
             continue
         st = str(rr.get('status') or '').lower()
@@ -419,7 +440,7 @@ def generate_video_from_task(task_id, provider='zhipu'):
         try:
             req = urllib.request.Request('https://open.bigmodel.cn/api/paas/v4/async-result/' + task_id,
                                          headers={'Authorization': 'Bearer ' + key})
-            rr = json.load(urllib.request.urlopen(req, timeout=20))
+            rr = json.load(_gated_urlopen(req, timeout=20, text=('zhipu任务结果:' + str(task_id))[:200]))
         except Exception as e:
             return {'ok': False, 'error': str(e)}
         if rr.get('task_status') == 'SUCCESS':

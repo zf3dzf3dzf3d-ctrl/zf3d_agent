@@ -2,7 +2,8 @@
 """F4 git 历史泄漏专项报告生成器（只报告，不改写历史）"""
 import json, subprocess, os, sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-ROOT = r'E:\朱峰智能体无限\朱峰社区智能体无限_6.0.0'
+# 【盘符治理 2026-12-05 alpha】旧版写死 6.0.0 安装目录，改为本项目根 + env 覆盖
+ROOT = os.environ.get('ZF_F4_REPORT_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
 
 d = json.load(open('private/隐私台账.json', encoding='utf-8'))
@@ -10,7 +11,7 @@ tracked = [i for i in d['items'] if i.get('git_tracked')]
 rows = []
 for i in tracked:
     r = subprocess.run(['git', 'log', '--all', '--follow', '--format=%h %ad',
-                        '--date=short', '--', i['path']], capture_output=True, text=True)
+                        '--date=short', '--', i['path']], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
     ls = [l for l in r.stdout.strip().splitlines() if l]
     rows.append((i.get('risk') or 'low', i.get('app') or '-', i['path'], ls[-1] if ls else '?'))
 

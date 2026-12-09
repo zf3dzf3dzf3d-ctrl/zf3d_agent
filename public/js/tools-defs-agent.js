@@ -96,7 +96,8 @@ window.registerToolDefs({
                 "disable_tool",
                 "unregister_tool",
                 "list_tools",
-                "call_tool"
+                "call_tool",
+                "batch"
               ],
               "description": "操作类型：create=新建对话，close=关闭对话（chat_id='self'+last_step:true=关发起方自己），move=移动对话位置，send=向对话发送消息，list=列出所有对话，arrange=按状态排列所有对话为一排，pipeline=部署画布流水线（mermaid→真实对话节点编排），wait=异步等待目标对话空闲/回复完成（chat_id必填），review=给目标对话派 count 个审核窗（chat_id+count，错峰600ms建窗，gather默认true自动回收；返回 data.batch_start=本批次时间下界，请透传给 review_wait 以隔离历史审核）；review_wait=轮询取审核结论（chat_id，可选 batch_start/timeout_ms/pass_score/excerpt_chars，返回 pairs+score_history+min_score+passed_all+need_rework+autoloop_active+last_excerpt；全 passed 才 success，revising/modified/failed/suspended 属已出结论会提前回报不再空等；need_rework>0 且 autoloop_active=true 时返工非终局，须沿用同一 batch_start 再次 review_wait 等自动重审出终局 passed，勿直接关链），macro_save=保存宏(name+steps数组)，macro_list=列出宏库，macro_run=运行宏(name+params参数替换)，macro_delete=删除宏(name)，register_tool=注册自定义JS工具(name+desc+params+code，可dry_run:true沙箱试运行)，approve_tool=审核启用(name+approved:true)，disable_tool=禁用(name)，unregister_tool=删除回滚(name)，list_tools=列出全部，call_tool=调用已启用工具(name+args)"
             },
@@ -715,6 +716,69 @@ window.registerToolDefs({
             }
           },
           "required": []
+        }
+      }
+    },
+    "web_read": {
+      "type": "function",
+      "function": {
+        "name": "web_read",
+        "description": "智能提取网页正文（优于 net 的首选读页工具）：自动剔除广告/导航/噪声，块级密度打分选主块，返回 {title,text,links,stats}。用于：读搜索结果的原文、网页内容消化。裸域名自动补 https://。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "要读取的网页 URL（必填）"
+            },
+            "max_len": {
+              "type": "integer",
+              "description": "返回正文字符上限，500~50000，默认 20000"
+            },
+            "links_limit": {
+              "type": "integer",
+              "description": "链接清单最多条数，0~200，默认 60"
+            },
+            "include_links": {
+              "type": "boolean",
+              "description": "是否附带链接清单，默认 true"
+            },
+            "http_downgrade": {
+              "type": "boolean",
+              "description": "允许降级 http（默认 https 优先；仅站点无 https 时开启）"
+            }
+          },
+          "required": ["url"]
+        }
+      }
+    },
+    "web_search": {
+      "type": "function",
+      "function": {
+        "name": "web_search",
+        "description": "网页搜索，返回结构化结果 [{title,url,snippet}]，无需 API Key。用于：实时信息（新闻/价格/最新发布）、文档最新版本、知识截止后的任何内容。搜到后配 web_read 读原文取深度内容。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "搜索关键词（必填）"
+            },
+            "engine": {
+              "type": "string",
+              "enum": ["auto", "bing", "baidu"],
+              "description": "搜索引擎：auto=Bing HTML→Bing RSS→百度 自动降级链（默认）、bing、baidu"
+            },
+            "max_results": {
+              "type": "integer",
+              "description": "结果条数 1~20，默认 8"
+            },
+            "timeout": {
+              "type": "integer",
+              "description": "超时秒数，默认 15"
+            }
+          },
+          "required": ["query"]
         }
       }
     },

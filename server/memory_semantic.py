@@ -130,14 +130,24 @@ class SemanticMemory:
         """语义召回：跨表（或指定表）按向量相似度召回记忆。
         向量化不可用时降级为子串匹配。"""
         qv = _embed([query]) or [_hash_embed(query)]
+        # 【fix2#138 2026-12-04】检索裁列：只取召回所需 4 列，不 SELECT *
+        # （updated_at/dim 等无关列不进 Python，全表召回 IO 减半以上）
+        _cols = 'table_name, row_id, text, embedding'
+        # 【fix3#138 2026-12-05】SQL 侧粗筛上限 LIMIT max(1000, top_k*200)：
+        # 无向量扩展的模糊召回没有精确 top_k 下推形式，取「每需一条命中配 200 条
+        # 候选」的粗筛上限折衷——大表召回 IO 有上界；上限截断对排序是近似（语义声明，
+        # 原 full-scan 亦无顺序保证）。
+        _scan_cap = max(1000, int(top_k) * 200)
         with _db() as c:
             if tables:
                 rows = []
                 for t in tables:
                     rows += [dict(r) for r in c.execute(
-                        'SELECT * FROM _sem WHERE table_name=?', (t,)).fetchall()]
+                        'SELECT %s FROM _sem WHERE table_name=? LIMIT ?' % _cols,
+                        (t, _scan_cap)).fetchall()]
             else:
-                rows = [dict(r) for r in c.execute('SELECT * FROM _sem').fetchall()]
+                rows = [dict(r) for r in c.execute(
+                    'SELECT %s FROM _sem LIMIT ?' % _cols, (_scan_cap,)).fetchall()]
         if not rows:
             return []
         results = []

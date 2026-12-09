@@ -1,24 +1,54 @@
-﻿{
-    "spec":  1,
-    "id":  "manager.zf-console",
-    "name":  "插件管理器",
-    "version":  "0.1.0",
-    "zfVersion":  "\u003e=5.8.0",
-    "type":  "infra",
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "depends":  [
-
-                ],
-    "provides":  "plugin.manager",
-    "capabilities":  [
-                         "http.route",
-                         "plugin.manage"
-                     ],
-    "mounts":  {
-                   "httpRoute":  "/api/plugin-manager/*"
-               },
-    "config":  null,
-    "description":  "插件管理器：提供本设置面板的插件列表与启用/禁用/重载接口，并发放仅限本机访问的管理令牌，是插件系统的控制中枢，建议保持启用。"
+{
+  "spec": 3,
+  "id": "manager.zf-console",
+  "name": "插件管理器",
+  "version": "0.1.0",
+  "zfVersion": ">=5.8.0",
+  "type": "infra",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "provides": "plugin.manager",
+  "mounts": {
+    "httpRoute": "/api/plugin-manager/*"
+  },
+  "config": null,
+  "description": "插件管理器：提供本设置面板的插件列表与启用/禁用/重载接口，并发放仅限本机访问的管理令牌，是插件系统的控制中枢，建议保持启用。",
+  "risk": {
+    "level": "high",
+    "flags": [
+      "http-routes",
+      "manages-plugins"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "插件管理特权（可启停/卸载其他插件）"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/zf-console/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:90b5be179fec3ebc905e286f2b128a7aa88c781b3f7c00d7b450f839077b99c1",
+    "sig": "OlsDiXe4uhA6eKnxj1IgjlgQoIs4wBWevaLuI5BIQHi2cw+fLFkHg7v0K1PwV/x7TZJy7Rou4zDll1jEvsWhCQ==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "plugin.manage"
+  ],
+  "exposes": {
+    "routes": [
+      "/httpRoute"
+    ]
+  }
 }

@@ -130,6 +130,30 @@
   /* ---------- i聊天（智能体广场）窗口：内嵌 plaza.html iframe ---------- */
   var ICON_CHAT = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="10" r="4.2"/><path d="M3.5 16.5c1.3-1.6 2.8-2.4 4.5-2.4s3.2.8 4.5 2.4"/><circle cx="16.5" cy="8.5" r="3.2"/><path d="M12.9 14.3c1-1.2 2.2-1.8 3.6-1.8 1.9 0 3.5 1 4.9 3"/><path d="M9.5 20h5"/></svg>';  /* 多智能体群像：两个头像=广场多人聊天，与 i对话(单气泡)区分 */
   var chatWin = null;
+  /* 【2026-11-29 i聊天修复②未读徽标】plaza.html iframe 收到他人消息时 postMessage
+     {t:'plaza-unread', n} 给父页；此处监听并在 Dock 图标右上角挂红点数字。
+     窗口重开/用户点进聊天时 iframe 回发 n=0，徽标清零。 */
+  function chatBadge(n) {
+    var btn = document.querySelector('.zf-dock-item[data-app-id="plaza-chat"]');
+    if (!btn) return;
+    var b = btn.querySelector('.zf-chat-badge');
+    if (!n || n <= 0) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('span');
+      b.className = 'zf-chat-badge';
+      b.style.cssText = 'position:absolute;top:-3px;right:-3px;min-width:15px;height:15px;' +
+        'line-height:15px;padding:0 4px;border-radius:8px;background:#e5484d;color:#fff;' +
+        'font-size:10px;font-weight:700;text-align:center;pointer-events:none;z-index:5;' +
+        'box-shadow:0 1px 3px rgba(0,0,0,.35)';
+      btn.style.position = 'relative';
+      btn.appendChild(b);
+    }
+    b.textContent = n > 99 ? '99+' : String(n);
+  }
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (d && d.t === 'plaza-unread') chatBadge(d.n || 0);
+  });
   function openChat() {
     if (!chatWin) {
       chatWin = createAppWindow({
@@ -138,12 +162,20 @@
         icon: ICON_CHAT,
         bodyHtml:
           '<div style="flex:1;overflow:hidden;">' +
-          '  <iframe src="/plaza.html?v=4" style="width:100%;height:100%;border:none;display:block;"></iframe>' +
+          '  <iframe src="/plaza.html?v=5" style="width:100%;height:100%;border:none;display:block;"></iframe>' +
           '</div>'
       });
       document.body.appendChild(chatWin);
     }
     chatWin.classList.add('open');
+    /* 重开即清零：通知 iframe 归零未读 + 本地摘除红点（延迟等 iframe 就绪） */
+    setTimeout(function () {
+      chatBadge(0);
+      try {
+        var ifr = chatWin.querySelector('iframe');
+        if (ifr && ifr.contentWindow) ifr.contentWindow.postMessage({ t: 'plaza-clear-unread' }, '*');
+      } catch (e) {}
+    }, 400);
   }
 
   /* ---------- i小说窗口：内嵌 inovel.html iframe（2026-11-11 S1） ---------- */
@@ -463,6 +495,74 @@
     idolWin.classList.remove('open');
   }
 
+  /* ---------- i数据馆窗口（AI记忆库：全部对话+记忆+工作日志 人机共用检索台）【2026-11-30】 ---------- */
+  var ICON_IDATA = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="2.8"/><path d="M4 5.5v13c0 1.55 3.58 2.8 8 2.8s8-1.25 8-2.8v-13"/><path d="M4 12c0 1.55 3.58 2.8 8 2.8s8-1.25 8-2.8"/></svg>';
+  var idataWin = null;
+  function openIdata() {
+    if (!idataWin) {
+      idataWin = createAppWindow({
+        id: 'zfIdataWin',
+        title: 'i数据馆',
+        icon: ICON_IDATA,
+        bodyHtml: '<div id="zfIdataBody" style="flex:1;overflow:hidden;display:flex;"></div>',
+        onClose: function (w) { if (window.ZFIdata && window.ZFIdata.onClose) window.ZFIdata.onClose(); w.classList.remove('open'); }
+      });
+      document.body.appendChild(idataWin);
+    }
+    idataWin.classList.add('open');
+    var body = idataWin.querySelector('#zfIdataBody');
+    if (body) {
+      if (!body.dataset.zfidataMounted) {
+        body.dataset.zfidataMounted = '1';
+        var s = document.createElement('script');
+        s.src = zfVerSrc('js/zf-app-idata.js');
+        s.onload = function () { if (window.ZFIdata && window.ZFIdata.onOpen) window.ZFIdata.onOpen(body); };
+        document.head.appendChild(s);
+      } else if (window.ZFIdata) {
+        window.ZFIdata.onOpen(body);
+      }
+    }
+  }
+  function closeIdata() {
+    if (!idataWin) return;
+    if (window.ZFIdata && window.ZFIdata.onClose) window.ZFIdata.onClose();
+    idataWin.classList.remove('open');
+  }
+
+  /* ---------- i数据窗口（钉住网站数据点：一键刷新盯数据变化）【2026-12-03 用户令】 ---------- */
+  var ICON_IDWATCH = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l1 7 3 3H5l3-3z"/></svg>';
+  var idwatchWin = null;
+  function openIdwatch() {
+    if (!idwatchWin) {
+      idwatchWin = createAppWindow({
+        id: 'zfIdwatchWin',
+        title: 'i数据',
+        icon: ICON_IDWATCH,
+        bodyHtml: '<div id="zfIdwatchBody" style="flex:1;overflow:hidden;display:flex;"></div>',
+        onClose: function (w) { if (window.ZFIdwatch && window.ZFIdwatch.onClose) window.ZFIdwatch.onClose(); w.classList.remove('open'); }
+      });
+      document.body.appendChild(idwatchWin);
+    }
+    idwatchWin.classList.add('open');
+    var body = idwatchWin.querySelector('#zfIdwatchBody');
+    if (body) {
+      if (!body.dataset.zfidwatchMounted) {
+        body.dataset.zfidwatchMounted = '1';
+        var s = document.createElement('script');
+        s.src = zfVerSrc('js/zf-app-idwatch.js');
+        s.onload = function () { if (window.ZFIdwatch && window.ZFIdwatch.onOpen) window.ZFIdwatch.onOpen(body); };
+        document.head.appendChild(s);
+      } else if (window.ZFIdwatch) {
+        window.ZFIdwatch.onOpen(body);
+      }
+    }
+  }
+  function closeIdwatch() {
+    if (!idwatchWin) return;
+    if (window.ZFIdwatch && window.ZFIdwatch.onClose) window.ZFIdwatch.onClose();
+    idwatchWin.classList.remove('open');
+  }
+
   /* ---------- i音乐窗口 ---------- */
   var ICON_MUSIC = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>';
   var musicWin = null;
@@ -665,6 +765,22 @@
     }
   });
   register({
+    id: 'idata-app',
+    name: 'i数据馆',
+    icon: ICON_IDATA,
+    onClick: function () {
+      if (idataWin && idataWin.classList.contains('open')) { closeIdata(); } else { openIdata(); }
+    }
+  });
+  register({
+    id: 'idwatch-app',
+    name: 'i数据',
+    icon: ICON_IDWATCH,
+    onClick: function () {
+      if (idwatchWin && idwatchWin.classList.contains('open')) { closeIdwatch(); } else { openIdwatch(); }
+    }
+  });
+  register({
     id: 'home-app',
     name: 'i家电',
     icon: ICON_HOME,
@@ -724,4 +840,18 @@
     ZFD.openHardware = openHardware;
     ZFD.openChat = openChat;
   }
+
+  /* ---------- 空闲预取全部轻App脚本（性能优化 2026-11-30）----------
+     prefetchAppJs 早已实现（zf-app-dock.js ~1673 行）却从未被调用——13 个轻App脚本
+     共约 256KB 全部在首开时才现下载（i漫画 53.8KB / i视频 25.9KB 为最大两件），
+     这是"点击图标后白屏转圈半秒到数秒"的主因。
+     现在空闲时（requestIdleCallback，5s 兜底）link rel=prefetch 全量拉进 HTTP 缓存，
+     点击时 <script src> 同 URL 命中缓存秒开；prefetch 优先级最低，不抢正常请求带宽。 */
+  prefetchAppJs([
+    'js/zf-app-calc.js', 'js/zf-app-game.js', 'js/zf-app-hardware.js',
+    'js/zf-app-home.js', 'js/zf-app-idata.js', 'js/zf-app-idol.js',
+    'js/zf-app-image.js', 'js/zf-app-manga.js', 'js/zf-app-music.js',
+    'js/zf-app-news.js', 'js/zf-app-notes.js', 'js/zf-app-tv.js',
+    'js/zf-app-video.js'
+  ]);
 })();

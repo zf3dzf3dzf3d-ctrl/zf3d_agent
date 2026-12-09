@@ -30,6 +30,39 @@ import threading
 from util_log import get_logger
 
 log = get_logger('update_checker')
+
+
+# 【fix3#P0-11-04 2026-12-04 bravo】出域闸封装：update_checker 7 处直连点统一走此函数。
+# kill_switch 开 / 策略 deny / 敏感扫描命中 → 抛 URLError（update_checker 调用方全部
+# 有 try/except 兜底，拦截表现为"更新源不可达"，不炸线程）。闸 import 失败降级放行；
+# 闸 check 异常 fail-closed（与闸①②③同策略）。
+def _gated_urlopen(req, timeout):
+    try:
+        from egress_gate import check as _eg_check
+    except ImportError as _e:
+        # 【v52 收敛】import 失败降级放行 → fail-closed（红线2a；与 util_net_guard.gated_urlopen 同口径）
+        raise urllib.error.URLError('[gated_urlopen] 出域闸不可用，fail-closed 拒绝: %r' % (_e,))
+    try:
+        _eg = _eg_check('updater', 'outbound', getattr(req, 'full_url', ''), actor='update_checker')
+        if _eg.get('decision') == 'block':
+            # 【2026-12-05 透传】笼统三选一文案不区分真实原因，alpha 排障曾烧 49 次调用；
+            # 改透传闸门 reason+hits（egress_gate 返回的枚举短语，不含请求体/密钥值）
+            raise urllib.error.URLError('egress blocked: %s (hits=%s)' % (
+                _eg.get('reason') or 'unknown', ','.join(_eg.get('hits') or []) or '-'))
+    except urllib.error.URLError:
+        raise
+    except Exception:
+        raise urllib.error.URLError('egress blocked: gate check failed (fail-closed)')
+    # 【出域代理 Phase 2.5 2026-12-05】传输切到唯一漏斗 util_http：ZF_EGRESS_BROKER 开启时
+    # 真实出网在独立 broker 进程完成（本入口闸保留，漏斗闸与之同源，双闸幂等）；
+    # 漏斗的拦截语义是 ValueError，此处转回 URLError 契约（调用方按"源不可达"兜底）。
+    try:
+        import util_http
+        return util_http.gate_and_open(req, timeout=timeout, actor='update_checker')
+    except ValueError as _blocked:
+        raise urllib.error.URLError('egress blocked: %s' % _blocked)
+
+
 class UpdateChecker:
     """多源回退检查更新，下载并覆盖项目文件"""
 
@@ -106,7 +139,7 @@ class UpdateChecker:
         api_url = f"https://api.github.com/repos/{self.github_repo}/releases/latest"
         headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "ZF3D-Agent-Updater"}
         req = urllib.request.Request(api_url, headers=headers)
-        resp = urllib.request.urlopen(req, timeout=15)
+        resp = _gated_urlopen(req, timeout=15)  # 【fix3#P0-11-04】
         data = json.loads(resp.read().decode("utf-8"))
 
         download_url = ""
@@ -131,7 +164,7 @@ class UpdateChecker:
         """从 Gitee API 获取最新 Release"""
         api_url = f"https://gitee.com/api/v5/repos/{self.gitee_repo}/releases/latest"
         req = urllib.request.Request(api_url, headers={"User-Agent": "ZF3D-Agent-Updater"})
-        resp = urllib.request.urlopen(req, timeout=15)
+        resp = _gated_urlopen(req, timeout=15)  # 【fix3#P0-11-04】
         data = json.loads(resp.read().decode("utf-8"))
 
         download_url = ""
@@ -156,7 +189,7 @@ class UpdateChecker:
             raise Exception("未配置 OSS 更新源")
         url = self.oss_base.rstrip("/") + "/latest.json"
         req = urllib.request.Request(url, headers={"User-Agent": "ZF3D-Agent-Updater", "Cache-Control": "no-cache"})
-        resp = urllib.request.urlopen(req, timeout=10)
+        resp = _gated_urlopen(req, timeout=10)  # 【fix3#P0-11-04】
         data = json.loads(resp.read().decode("utf-8"))
         ver = self._clean_version(str(data.get("version", "")))
         # URL 优先用 latest.json 里的 url；否则按约定拼接 base + 文件名
@@ -174,7 +207,7 @@ class UpdateChecker:
             raise Exception("未配置备用服务器")
         url = self.backup_server.rstrip("/") + "/version.json"
         req = urllib.request.Request(url, headers={"User-Agent": "ZF3D-Agent-Updater"})
-        resp = urllib.request.urlopen(req, timeout=10)
+        resp = _gated_urlopen(req, timeout=10)  # 【fix3#P0-11-04】
         data = json.loads(resp.read().decode("utf-8"))
 
         return {
@@ -198,7 +231,7 @@ class UpdateChecker:
 
             # 下载
             req = urllib.request.Request(download_url, headers={"User-Agent": "ZF3D-Agent-Updater"})
-            resp = urllib.request.urlopen(req, timeout=300)
+            resp = _gated_urlopen(req, timeout=300)  # 【fix3#P0-11-04】
 
             with open(zip_path, "wb") as f:
                 while True:
@@ -225,7 +258,7 @@ class UpdateChecker:
             if not new_root:
                 return {"success": False, "error": "更新包中未找到有效项目目录（缺少 public/ 或 server/）"}
 
-            # 发布签名校验（2026-11-24）：SHA-256 只能证明“包与校验和一致”，签名才证明“出自官方私钥”。
+            # 发布签名校验（2026-11-24）：SHA-256 只能证明"包与校验和一致"，签名才证明"出自官方私钥"。
             # 必须在覆盖任何文件之前完成。
             sig_error, _sig_note = self._verify_release_signature(new_root)
             if sig_error:
@@ -299,7 +332,7 @@ class UpdateChecker:
         if self.checksum_url:
             try:
                 req = urllib.request.Request(self.checksum_url, headers={"User-Agent": "ZF3D-Agent-Updater"})
-                expected = urllib.request.urlopen(req, timeout=15).read().decode("utf-8").strip()
+                expected = _gated_urlopen(req, timeout=15).read().decode("utf-8").strip()  # 【fix3#P0-11-04】
             except Exception as e:
                 return f"获取校验和失败（独立通道不可达）: {e}"
         elif self.backup_server:
@@ -308,7 +341,7 @@ class UpdateChecker:
             try:
                 url = self.backup_server.rstrip("/") + "/" + name + ".sha256"
                 req = urllib.request.Request(url, headers={"User-Agent": "ZF3D-Agent-Updater"})
-                expected = urllib.request.urlopen(req, timeout=15).read().decode("utf-8").strip()
+                expected = _gated_urlopen(req, timeout=15).read().decode("utf-8").strip()  # 【fix3#P0-11-04】
             except Exception as e:
                 log.error(f"[auto-update] 警告: 回退获取 .sha256 失败（{url}）: {e}，本次更新跳过 SHA256 校验")
         if not expected:

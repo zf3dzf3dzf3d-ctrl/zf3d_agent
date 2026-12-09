@@ -1,0 +1,37 @@
+{
+  "id": "store.db-maintenance",
+  "name": "数据库维护线程（checkpoint+vacuum）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "schedule",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "db_maintenance_thread",
+  "depends": [],
+  "description": "T5b（策划案v4）：db.py 6小时维护线程插件化。实现体在 server/db.py（stop_maintenance 可打断真停），启动权归插件：setup 调 _start_maintenance_thread（幂等锁防重入），teardown 调 stop_maintenance(5s)。db.init_db 旧轨自启有双轨守卫（kernel.resolve('db_maintenance_thread')），全程唯一维护线程真源；禁用后 db 侧建表/恢复路径不受影响（纯线程摘壳）",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "schedules-tasks",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册定时任务（后台行为）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:3c09aabdd5301e21fa74d1c887f12d46749bf4b58e245bc5e5b4a8b93d0c3750",
+    "sig": "mLaf2P4MxkIH29/HGSRCuxScSufLn9MMOsV5ZFGnj/EsbUiC5aFtd18xpQ6dyy50B/4ou+4Q1MDAGsOo6U8ODw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "schedule.every",
+    "log.write"
+  ]
+}

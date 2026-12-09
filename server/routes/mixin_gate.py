@@ -3,7 +3,7 @@
 路由：
   GET  /api/gate/status   面板轮询：全局状态+模型分组+车道明细+活动队列+历史+每对话统计
   GET  /api/gate/active   轻量快照：仅活跃票据（小狗守卫红绿灯联动轮询）
-  POST /api/gate/control  控制：enable/disable/set_gap/set_lanes/set_auto/allow_box/deny_box/set_priority/clear_history
+  POST /api/gate/control  控制：enable/disable/set_gap/set_lanes/set_auto/set_parallel/allow_box/deny_box/set_priority/clear_history
 """
 from routes._shared import *
 from routes.mixin_base import MixinBase
@@ -56,6 +56,18 @@ class MixinGate(MixinBase):
                 ok = chat_gate.set_enabled(True)
                 msg = '闸门已恢复放行'
             elif action == 'disable':
+                # 【审计#75·delta 2026-12-04】disable 是全局对话急停开关：回环内任意网页
+                # 发一个 POST 即可让全系统对话静默拒绝（请求风暴/瘫痪面）。现要求
+                # X-Confirm 头确认（跨站请求无法携带自定义头，同源 JS 显式调用才有效）。
+                _xc = ''
+                try:
+                    _xc = str(self.headers.get('X-Confirm') or '').strip().lower()
+                except Exception:
+                    _xc = ''
+                if _xc != 'yes':
+                    self._send_json({'ok': False,
+                                     'error': 'disable 属全局急停操作，需请求头 X-Confirm: yes 确认（防 CSRF）'}, 403)
+                    return
                 ok = chat_gate.set_enabled(False)
                 msg = '闸门已全局暂停（新请求将被拒绝）'
             elif action == 'set_gap':
@@ -74,6 +86,12 @@ class MixinGate(MixinBase):
                     self._send_json({'ok': False, 'error': '缺少 provider（接口域名）'}, 400)
                     return
                 ok, msg = chat_gate.start_probe(prov, force=bool(body.get('force')))
+                msg = str(msg)
+            elif action == 'set_parallel':
+                # v4.6 并发容量手动钳制：provider 必填；max_parallel<=0 清除手动值恢复探测结果
+                ok, msg = chat_gate.set_max_parallel(
+                    str(body.get('provider') or '').strip(),
+                    body.get('max_parallel', 0))
                 msg = str(msg)
             elif action == 'allow_box':
                 ok = chat_gate.set_box_allowed(body.get('box', ''), True,

@@ -73,29 +73,11 @@ Object.assign(App, {
         return '';
     },
 
-    // ===== 同步当前激活对话的项目归属 =====
+    // ===== 【圣旨令 2026-12-05 用户令】已停用 =====
+    // 活动项目只是文件树/项目面板的浏览焦点，绝不改写对话的项目归属。
+    // 对话归属只由用户在📁切换器的显式选择决定（用户选择=圣旨），持久化于 DB+localStorage，重启不丢失。
     _syncActiveChatProject: function(pid) {
-        try {
-            var act = null;
-            if (this.chatBoxes) {
-                for (var i = 0; i < this.chatBoxes.length; i++) {
-                    var cb = this.chatBoxes[i];
-                    if (cb && cb.el && cb.el.classList.contains('active')) { act = cb; break; }
-                }
-            }
-            if (act && String(act.projectId || '') !== String(pid || '')) {
-                act.projectId = pid || null;
-                if (Store.data && Store.data.chatBoxes) {
-                    for (var k = 0; k < Store.data.chatBoxes.length; k++) {
-                        if (Store.data.chatBoxes[k].id === act.id) { Store.data.chatBoxes[k].projectId = pid || null; break; }
-                    }
-                }
-                if (typeof DB !== 'undefined' && DB.online && DB.setNodeProject) {
-                    DB.setNodeProject(act.id, pid || '').catch(function(){});
-                }
-                Store.addLog('info', act.id, 'project-switch', '跟随当前项目: ' + (this.activeProject.name || pid || '无'));
-            }
-        } catch (e) {}
+        return; // 圣旨令：任何自动同步对话归属的路径一律禁用
     },
 
     // ===== 广播事件（document 级 projectchange）=====
@@ -187,39 +169,13 @@ Object.assign(App, {
             // 1) 刷新所有对话框📁按钮：与 📁 点击逻辑一致——chat.projectId（本对话自己的）优先，
             //    仅在无归属时才显示活动项目。避免"显示 A 实际打开 B"。
             if (self.chatBoxes) {
+                // 【圣旨令 2026-12-05】按钮刷新统一走 _updateProjectBtn 单一真源：
+                // 只显示对话自身绑定（用户📁显式选择=圣旨），活动项目变化不再改写按钮显示。
                 for (var i = 0; i < self.chatBoxes.length; i++) {
                     var chat = self.chatBoxes[i];
                     if (!chat || !chat.el) continue;
-                    var btn = chat.el.querySelector('[data-act="project"]');
-                    if (!btn) continue;
-                    var labelEl = btn.querySelector('.proj-label');
-                    // 本对话自己的项目优先，其次活动项目
-                    var _cp = chat.projectId || pid || null;
-                    var _cn = '';
-                    if (chat.projectId) {
-                        var _cproj = null;
-                        if (self._projAllProjects) _cproj = self._projAllProjects.find(function(pp){ return String(pp.id) === String(chat.projectId); });
-                        if (!_cproj && Store.data && Store.data.projects) _cproj = Store.data.projects.find(function(pp){ return String(pp.id) === String(chat.projectId); }) || null;
-                        _cn = _cproj ? (_cproj.name || chat.projectId) : chat.projectId;
-                    } else if (pname) {
-                        _cn = pname;
-                    } else if (pid) {
-                        _cn = pid;
-                    }
-                    if (_cn) {
-                        btn.title = '当前项目: ' + _cn + '（点击切换）';
-                        if (labelEl) labelEl.textContent = String(_cn).substring(0, 4);
-                        btn.classList.remove('no-project');
-                    } else {
-                        btn.title = '切换项目';
-                        if (labelEl) labelEl.textContent = '切换项目';
-                        btn.classList.add('no-project');
-                    }
-                    // 对话归属与显示项目一致时高亮
-                    if (_cp && String(chat.projectId || '') === String(_cp)) {
-                        btn.classList.add('proj-pinned');
-                    } else {
-                        btn.classList.remove('proj-pinned');
+                    if (typeof self._updateProjectBtn === 'function') {
+                        try { self._updateProjectBtn(chat); } catch (e2) {}
                     }
                 }
             }

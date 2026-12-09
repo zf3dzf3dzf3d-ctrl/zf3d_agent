@@ -23,6 +23,15 @@ import os
 import re
 import time
 
+
+TOOL_META = {
+    'capability': ['fs', 'process'],
+    'risk': 'medium',
+    'rw': 'w',
+    'idempotent': True,
+    'scope': 'long_plan handler',
+}
+
 TOOL_NAME = 'long_plan'
 
 
@@ -92,6 +101,14 @@ def _render_steps(steps, start_no=1):
         t = s if isinstance(s, str) else s.get('title', '')
         lines.append('### [ ] 步骤 %d: %s' % (no, t))
         if isinstance(s, dict):
+            # 【L9 依赖建模 alpha 2026-12-06】deps 字段渲染为「依赖:」行，供 plan_batch 拓扑认领
+            deps = s.get('deps')
+            if deps:
+                try:
+                    deps_s = ','.join(str(int(d)) for d in deps)
+                    lines.append('- 依赖: %s' % deps_s)
+                except (TypeError, ValueError):
+                    pass
             for k, lab in (('detail', '说明'), ('deliverable', '产出'), ('accept', '验收')):
                 v = s.get(k, '')
                 if v:

@@ -1,16 +1,57 @@
-﻿{
-    "id":  "gateway.zf3d-relay",
-    "name":  "zf3d 中继网关（桥接）",
-    "version":  "1.0.0",
-    "spec":  1,
-    "type":  "gateway",
-    "description":  "S5 网关插件化：zf_models_relay 请求构造（URL+鉴权头+body）单一真源，mixin 经内核调用。",
-    "capabilities":  [
-                         "tool.register",
-                         "log.write"
-                     ],
-    "provides":  "zf3d_relay_request",
-    "entry":  {
-                  "py":  "main.py"
-              }
+{
+  "id": "gateway.zf3d-relay",
+  "name": "zf3d 中继网关（桥接）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "gateway",
+  "description": "S5 网关插件化：zf_models_relay 请求构造（URL+鉴权头+body）单一真源，mixin 经内核调用。",
+  "provides": "zf3d_relay_request",
+  "entry": {
+    "py": "main.py"
+  },
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "registers-tools",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册可执行工具（有行为面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [
+    {
+      "name": "zf3d_relay_request",
+      "description": ""
+    }
+  ],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/gateway.zf3d-relay/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:1efdb04b7d11ddb21f9c3c07d09fe7a5d8e784105f2e1302aab9dd84e08454bd",
+    "sig": "WQAgDpvOgWyZ/gY5jHrw22cDYzPie6zkU1p91oFZdByirCFlnBiuMWjmR2PfRasB3YyhoAHLI6jCMTj2c1HyCg==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "log.write"
+  ],
+  "exposes": {
+    "tools": [
+      {
+        "name": "zf3d_relay_request",
+        "exposure": "internal"
+      }
+    ]
+  }
 }

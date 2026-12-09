@@ -622,6 +622,14 @@
         <div class="kite-create-cols">
           <div class="kite-create-col kite-create-col-text">
             <div class="kite-create-col-title" style="display:flex;align-items:center;justify-content:space-between;"><span></span></div>
+            <div class="kite-team-row" style="display:flex;align-items:center;gap:5px;padding:4px 10px 6px;border-bottom:1px solid rgba(122,90,248,.18);">
+              <span title="协作师组队：选 ≥2 人后输入一句话任务，点「派出」自动建组开 N 个协作窗" style="font-size:12px;user-select:none;flex:0 0 auto;">👥</span>
+              <button type="button" class="kite-tc-minus" title="减少协作师人数" style="flex:0 0 auto;width:22px;height:22px;border-radius:6px;border:1px solid rgba(122,90,248,.45);background:rgba(74,108,247,.12);color:#c9b8ff;font-size:14px;line-height:1;cursor:pointer;">−</button>
+              <span class="kite-tc-n" style="flex:0 0 auto;min-width:18px;text-align:center;font-size:13px;font-weight:700;color:#c9b8ff;user-select:none;">2</span>
+              <button type="button" class="kite-tc-plus" title="增加协作师人数（2~10；≥2 即组队模式）" style="flex:0 0 auto;width:22px;height:22px;border-radius:6px;border:1px solid rgba(122,90,248,.45);background:rgba(74,108,247,.12);color:#c9b8ff;font-size:14px;line-height:1;cursor:pointer;">＋</button>
+              <input type="text" class="kite-team-task" placeholder="组队任务一句话…" style="flex:1 1 auto;display:none;min-width:0;height:24px;border-radius:6px;border:1px solid rgba(122,90,248,.35);background:rgba(10,12,20,.55);color:#e6e6f0;font-size:12px;padding:0 8px;outline:none;">
+              <button type="button" class="kite-team-go" style="flex:0 0 auto;display:none;height:24px;padding:0 10px;border-radius:6px;border:1px solid rgba(122,90,248,.55);background:rgba(122,90,248,.28);color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">派出</button>
+            </div>
             <div class="kite-chat-list"></div>
           </div>
         </div>`;
@@ -674,6 +682,45 @@
       panel.remove = function () { saveCreatePanelSize(); _origRemove(); };
       // ✕ 关闭
       panel.querySelector('.kite-panel-close').addEventListener('click', () => panel.remove());
+      // ===== 👥 组队计数器【v11 alpha 2026-11-28】用户令：双击面板要能「选几个人再创建」=====
+      // 与快速创建条共用 localStorage 'qcTeamMode' 状态源；选 ≥2 人 → 显出任务输入+派出按钮，
+      // 点派出走 ZFCollab.spawnStandalone 无父建组（协作师本体即主体，自动分窗落位）。
+      (function () {
+        var tcMinus = panel.querySelector('.kite-tc-minus');
+        var tcPlus = panel.querySelector('.kite-tc-plus');
+        var tcN = panel.querySelector('.kite-tc-n');
+        var taskIn = panel.querySelector('.kite-team-task');
+        var goBtn = panel.querySelector('.kite-team-go');
+        /* 【默认 2 窗 2026-11-30 用户令】未设置过=新默认 2；用户显式减到 1 持久化 'solo'，尊重显示 1（与快速创建条同款逻辑） */
+        function readN() { try { var raw = localStorage.getItem('qcTeamMode'); if (raw === 'solo') return 1; var v = parseInt(raw, 10); return (v >= 2 && v <= 10) ? v : 2; } catch (e) { return 2; } }
+        function paint(n) {
+          tcN.textContent = String(n);
+          var team = n >= 2;
+          tcN.style.color = team ? '#8ab4ff' : '#9aa4b2';
+          taskIn.style.display = team ? '' : 'none';
+          goBtn.style.display = team ? '' : 'none';
+          goBtn.textContent = '派出' + n + '窗';
+        }
+        function writeN(n) {
+          n = Math.max(1, Math.min(10, n | 0));
+          try { localStorage.setItem('qcTeamMode', n >= 2 ? String(n) : 'solo'); } catch (e) {}
+          paint(n);
+        }
+        tcMinus.addEventListener('click', function (e) { e.stopPropagation(); writeN(readN() - 1); });
+        tcPlus.addEventListener('click', function (e) { e.stopPropagation(); writeN(readN() + 1); });
+        goBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var n = readN();
+          var task = String(taskIn.value || '').trim();
+          if (!task) { taskIn.placeholder = '⚠ 请输入组队任务一句话…'; taskIn.focus(); return; }
+          if (!window.ZFCollab || typeof ZFCollab.spawnStandalone !== 'function') { if (window.showToast) showToast('协作组件未加载（请刷新页面后重试）', 'error'); return; }
+          var r = ZFCollab.spawnStandalone(task, n);
+          var done = function () { try { panel.remove(); } catch (eR) {} };
+          if (r && typeof r.then === 'function') r.then(done).catch(done); else done();
+        });
+        taskIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goBtn.click(); } });
+        paint(readN());
+      })();
       // ---------- 语言栏：仅列出语言类模型（识图模型不显示） ----------
       const list = panel.querySelector('.kite-chat-list');
       function isTextModel(m) {
@@ -756,8 +803,8 @@
             // 【用户令 2026-11-20·修复选不了模型】不再用 e.clientX（面板在缩放容器内时
             // 点击坐标换算错位 → createChatBox 失败 → 表现为"选不了模型"）。
             // 改用双击时的画布逻辑坐标 origin（openDualPanels 已算好，天然正确）。
-            const px = (origin && typeof origin.x === 'number') ? origin.x + 12 : (e.clientX || 0);
-            const py = (origin && typeof origin.y === 'number') ? origin.y + 40 : (e.clientY || 0) + 40;
+            const px = (origin && typeof origin.x === 'number') ? origin.x + 50 : (e.clientX || 0); /* 【50px 间隔】原 +12 → +50 */
+            const py = (origin && typeof origin.y === 'number') ? origin.y + 50 : (e.clientY || 0) + 50; /* 【50px 间隔】原 +40 → +50 */
             let chat = null;
             try { chat = window.App && App.createChatBox ? App.createChatBox(px, py, m.id) : null; } catch (err) { console.warn('[创建面板] createChatBox 异常', err); }
             if (chat) { panel.remove(); } // 创建成功后面板立刻关闭

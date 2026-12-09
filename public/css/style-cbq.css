@@ -119,9 +119,6 @@ html[data-theme="dark"] .cbq-panel,
 .cbq-status.st-fail { color: #ef4444; }
 .cbq-status.st-replied { color: #6b7280; }
 .cbq-status.st-pending { color: #d97706; opacity: .85; }
-    margin-left: 6px;
-    font-variant-numeric: tabular-nums;
-}
 
 .cbq-va-btn {
     flex: none;

@@ -11,6 +11,16 @@ GET /api/hw/sanitize-preview -> 脱敏清单预览（结构化白名单组装，
 温度：Windows 无标准接口（psutil 无 sensors_temperatures），恒返回 available=False，
      前端显示占位提示（M-H1 验收项）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import platform
@@ -23,6 +33,9 @@ from urllib.parse import urlparse, parse_qs
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
+from util_log import get_logger
+
+log = get_logger('hardware')
 try:
     import psutil
     _PSUTIL_OK = True
@@ -72,8 +85,8 @@ def _gpu_probe():
                        'memUsedMB': _f_or_none(f[2]), 'memTotalMB': _f_or_none(f[3]),
                        'driverVersion': f[4][:40]}
                 return gpu
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_hardware.py:L75", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     g = _cim('Win32_VideoController', ['Name', 'DriverVersion', 'AdapterRAM'])
     if g:
         g0 = g[0]
@@ -131,8 +144,8 @@ def _disk_usage_list(full=False):
                 row.update({'totalGB': round(u.total / 1024**3),
                             'usedGB': round(u.used / 1024**3)})
             out.append(row)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_hardware.py:L134", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return out
 
 

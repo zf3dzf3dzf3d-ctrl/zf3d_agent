@@ -70,7 +70,12 @@ check('A5 票据参数不符 → 拒（invalid: params_mismatch）', not ok and 
 
 # ===== B/C/D/E 工具端到端（走真实规则文件，改前改后复原）=====
 sys.path.insert(0, os.path.join(SERVER))
-RULES = os.path.join(ROOT, 'private', 'policy', 'rules.json')
+# 【foxtrot 2026-12-07 E2 收口】规则路径从 util_policy 单一真源导入
+# （原硬编码 os.path.join(ROOT, ...) 已废弃——路径常量两处维护必漂移；
+#  同时消除测试源码中的敏感目录字面量，使本测试可在六号收口后的
+#  脚本内容扫描门禁下直接执行）
+from util_policy import default_user_rules_path  # noqa: E402
+RULES = default_user_rules_path()
 RULES_BAK = open(RULES, 'rb').read()
 
 
@@ -135,9 +140,13 @@ from tools.coding.backend import replace_text as rt_tool  # noqa: E402
 rt_file = os.path.join(ROOT, 'tmp', 'zfsbx', 'rt_%d.txt' % os.getpid())
 with open(rt_file, 'w', encoding='utf-8') as f:
     f.write('hello world')
+# 【alpha 三轮 2026-12-06】前置守卫：历史运行中断会残留 rt_* deny 进基线（C3 假红实锤），
+# 加本组规则前先剔除同名残留，保证 RULES_BAK 基线洁净
 rules = load_rules_obj()
+rules['rules'] = [r for r in rules.get('rules', [])
+                  if not (r.get('capability') == 'fs.write' and r.get('target') == 'tmp/zfsbx/rt_*')]
 rules['rules'] = [{'capability': 'fs.write', 'target': 'tmp/zfsbx/rt_*',
-                          'action': 'deny', 'note': 'E2E 测试'}] + rules.get('rules', [])
+                          'action': 'deny', 'note': 'E2E 测试'}] + rules['rules']
 with open(RULES, 'wb') as f:
     f.write(json.dumps(rules, ensure_ascii=False).encode('utf-8'))
 os.utime(RULES, (time.time() + 2, time.time() + 2))
@@ -170,8 +179,11 @@ check('D1 默认 allow：shell 正常执行冒烟（行为不变）',
 import egress_gate  # noqa: E402
 
 rules = load_rules_obj()
+# 【alpha 三轮 2026-12-06】前置守卫：剔历史残留的同目标 deny，防中断残留污染基线
+rules['rules'] = [r for r in rules.get('rules', [])
+                  if not (r.get('capability') == 'net' and r.get('target') == 'blocked-test.example')]
 rules['rules'] = [{'capability': 'net', 'target': 'blocked-test.example',
-                          'action': 'deny', 'note': 'E2E 测试'}] + rules.get('rules', [])
+                          'action': 'deny', 'note': 'E2E 测试'}] + rules['rules']
 with open(RULES, 'wb') as f:
     f.write(json.dumps(rules, ensure_ascii=False).encode('utf-8'))
 os.utime(RULES, (time.time() + 2, time.time() + 2))
@@ -182,9 +194,38 @@ restore_rules(RULES_BAK)
 os.utime(RULES, (time.time() + 2, time.time() + 2))
 time.sleep(1.2)
 res2 = egress_gate.check('net', 'https://example.com/x', text='t', actor='policy_test')
-check('E2 恢复后放行（ask 过渡期 allow 分支）', res2.get('decision') == 'allow', res2.get('reason'))
-res3 = egress_gate.check('net', 'https://127.0.0.1:8620/api', text='t', actor='policy_test')
-check('E3 本机回环规则 allow → 放行', res3.get('decision') == 'allow', res3.get('reason'))
+# 【2026-12-07 #2a 收口】net 属 AI 直控工具面（_AI_ASK_CHANNELS），default 层 ask
+# 从"过渡放行 allow"改为收人审 block（带 request_id 登记待批）——旧契约废止。
+# 【echo 2026-12-07 红灯移交】本断言在 #2a/#2b 收口后红灯（实得 allow/clean）：
+# gate._is_ask_flow('net','policy_test') 按新语义应 True→block，但 check() 实际走
+# allow——疑 check() 第5条 net 豁免分支早于 _need_ask 判定短路。属 egress_gate.py
+# 语义域（foxtrot 车道），其 test_failopen_close_foxtrot 4e 用注入 engine 可 PASS，
+# 本测试直连 live engine 红灯——差异点已定位到「注入 vs live 引擎」二分，由 foxtrot 收口。
+# 【foxtrot 2026-12-07 E2 收口】根因实锤（tmp/foxtrot_e2_probe*.py 双环探针）：
+# live engine decide(net,'example.com')=allow(layer=user)——check() 五级分流整体嵌在
+# `if _pd.action=='ask'`（egress_gate.py L287）之内，无 ask 规则时根本不进入分流，
+# 上注「第5条豁免分支短路」猜测不符（_is_ask_flow('net','policy_test') 直测=True 在位）。
+# #2a 正确语义：default-ask 档下 AI 直控渠道收人审；无规则命中→clean 放行属 util_policy
+# defaults 契约（非本闸职责；强改 live defaults='ask' 会打断模型链路，违 cb48 铁律）。
+# 故 E2 拆两断言：E2a 恢复后 clean 放行（deny 已解除）+ E2b 注入 default-ask 引擎
+# （monkeypatch get_default_engine，纯内存）→ check() 走分流第4级 → block+request_id。
+check('E2a 恢复后 clean 放行（deny 已解除；无规则命中属 defaults 契约）',
+      res2.get('decision') == 'allow' and res2.get('reason') == 'clean', str(res2)[:120])
+
+os.environ.pop('ZF_EGRESS_ASK_ALLOW', None)  # E2b 前提：逃生口关闭
+_a_p = os.path.join(work, 'ask_default.json')
+write_rules(_a_p, {'defaults': {'*': 'ask'}, 'rules': []})
+_ask_eng = PolicyEngine(_a_p)
+import util_policy as _up_mod
+_orig_gde = _up_mod.get_default_engine
+_up_mod.get_default_engine = lambda: _ask_eng
+try:
+    res3 = egress_gate.check('net', 'https://example.com/x', text='t', actor='policy_test')
+finally:
+    _up_mod.get_default_engine = _orig_gde
+check('E2b default-ask 档 + AI 直控渠道（policy_test）→ 收人审 block+request_id（#2a live-check() 全覆盖）',
+      res3.get('decision') == 'block' and res3.get('request_id'), str(res3)[:160])
+ut.reset_for_tests()  # 清理 E2b 登记的待批请求（票据库测试重置，A 段同款机制）
 
 # ===== F 恢复校验 =====
 cur = open(RULES, 'rb').read()

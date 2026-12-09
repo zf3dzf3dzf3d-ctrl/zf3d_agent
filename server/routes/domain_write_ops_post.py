@@ -19,6 +19,23 @@ from urllib.parse import parse_qs
 @route_post('/api/models/refresh')
 def _h_api_models_refresh_post(self, path, parsed):
     """触发一次大模型配置与官网同步（原 GET 逻辑原样迁入）。"""
+    # 【fix3#215 2026-12-05 charlie】管理触发操作补确认门：X-Confirm: yes 头
+    # （对齐 external_router/mixin_gate 的 X-Confirm 防CSRF范式）或 body confirm=true
+    # （兼容 fix2 已上线的 5 处前端调用方 app-canvas/app-zf3d/chatbox-00/01）。
+    _xc = ''
+    try:
+        _xc = str(self.headers.get('X-Confirm') or '').strip().lower()
+    except Exception:
+        _xc = ''
+    try:
+        _b = self._read_body()
+    except Exception:
+        _b = None
+    _body_ok = isinstance(_b, dict) and bool(_b.get('confirm'))
+    if _xc != 'yes' and not _body_ok:
+        self._send_json({'ok': False,
+                         'error': '管理触发操作需确认：请求头 X-Confirm: yes 或 body {confirm:true}'}, 403)
+        return
     try:
         import zf_model_sync
         r = zf_model_sync.sync()
@@ -28,14 +45,46 @@ def _h_api_models_refresh_post(self, path, parsed):
     return
 
 
+def _write_confirm(self):
+    """【v52 #215 收敛 2026-12-04】open-folder 写端点服务端门禁（与插件版 _local_confirm
+    同语义：本机来源 + confirm；另接受 X-Confirm: yes 头对齐 fix3 范式）。body 有
+    _cached_body 缓存，先读不破坏后续 mixin 的二次读取。"""
+    try:
+        ip = str(self.client_address[0] or '')
+    except Exception:
+        ip = ''
+    if ip not in ('127.0.0.1', '::1', 'localhost'):
+        self._send_json({'ok': False, 'error': 'local only'}, 403)
+        return False
+    try:
+        _xc = str(self.headers.get('X-Confirm') or '').strip().lower()
+    except Exception:
+        _xc = ''
+    if _xc == 'yes':
+        return True
+    try:
+        _b = self._read_json()
+    except Exception:
+        _b = {}
+    if isinstance(_b, dict) and _b.get('confirm'):
+        return True
+    self._send_json({'ok': False,
+                     'error': '写端点需确认：X-Confirm: yes 头或 body {confirm:true}'}, 403)
+    return False
+
+
 @route_post('/api/workspace/open-folder')
 def _h_api_workspace_open_folder_post(self, path, parsed):
+    if not _write_confirm(self):
+        return
     self._handle_workspace_open_folder()
     return
 
 
 @route_post('/api/backup/open-folder')
 def _h_api_backup_open_folder_post(self, path, parsed):
+    if not _write_confirm(self):
+        return
     self._handle_backup_open_folder()
     return
 

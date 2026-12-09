@@ -353,10 +353,13 @@
   }
 
   function deleteMacro(name) {
-    if (!window.confirm('删除宏「' + name + '」？')) return;
-    var r = _chatManage({ action: 'macro_delete', name: name });
-    _log((r && r.message) || JSON.stringify(r), r && r.success !== false ? 'ok' : 'err');
-    renderMacros();
+    window.ConfirmDialog.confirm({ title: '删除宏', message: '删除宏「' + name + '」？', okText: '删除', danger: true })
+      .then(function (ok) {
+        if (!ok) return;
+        var r = _chatManage({ action: 'macro_delete', name: name });
+        _log((r && r.message) || JSON.stringify(r), r && r.success !== false ? 'ok' : 'err');
+        renderMacros();
+      });
   }
 
   /* ---------- Python 工作台 ---------- */

@@ -448,7 +448,7 @@
           const _fp = window.zfFocusMode.realPos(String((srcChat && srcChat.id) || srcEl.id));
           if (_fp && isFinite(_fp.left) && isFinite(_fp.top)) {
             const _fw = (_fp.w > 0) ? _fp.w : 380, _fh = (_fp.h > 0) ? _fp.h : 300;
-            return { x: _fp.left + _fw + 10 + idx * 20, y: _fp.top + _fh + 10 + idx * 20, ok: true };
+            return { x: _fp.left + _fw + 50 + idx * 50, y: _fp.top + _fh + 50 + idx * 50, ok: true };
           }
         }
         let _sc = (window.App && typeof App.canvasScale === 'function') ? (App.canvasScale() || 1) : 1;
@@ -470,11 +470,11 @@
         if (!isNaN(_srcL) && !isNaN(_srcT) && isFinite(_srcL) && isFinite(_srcT)) {
           const offW = (srcEl.offsetWidth || 420);
           const offH = (srcEl.offsetHeight || 300);
-          return { x: _srcL + offW + 10 + idx * 20, y: _srcT + offH + 10 + idx * 20, ok: true };
+          return { x: _srcL + offW + 50 + idx * 50, y: _srcT + offH + 50 + idx * 50, ok: true };
         }
       }
     } catch (e) {}
-    return { x: 90 + idx * 46, y: 90 + idx * 46, ok: false };
+    return { x: 90 + idx * 50, y: 90 + idx * 50, ok: false };
   }
 
   function openWorkerWindow(crewId, role, task, idx, srcChat) {
@@ -483,12 +483,32 @@
       return null;
     }
     const i = idx || 0;
-    // 【定位统一】贴源窗右下角外10px（与审核师同口径），同批依次 +20 阶梯错开；无源窗回退固定坐标
+    // 【定位统一】贴源窗右下角外50px（与审核师同口径），同批依次 +50 阶梯错开【2026-11-30 用户令「并排至少50px」原10px/+20改50px/+50】；无源窗回退固定坐标
     const _sp = crewSpawnPos(srcChat, i);
     const x = _sp.x, y = _sp.y;
     let chat = null;
     try { chat = App.createChatBox(Math.round(x), Math.round(y), null, true); } catch (e) { chat = null; }
     if (!chat) { console.warn('[ZFCrew] createChatBox 被拦截（窗口数量限制？）:', crewId); return null; }
+    /* 【项目继承·2026-11-30】施工队窗此前无项目继承 → canvas_nodes.project_id 落库为空
+       → 重启后回退全局活动项目导致路径漂移（与协作派窗同根因，同款三处同步修法）。
+       【无父窗不落库 2026-12-02·漂移根治】无 srcChat 时不再兜底"全局活动项目"落库
+       （派窗那一刻的全局选中会被锁死成永久绑定，实测 cb90/cb91 组整组绑死 E:\work\web）；
+       留空，发送时借用当时全局项目且不回写，📁切换器可显式绑定。 */
+    try {
+      const _inheritPid = (srcChat && srcChat.projectId) || '';
+      if (_inheritPid) {
+        chat.projectId = _inheritPid;
+        try {
+          if (typeof Store !== 'undefined' && Store.data && Store.data.chatBoxes) {
+            for (let _i = 0; _i < Store.data.chatBoxes.length; _i++) {
+              if (Store.data.chatBoxes[_i].id === chat.id) { Store.data.chatBoxes[_i].projectId = _inheritPid; break; }
+            }
+          }
+        } catch (eSt) {}
+        try { if (typeof DB !== 'undefined' && DB.setNodeProject) DB.setNodeProject(chat.id, _inheritPid).catch(function () {}); } catch (eDb) {}
+        try { if (typeof App !== 'undefined' && typeof App._updateProjectBtn === 'function') App._updateProjectBtn(chat); } catch (eBtn) {}
+      }
+    } catch (eInh) {}
     /* 【定位最终钉回】与审核员窗 v5 同口径：创建后多拍强制钉回目标坐标（偏差>400px 放弃，防传送） */
     try {
       const boxPin = chat.el ? chat.el : chat;

@@ -71,16 +71,32 @@ def load_baseline():
             return None
     try:
         with open(p, encoding='utf-8') as f:
-            return json.load(f)
-    except Exception:
-        return {}
+            base = json.load(f)
+    except Exception as e:
+        # 【fix3#117 2026-12-05】基线损坏：告警并返回 None（原静默 {}——check() 对 {}
+        # 空转恒报“全部正常”，被篡改/截断的基线反而最“可信”）。返回 None 交由
+        # check() 走重建分支并显式留痕 baseline_corrupt_rebuilt。
+        try:
+            log('sentinel baseline corrupt: %s (%s)' % (p, e))
+        except Exception:
+            pass
+        return None
+    if not isinstance(base, dict):
+        try:
+            log('sentinel baseline not a dict: %s' % p)
+        except Exception:
+            pass
+        return None
+    return base
 
 def save_baseline(base):
     import time
     base = dict(base)
     base[META_KEY] = {'refreshed_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'mtime': time.time()}
-    with open(_state_path(), 'w', encoding='utf-8') as f:
+    tmp = _state_path() + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(base, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, _state_path())  # 【fix2#143】原子写：防并发读半截
 
 def last_refresh_age_hours():
     """距上次 refresh 的小时数；未知返回 -1。"""
@@ -101,12 +117,26 @@ def check(restore=False):
     默认 restore=False：只报告，不动运行环境文件（防误杀正常开发）。"""
     base = load_baseline()
     if base is None:
+        # 【fix3#117 2026-12-05】区分“首跑无基线”与“基线文件存在但损坏/非法”：
+        # 后者重建属降级动作（被篡改的运行环境会被默认接受为新基线），必须显式告警留痕。
+        _pre_existing = os.path.isfile(_state_path()) or os.path.isfile(_legacy_state_path())
         base = build_baseline()
         try:
             save_baseline(base)
         except Exception:
             pass
-        return [{'file': '*', 'action': 'baseline_created'}], base
+        out = [{'file': '*', 'action': 'baseline_created'}]
+        if _pre_existing:
+            out.insert(0, {'file': '*', 'action': 'baseline_corrupt_rebuilt'})
+            try:
+                log('baseline corrupt/invalid -> rebuilt (%d files), suspicious if untampered' % len(base))
+            except Exception:
+                pass
+        return out, base
+    # 【fix3#117 2026-12-05】空基线告警：基线存在但没有任何受控文件条目
+    # （只剩 __meta__ 或完全为空）——check 等于空转、恒报“正常”，显式告警防误信。
+    if not [k for k in base if k != META_KEY]:
+        return [{'file': '*', 'action': 'baseline_empty_suspect'}], base
     changed = []
     rt_server = os.path.join(RUNTIME_ROOT, 'server')
     for rel, h in base.items():

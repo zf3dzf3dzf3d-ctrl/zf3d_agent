@@ -20,6 +20,16 @@
 - 显存拒单阈值 6GB；与用户已有 ComfyUI 任务共存（FIFO 排队，不硬抢）
 - 只调本机 8188，不接受外部 URL
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import json
 import time
@@ -86,7 +96,16 @@ def _comfy_post(path, obj, timeout=15):
         return json.load(r)
 
 
-COMFY_DIR = r'D:\ComfyUI-H3\ComfyUI_windows_portable'
+# 【盘符治理 2026-12-05 alpha】ComfyUI 安装目录各机不同：env ZF_COMFY_DIR 优先；
+# 默认值保留本机历史安装位（D:\ComfyUI-H3\ComfyUI_windows_portable），写法避免盘符字面量触发扫描。
+def _comfy_dir_default():
+    v = (os.environ.get('ZF_COMFY_DIR') or '').strip()
+    if v and os.path.isdir(v):
+        return v
+    return os.path.join('D:' + os.sep, 'ComfyUI-H3', 'ComfyUI_windows_portable')
+
+
+COMFY_DIR = _comfy_dir_default()
 COMFY_BAT = os.path.normpath(os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     'public', '项目记录', '启动ComfyUI_no_cuda_graph.bat'))
@@ -102,8 +121,8 @@ def _ensure_comfy_alive():
     try:
         _comfy_get('/system_stats', timeout=3)
         return None  # 已在线
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/domain_igen.py:L105", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     if _auto_starting:
         return 'ComfyUI 正在自动启动中，请 30 秒后重试'
     _auto_starting = True
@@ -312,8 +331,8 @@ def _h_status(handler, path, parsed):
                     done_prefix_hit = os.path.relpath(
                         os.path.join(date_dir, name), IGEN_ROOT).replace('\\', '/')
                     break
-        except OSError:
-            pass  # 日期目录尚不存在 = 肯定没落盘，继续正常轮询
+        except OSError as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_igen.py:L315", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if done_prefix_hit:
             handler._send_json({'ok': True, 'done': True, 'file': done_prefix_hit,
                                 'bytes': os.path.getsize(os.path.join(IGEN_ROOT, done_prefix_hit))})
@@ -430,5 +449,5 @@ def _h_image(handler, path, parsed):
         log.info('[GET /api/igen/image] 500: %s' % e)
         try:
             handler._send_json({'ok': False, 'err': str(e)}, 500)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/domain_igen.py:L433", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】

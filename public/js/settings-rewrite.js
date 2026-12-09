@@ -229,7 +229,8 @@
     var m = list.find(function (x) { return x.id === id; });
     if (!m) return;
     var dlg = (typeof ConfirmDialog !== 'undefined') ? ConfirmDialog
-             : { confirm: function(o){ return Promise.resolve(window.confirm(o.message)); } };
+             : (typeof _dlgConfirm === 'function' ? { confirm: function(o){ return _dlgConfirm(o.message); } } : null);
+    if (!dlg) return;   /* 弹窗组件不可用时不执行删除（安全档，杜绝原生 confirm） */
     dlg.confirm({
       title: '删除模型',
       message: '确定要删除模型【' + m.name + '】？此操作不可恢复。',

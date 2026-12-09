@@ -91,7 +91,7 @@
       if (!body) return;
       if (window.ZFEscape && window.ZFEscape.onOpen) { window.ZFEscape.onOpen(body); return; }
       var s = document.createElement('script');
-      s.src = 'js/zf-app-escape.js?v=4';
+      s.src = 'js/zf-app-escape.js?v=5'; /* v5: onOpen 防重入守卫（监听叠加泄漏修复 2026-12-04） */
       s.onload = function () { if (window.ZFEscape && window.ZFEscape.onOpen) window.ZFEscape.onOpen(body); };
       document.head.appendChild(s);
     }

@@ -24,12 +24,30 @@
     var OPEN_DELAY = 80;     // 悬停多久自动展开
     var CLOSE_DELAY = 250;   // 离开活动区多久自动收起
     // 「活动区」选择器：下拉容器 + 挂在 body 上的各类二级浮层
-    var KEEP_SELECTOR = '.hd-more-wrap, .hd-more-menu, #prioMenu, #ctxMenu, .mc-menu, .bm-menu, .eng-menu, .tool-cat-menu';
+    var KEEP_SELECTOR = '.hd-more-wrap, .hd-more-menu, #prioMenu, #ctxMenu, .mc-menu, .bm-menu, .tool-cat-menu';
 
     var activeWrap = null;   // 当前展开归属的 .hd-more-wrap（互斥，同时至多一个）
     var curLevel = null;     // 当前展开的二级面板类型（prio/mc/eng/cat），切换悬停项时互斥收起其它
     var openTimer = null;
     var closeTimer = null;
+
+    /* 【坐标穿透 v2·左上角冲击波修复】合成/转发 click（hover 展开二级面板等）
+       默认 clientX/Y=(0,0)，下游特效（button-fancy 声呐波）会把波纹画到屏幕左上角。
+       这里跟踪最近一次真实鼠标位置，转发 click 时补上坐标，让下游特效仍锚在鼠标处。 */
+    var lastMX = 0, lastMY = 0;
+    document.addEventListener('mousemove', function (ev) {
+        if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') { lastMX = ev.clientX; lastMY = ev.clientY; }
+    }, true);
+
+    /* 转发 click 用：带真实坐标派发（回落 el.click() 兜底） */
+    function fwdClick(el) {
+        try {
+            el.dispatchEvent(new MouseEvent('click', {
+                bubbles: true, cancelable: true,
+                clientX: lastMX, clientY: lastMY
+            }));
+        } catch (e2) { try { el.click(); } catch (e3) {} }
+    }
 
     function isPointer(e) {
         return e.pointerType && e.pointerType !== 'mouse'; // 触屏：不触发 hover
@@ -122,15 +140,17 @@
         }, CLOSE_DELAY);
     }
 
-    // 悬停展开二级（引擎/分类）：复用既有 trigger 的 click 处理器
+    // 悬停展开二级（分类）：复用既有 trigger 的 click 处理器
+    // 【v6.2 引擎唯一化】引擎已无切换二级面板，悬停引擎项不再派发 click
+    // （否则悬停会误触「引擎设置」直接打开设置面板），只保留分类的悬停展开。
     function openSecondLevel(itemEl) {
-        var trigger = itemEl.matches('.eng-trigger, .tool-cat-trigger')
+        var trigger = itemEl.matches('.tool-cat-trigger')
             ? itemEl
-            : (itemEl.querySelector && itemEl.querySelector('.eng-trigger, .tool-cat-trigger'));
+            : (itemEl.querySelector && itemEl.querySelector('.tool-cat-trigger'));
         if (!trigger) return;
-        var sub = trigger.parentElement && trigger.parentElement.querySelector('.eng-menu, .tool-cat-menu');
+        var sub = trigger.parentElement && trigger.parentElement.querySelector('.tool-cat-menu');
         if (sub && !sub.hidden) return; // 已展开
-        try { trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } catch (e) {}
+        try { fwdClick(trigger); } catch (e) {}
         // 优先级(#prioMenu) 的展开由其自身 data-keepopen 触发（click 走 _openPrioMenu），
         // 但鼠标移入 .prio-btn 时这里也补一次 click 展开：
     }
@@ -139,7 +159,7 @@
         var pbtn = itemEl.matches('.prio-btn') ? itemEl : (itemEl.querySelector && itemEl.querySelector('.prio-btn'));
         if (!pbtn) return;
         if (document.getElementById('prioMenu')) return; // 已展开
-        try { pbtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } catch (e) {}
+        try { fwdClick(pbtn); } catch (e) {}
     }
 
     // 上下文档位：悬停 .ctx-btn 即弹出（复用优先级模式：派发 click 走 _openCtxMenu）
@@ -147,7 +167,7 @@
         var cbtn = itemEl.matches('.ctx-btn') ? itemEl : (itemEl.querySelector && itemEl.querySelector('.ctx-btn'));
         if (!cbtn) return;
         if (document.getElementById('ctxMenu')) return; // 已展开
-        try { cbtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } catch (e) {}
+        try { fwdClick(cbtn); } catch (e) {}
     }
 
     // Git 分支：悬停 .cfg-branch-btn 时直接展开分支菜单（不点击），
@@ -219,7 +239,7 @@
                             if (curLevel !== type) {
                                 closeOthersExcept(type);   // 收起其它类，只留当前类
                                 curLevel = type;
-                                if (type === 'eng' || type === 'cat') openSecondLevel(keepItem);
+                                if (type === 'cat') openSecondLevel(keepItem); // 【v6.2 引擎唯一化】eng 已无二级面板，悬停不再展开（点击=打开设置）
                                 else if (type === 'prio') openPrioIfHover(keepItem);
                                 else if (type === 'ctx') openCtxIfHover(keepItem);
                                 // 【大师改为悬停展开】鼠标搭上即弹出大师面板（用户要求恢复 hover）

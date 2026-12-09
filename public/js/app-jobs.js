@@ -505,7 +505,7 @@
         goal: g || '(见任务附件)',
         planners: 0,
         builders: 1,
-        reviewers: 0,
+        reviewers: 1, /* [审计修复·5-6] 0=审核员缺位也放行；至少 1 名审核员兜底，用户仍可显式改 0 */
         objectors: 0,
         summarize: false,
         decision_gate: false,

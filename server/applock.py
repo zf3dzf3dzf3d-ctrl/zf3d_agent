@@ -154,7 +154,10 @@ def verify(app, pw, client_ip):
     with _lock:
         _tokens[app] = (token, time.time() + TTL_SECONDS)
     _write_log('unlock', app, '解锁成功 ip=%s' % client_ip)
-    _fail_write({k: v for k, v in _fail_read().items() if k != app})
+    # 【fix2#143 2026-12-04】失败计数清零进锁（原锁外读-改-写与 _fail_record 并发互覆：
+    # 解锁瞬间新失败记录可能被旧快照覆盖→防爆破计数松动）
+    with _lock:
+        _fail_write({k: v for k, v in _fail_read().items() if k != app})
     return {'ok': True, 'ttl': TTL_SECONDS}, token
 
 

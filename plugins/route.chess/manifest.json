@@ -2,12 +2,36 @@
   "id": "route.chess",
   "name": "i棋域路由（T2.4 批量·自包含域）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "tool",
-  "entry": { "py": "main.py" },
-  "capabilities": ["http.route", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "route_chess",
   "depends": [],
   "description": "T2.4 批量：i棋三合一（五子棋/象棋/围棋 move/score）自包含域逐字节插件化，源=domain_chess.py（实现体本在域文件，零 mixin 耦合）；禁用经注册栈回栈恢复 domain_chess 静态接线",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:41942e6cb857d6aeb22bcdc9b81abe77224d5cc127ae83075b60b2b87c0fd1a3",
+    "sig": "ldrrME87oc1dubDaXPF/wsAjRoMVJeNceQ3BGY5LgUZnmXLYUbpRxDNduhlaBTevHp3cmjAhqf5Kcjrf0WpZAw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

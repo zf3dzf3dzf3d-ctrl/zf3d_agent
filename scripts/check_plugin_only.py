@@ -27,6 +27,17 @@ import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+# R6 manifest spec 白名单【单源化 2026-12-06 bravo】：唯一真源 = server/plugin_compat.
+# SUPPORTED_SPECS（kernel plugin_compat.check_spec 与 protocol_schemas._SUPPORTED_SPEC
+# 同源对齐）。此前此处硬编码 spec==1，与真源 (1,2,3) 漂移，误拦合法升级 manifest。
+# 真源读不到时硬失败退出（防静默漂移），绝不回退本地硬编码。
+sys.path.insert(0, os.path.join(ROOT, "server"))
+try:
+    from plugin_compat import SUPPORTED_SPECS as _SUPPORTED_SPECS
+except Exception as _e:  # pragma: no cover
+    print("[check_plugin_only] FATAL: spec 政策真源 server/plugin_compat.py 不可读: %s" % _e)
+    sys.exit(2)
+
 # R1：server/ 新增 .py 白名单（内核+boot+config 的精确相对路径；业务代码一律走 plugins/）
 SERVER_CORE_WHITELIST = {
     "server/kernel.py", "server/kernel_core.py", "server/kernel_ctx.py",
@@ -88,11 +99,13 @@ def _changed_files(staged):
             continue
         st, path = line[:2], line[3:].strip().strip('"')
         if st == "??":
+            if staged:
+                continue  # 未跟踪=零暂存，不属本次提交（修复：并行会话 WIP ?? 文件曾误拦他人提交，2026-12-06 alpha）
             added.add(path)
             continue
         x, y = st[0], st[1]
         if staged:
-            # 暂存区 vs HEAD：看 X 列
+            # 暂存区 vs HEAD：看 X 列（X==' ' 仅工作区变化，本就落不进任何分支）
             if x == "A":
                 added.add(path)
             elif x in "MCRT":
@@ -280,8 +293,14 @@ def rule6_plugin_manifests(fails):
             continue
         if m.get("type") not in valid_types:
             fails.append(("R6", "plugins/" + d, "type 非法: %r（合法: %s）" % (m.get("type"), ",".join(sorted(valid_types)))))
-        if m.get("spec", 1) != 1:
-            fails.append(("R6", "plugins/" + d, "unsupported spec: %r" % m.get("spec")))
+        _raw_spec = m.get("spec", 1)
+        try:
+            _spec_val = int(_raw_spec)  # 对齐 kernel check_spec 语义：数字字符串宽容
+        except (TypeError, ValueError):
+            _spec_val = _raw_spec  # 非数字 → 必不在白名单 → 拒
+        if _spec_val not in _SUPPORTED_SPECS:
+            fails.append(("R6", "plugins/" + d, "unsupported spec: %r（政策真源 plugin_compat.SUPPORTED_SPECS=%s）"
+                          % (_raw_spec, list(_SUPPORTED_SPECS))))
         if not (m.get("entry") or {}).get("py"):
             fails.append(("R6", "plugins/" + d, "entry.py 缺失"))
 

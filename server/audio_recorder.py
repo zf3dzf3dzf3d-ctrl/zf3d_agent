@@ -16,7 +16,11 @@ import shutil as _shutil
 from util_log import get_logger
 
 log = get_logger('audio_recorder')
-_ffmpeg = _shutil.which("ffmpeg") or r"C:\ffmpeg\bin\ffmpeg.exe"
+try:
+    from ffmpeg_path import resolve as _ffp_resolve  # fix2#210 单源【盘符治理 2026-12-05 alpha】
+    _ffmpeg = _ffp_resolve()
+except (ImportError, OSError):  # 吞异常治理 2026-12-06 charlie：导入失败/进程探测环境错误
+    _ffmpeg = _shutil.which("ffmpeg") or "ffmpeg"
 
 _录音状态 = {
     "录制中": False,
@@ -43,9 +47,9 @@ def _写诊断日志(事件, 数据=None):
     """记录录音生命周期，供接口查询且不依赖前端是否仍保持连接。"""
     记录 = {"时间": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "事件": 事件, "数据": 数据 or {}}
     try:
-        _日志路径.parent.mkdir(parents=True, exist_ok=True)
-        with open(_日志路径, "a", encoding="utf-8") as f:
-            f.write(json.dumps(记录, ensure_ascii=False) + "\n")
+        # 【fix2#137 2026-12-04】改统一有界追加（2MB 轮转保尾 512KB），防诊断日志无限膨胀
+        from log_rotate import append_capped
+        append_capped(str(_日志路径), json.dumps(记录, ensure_ascii=False) + "\n")
     except Exception:
         pass
 

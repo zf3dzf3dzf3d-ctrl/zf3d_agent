@@ -12,6 +12,27 @@ import urllib.request
 
 from util_log import get_logger
 
+
+def _egress_gated_urlopen(req, timeout):
+    """【fix3#P0-11-06 2026-12-04 bravo】出域闸：kill_switch/策略/敏感扫描，命中抛 URLError。
+    【fix4 F-02 2026-12-05】闸 import 失败同样 fail-closed（对齐 server 侧 _shared.py v52 口径：宁可断网不可静默放行）；
+    闸 check 异常 fail-closed。"""
+    import urllib.request as _uq
+    import urllib.error as _ue
+    try:
+        from egress_gate import check as _egc
+    except Exception as _gate_err:
+        raise _ue.URLError('egress blocked: gate unavailable (fail-closed): %s' % _gate_err)
+    try:
+        _eg = _egc('tool', 'outbound', getattr(req, 'full_url', ''), actor='video_gen')
+        if _eg.get('decision') == 'block':
+            raise _ue.URLError('egress blocked: kill_switch on / policy deny / sensitive scan')
+    except _ue.URLError:
+        raise
+    except Exception:
+        raise _ue.URLError('egress blocked: gate check failed (fail-closed)')
+    return _uq.urlopen(req, timeout=timeout)
+
 log = get_logger('video_gen')
 TOOL_NAME = 'video_gen'
 
@@ -63,13 +84,13 @@ def _gen_keyframe(prompt, idx, size):
         os.makedirs(os.path.dirname(local), exist_ok=True)
         try:
             req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-            with urllib.request.urlopen(req, timeout=120) as resp, open(local, 'wb') as f:
+            with _egress_gated_urlopen(req, timeout=120) as resp, open(local, 'wb') as f:
                 f.write(resp.read())
         except Exception:
             # 兜底：换 siliconflow/pollinations 备用直链重试一次
             alt = url.replace('image.pollinations.ai/prompt/', 'image.pollinations.ai/prompt/')
             req2 = urllib.request.Request(alt + '&seed=%d' % idx, headers={'User-Agent': 'Mozilla/5.0'})
-            with urllib.request.urlopen(req2, timeout=120) as resp2, open(local, 'wb') as f2:
+            with _egress_gated_urlopen(req2, timeout=120) as resp2, open(local, 'wb') as f2:
                 f2.write(resp2.read())
     return local
 

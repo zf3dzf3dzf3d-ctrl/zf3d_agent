@@ -70,30 +70,57 @@ def _get_api_key(cfg):
     try:
         with open(KEYS_PATH, 'r', encoding='utf-8-sig') as f:
             keys = json.load(f).get('keys', {})
-        return keys.get(cfg.get('key_name', ''), '')
+        key = keys.get(cfg.get('key_name', ''), '')
+        # 【2026-11-29 vault 修复】加密格式下该值是 dpapi: 密文，需解密后才能用作
+        # Authorization Bearer（此前密文直接外发必然 401）；明文 key 原样返回。
+        if key:
+            try:
+                import sys as _sys, os as _os
+                _sv = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)))
+                if _sv not in _sys.path:
+                    _sys.path.insert(0, _sv)
+                from secure_store import decrypt_value as _dv
+                key = _dv(key)
+            except Exception:
+                if str(key).startswith('dpapi:'):
+                    key = ''  # 解密失败宁缺勿泄，不把密文当 key 外发
+        return key
     except Exception:
         return ''
 
 
 # ---------- 数据库 ----------
 
+_DDL_READY = False   # 【削峰 2026-12-02】DDL 只在首次成功后执行一次（见 _db 注释）
+
+
 def _db():
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.execute('PRAGMA busy_timeout=30000')
+    """RAG 库连接。【削峰 2026-12-02】本函数不走全局 _db_lock（独立连接），
+    此前 busy_timeout=30000 + 每次调用都跑 4 条 CREATE IF NOT EXISTS——
+    本连接在 SQLite 写锁上最长可等 30 秒，期间主库 HTTP 写线程（持全局锁
+    等 SQLite busy）被拖到实测 15~18s 持锁，全站写接口排队超时。
+    改：busy_timeout 收紧到 3s（等不到就快速失败重试，不拖死别人）；
+    DDL 改为进程内首次成功后跳过（成功才置位，失败下次重试）。"""
+    global _DDL_READY
+    conn = sqlite3.connect(DB_PATH, timeout=5)
+    conn.execute('PRAGMA busy_timeout=3000')
     conn.row_factory = sqlite3.Row
-    conn.execute('''CREATE TABLE IF NOT EXISTS documents(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        source TEXT DEFAULT '',
-        created_at TEXT DEFAULT (datetime('now','localtime')))''')
-    conn.execute('''CREATE TABLE IF NOT EXISTS chunks(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-        ord INTEGER NOT NULL,
-        content TEXT NOT NULL,
-        embedding BLOB NOT NULL,
-        dim INTEGER NOT NULL)''')
-    conn.execute('CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(doc_id)')
+    if not _DDL_READY:
+        conn.execute('''CREATE TABLE IF NOT EXISTS documents(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            source TEXT DEFAULT '',
+            created_at TEXT DEFAULT (datetime('now','localtime')))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS chunks(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            ord INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            embedding BLOB NOT NULL,
+            dim INTEGER NOT NULL)''')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(doc_id)')
+        conn.commit()
+        _DDL_READY = True
     return conn
 
 

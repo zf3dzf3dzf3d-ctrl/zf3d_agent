@@ -11,6 +11,15 @@ import time
 
 TOOL_NAME = 'task_list'
 
+# 【统一工具元数据】范式首例（alpha 2026-12-06）：schema 见 server/tool_registry_meta.py
+TOOL_META = {
+    'capability': ['meta', 'db'],           # 触达：任务系统+SQLite
+    'risk': 'low',                          # 项目内写，自动快照可回滚
+    'rw': 'rw',                             # create/update 写、show 读
+    'idempotent': False,                    # create 重复调用会产生多条清单
+    'scope': 'private/db 任务清单表',        # 读写范围（人读）
+}
+
 
 def _normalize_task_list(task_list):
     if not isinstance(task_list, dict):
@@ -33,6 +42,7 @@ def _normalize_task_list(task_list):
     normalized['tasks'] = normalized_tasks
     normalized.setdefault('id', '')
     normalized.setdefault('title', '未命名任务清单')
+    normalized.setdefault('rev', 0)  # 【L8 乐观锁版本戳 alpha 2026-12-06】旧格式清单补 0
     return normalized
 
 
@@ -90,7 +100,8 @@ def handle(body, ctx):
                 'detail': str(task.get('detail', '')),
             })
         tl_id = 'tl_' + str(int(time.time() * 1000))
-        task_list = {'id': tl_id, 'title': title, 'tasks': normalized_tasks, 'chat_id': chat_id}
+        task_list = {'id': tl_id, 'title': title, 'tasks': normalized_tasks, 'chat_id': chat_id,
+                     'rev': 1}  # 【L8 乐观锁版本戳 alpha 2026-12-06】每次写回 rev+1，写前校验
         # 任务开始前自动快照（旁路，失败静默）
         # 【2026-11-22 修复】原 `from tools.coding.backend import _snapshot` 指向不存在的
         # 模块，ImportError 被 except 吞掉，开工快照从未执行过。
@@ -205,19 +216,43 @@ def handle(body, ctx):
         return
 
     # ===== update =====
+    # 【2026-12-05 降步数改造】支持 task_ids 数组批量更新：一次调用标多个任务状态，
+    # 消除「5步任务=10次纯状态维护调用」的步数膨胀（用户反馈35→50-60步的主因之一）。
+    # 兼容旧 task_id 单个传法；task_ids 优先。
     if action == 'update':
         task_id = body.get('task_id')
+        task_ids = body.get('task_ids')
         status = body.get('status', '')
         detail = body.get('detail', '')
         if not tl_id:
             ctx.send_error('缺少 id 参数')
             return
-        if task_id is None:
-            ctx.send_error('缺少 task_id 参数')
+        if task_ids is None and task_id is None:
+            ctx.send_error('缺少 task_id 或 task_ids 参数')
+            return
+        if not isinstance(task_ids, list):
+            task_ids = [task_id] if task_id is not None else []
+        id_set = set()
+        for tid in task_ids:
+            try:
+                id_set.add(int(tid))
+            except (TypeError, ValueError):
+                continue
+        if not id_set:
+            ctx.send_error('task_ids/task_id 无有效任务序号')
             return
         if status not in ('pending', 'in_progress', 'completed', 'skipped'):
             ctx.send_error('无效 status')
             return
+        # 【L8 乐观并发保护 alpha 2026-12-06】调用方可传 rev（来自上次 show/update 返回的
+        # list.rev）做乐观校验：不匹配说明清单已被其他端（另一对话/UI 面板）修改过，
+        # 本地视图过期，拒绝写入并回传最新数据，让调用方重读后重试（防语义级丢失更新）。
+        expected_rev = body.get('rev')
+        if expected_rev is not None:
+            try:
+                expected_rev = int(expected_rev)
+            except (TypeError, ValueError):
+                expected_rev = None
         with ctx.db_lock:
             conn = ctx.get_db()
             cur = conn.cursor()
@@ -233,28 +268,36 @@ def handle(body, ctx):
                 conn.close()
                 ctx.send_error('任务清单不属于当前对话')
                 return
-            found = False
-            task_title = ''
+            if expected_rev is not None and int(tl_data.get('rev', 0)) != expected_rev:
+                cur_rev = int(tl_data.get('rev', 0))
+                conn.close()
+                ctx.send_json({'ok': False, 'tool': 'task_list', 'action': 'update',
+                               'error': '清单已被其他端修改（本地 rev=%d，服务端 rev=%d），请先 show 重读最新数据再重试'
+                                        % (expected_rev, cur_rev),
+                               'conflict': True, 'id': tl_id, 'server_rev': cur_rev})
+                return
+            updated_titles = []
             for t in tl_data['tasks']:
-                if t['id'] == task_id:
+                if t['id'] in id_set:
                     t['status'] = status
                     if detail:
                         t['detail'] = detail
-                    found = True
-                    task_title = t['title']
-                    break
-            if not found:
+                    updated_titles.append(t['title'])
+            if not updated_titles:
                 conn.close()
-                ctx.send_error('任务 ' + str(task_id) + ' 不存在')
+                ctx.send_error('任务 ' + str(sorted(id_set)) + ' 均不存在')
                 return
+            tl_data['rev'] = int(tl_data.get('rev', 0)) + 1  # 版本戳自增
             conn.execute('UPDATE app_data SET value=?, updated_at=CURRENT_TIMESTAMP '
                          'WHERE category=? AND key=?',
                          (json.dumps(tl_data, ensure_ascii=False), 'task_list', tl_id))
             conn.commit()
             conn.close()
+        brief = '、'.join(updated_titles[:5]) + ('...' if len(updated_titles) > 5 else '')
         ctx.send_json({'ok': True, 'tool': 'task_list', 'action': 'update', 'id': tl_id,
-                         'task_id': task_id, 'status': status,
-                         'message': '任务已更新：' + task_title})
+                         'task_ids': sorted(id_set), 'status': status, 'rev': tl_data['rev'],
+                         'updated': len(updated_titles),
+                         'message': '已更新 ' + str(len(updated_titles)) + ' 项为 ' + status + '：' + brief})
         return
 
     # ===== add =====
@@ -271,6 +314,13 @@ def handle(body, ctx):
         if status not in ('pending', 'in_progress', 'completed', 'skipped'):
             ctx.send_error('无效 status')
             return
+        # 【L8 乐观锁】add 同样支持 rev 校验 + 写后自增（见 update 段注释）
+        expected_rev = body.get('rev')
+        if expected_rev is not None:
+            try:
+                expected_rev = int(expected_rev)
+            except (TypeError, ValueError):
+                expected_rev = None
         with ctx.db_lock:
             conn = ctx.get_db()
             cur = conn.cursor()
@@ -286,15 +336,24 @@ def handle(body, ctx):
                 conn.close()
                 ctx.send_error('任务清单不属于当前对话')
                 return
+            if expected_rev is not None and int(tl_data.get('rev', 0)) != expected_rev:
+                cur_rev = int(tl_data.get('rev', 0))
+                conn.close()
+                ctx.send_json({'ok': False, 'tool': 'task_list', 'action': 'add',
+                               'error': '清单已被其他端修改（本地 rev=%d，服务端 rev=%d），请先 show 重读最新数据再重试'
+                                        % (expected_rev, cur_rev),
+                               'conflict': True, 'id': tl_id, 'server_rev': cur_rev})
+                return
             new_id = max([t['id'] for t in tl_data['tasks']] or [0]) + 1
             tl_data['tasks'].append({'id': new_id, 'title': title, 'status': status, 'detail': detail})
+            tl_data['rev'] = int(tl_data.get('rev', 0)) + 1  # 版本戳自增
             conn.execute('UPDATE app_data SET value=?, updated_at=CURRENT_TIMESTAMP '
                          'WHERE category=? AND key=?',
                          (json.dumps(tl_data, ensure_ascii=False), 'task_list', tl_id))
             conn.commit()
             conn.close()
         ctx.send_json({'ok': True, 'tool': 'task_list', 'action': 'add', 'id': tl_id,
-                         'task_id': new_id, 'message': '已添加任务：' + title})
+                         'task_id': new_id, 'rev': tl_data['rev'], 'message': '已添加任务：' + title})
         return
 
     # ===== delete =====

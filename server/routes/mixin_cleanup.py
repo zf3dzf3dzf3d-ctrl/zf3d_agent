@@ -8,10 +8,23 @@
   GET  /api/cleanup/step?key=xxx   单层扫描（不删除）
   POST /api/cleanup/step  {key}    单层清理
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import time
 import shutil
 
+from util_log import get_logger
+
+log = get_logger('cleanup')
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # server/
 
 BAK_CUTOFF_DAYS = 30
@@ -37,8 +50,8 @@ def _dir_size(path):
         for f in filenames:
             try:
                 total += os.path.getsize(os.path.join(dirpath, f))
-            except OSError:
-                pass
+            except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_cleanup.py:L40", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return total
 
 
@@ -76,8 +89,8 @@ def _scan_one(key, name, desc, mode, path, now):
                         files += 1
                         if len(paths) < 80:
                             paths.append(tp)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_cleanup.py:L79", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     elif mode == 'pycache':
         for p in _iter_pycache(path):
             s = _dir_size(p)
@@ -108,8 +121,8 @@ def _scan_one(key, name, desc, mode, path, now):
                             files += 1
                             if len(paths) < 80:
                                 paths.append(fp)
-                    except OSError:
-                        pass
+                    except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_cleanup.py:L111", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     elif mode == 'browser':
         if os.path.isdir(path):
             s = _dir_size(path)
@@ -128,8 +141,8 @@ def _scan_one(key, name, desc, mode, path, now):
                             files += 1
                             if len(paths) < 80:
                                 paths.append(fp)
-                    except OSError:
-                        pass
+                    except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_cleanup.py:L131", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return {'key': key, 'name': name, 'desc': desc,
             'files': files, 'bytes': total, 'paths': paths}
 

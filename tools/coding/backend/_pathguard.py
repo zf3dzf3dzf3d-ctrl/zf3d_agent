@@ -57,8 +57,11 @@ def _save_whitelist():
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(_whitelist, f, ensure_ascii=False, indent=1)
         os.replace(tmp, WHITELIST_FILE)
-    except Exception:
-        pass
+    except Exception as _e:
+        # 【人工补丁3a·F-13 2026-12-05】原静默 pass：调用方回滚（remove 后 save）失败
+        # 无任何观测点——"越界一次即永久放行"在该路径复活。tools/ 侧 print 豁免计数。
+        import sys as _sys
+        print('[pathguard] 白名单落盘失败（新增/回滚无观测点已补）: %r' % (_e,), file=_sys.stderr)
 
 
 def is_pending(reason):
@@ -121,6 +124,13 @@ def approve(path, permanent=False):
         # 保证与 check() 使用的实际项目目录匹配（此前固定写 PROJECT_ROOT
         # 会导致放行外部项目目录时白名单条目永远匹配不上、反复弹窗）。
         d = os.path.dirname(p) if os.path.splitext(p)[1] else p
+        # 【人工补丁3b·F-05 2026-12-05】盘根级白名单条目=路径守卫整体架空——
+        # private/path_whitelist.json 曾被 E:\、C:\ 条目污染（审计 2026-12-04，
+        # tests/test_poc_fix4.py 首跑经 _match_whitelist 行为实证仍在生效）。
+        # 单目录粒度入册，从源头禁绝盘根与空值条目。
+        import re as _re
+        if not d or _re.match(r'^[A-Za-z]:[\\/]?$', d):
+            raise ValueError('拒绝盘根/空级白名单条目: %r' % (d,))
         global _whitelist
         _load_whitelist()
         if d not in _whitelist:

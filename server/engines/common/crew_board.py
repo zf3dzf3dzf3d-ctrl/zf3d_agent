@@ -15,6 +15,7 @@
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -22,14 +23,37 @@ import time
 _LOCK = threading.Lock()
 _DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'server', 'data', '_crew')
 
+# 【P0#7 修复 2026-12-04】crew_id 白名单净化：合法 id 只允许 [A-Za-z0-9_-]，
+# 防 HTTP body 直接拼路径穿越/覆盖任意 .json 配置（审计 P0#7）。
+_CREW_ID_RE = re.compile(r'^[A-Za-z0-9_\-]{1,64}$')
+
+# ============ 统一编排内核追踪桥（alpha 三模块接线 2026-12-06，组 collab_1796519120959_95ed） ============
+def _crew_tl(crew_id, kind, name, status='ok', detail=''):
+    """crew 事件追踪镜像到内核 timeline（trace_id=crew:<crew_id>）。
+    best-effort：内核关闭/异常全吞，零行为变化（对齐 town_events C1 全吞纪律）。"""
+    try:
+        import task_kernel as _tk
+        if _tk.kernel_enabled():
+            _tk.tl_record('crew:%s' % crew_id, 'crew', name, status=status, detail=str(detail)[:200])
+    except (ImportError, AttributeError, OSError):
+        pass
+
+
+def sanitize_crew_id(crew_id):
+    """返回净化后的 crew_id；非法（空/超长/含路径字符）抛 ValueError。"""
+    s = str(crew_id or '').strip()
+    if not _CREW_ID_RE.match(s):
+        raise ValueError('invalid crew_id: only [A-Za-z0-9_-], max 64 chars')
+    return s
+
 # 认领超时（秒）：超时未 done 的片视为死窗卡片，可被重新认领
 CLAIM_TIMEOUT = int(os.environ.get('ZF_CREW_CLAIM_TIMEOUT', '1800'))
 
-# api_base 兜底端口：优先环境变量，否则取服务真实端口（config.PORT），兜底默认与 6.2.0 端口段一致
+# api_base 兜底端口：优先环境变量，否则取服务真实端口（config.PORT），兜底默认与 6.3.0 端口段一致
 try:
     from config import PORT as _FALLBACK_PORT
 except Exception:
-    _FALLBACK_PORT = os.environ.get('ZF_CREW_PORT') or '8620'
+    _FALLBACK_PORT = os.environ.get('ZF_CREW_PORT') or '8630'
 
 
 def _ensure_dir():
@@ -37,11 +61,11 @@ def _ensure_dir():
 
 
 def _board_path(crew_id):
-    return os.path.join(_DATA_DIR, '%s.json' % crew_id)
+    return os.path.join(_DATA_DIR, '%s.json' % sanitize_crew_id(crew_id))
 
 
 def _bus_path(crew_id):
-    return os.path.join(_DATA_DIR, '%s.bus.jsonl' % crew_id)
+    return os.path.join(_DATA_DIR, '%s.bus.jsonl' % sanitize_crew_id(crew_id))
 
 
 def _load(crew_id):
@@ -337,7 +361,10 @@ def crew_claim(body):
         target['claimed_at'] = time.time()
         board.setdefault('windows', {})[window_id] = {'joined_at': time.time(), 'slices': board['windows'].get(window_id, {}).get('slices', []) + [slice_id]}
         _save(crew_id, board)
-    _bus_append(crew_id, {'from': 'system', 'type': 'claim', 'text': '%s 认领分片 %s（锁文件 %d 个）' % (window_id, slice_id, len(target['files']))})
+        _bus_append(crew_id, {'from': 'system', 'type': 'claim',
+                              'text': '%s 认领分片 %s（锁文件 %d 个）' % (window_id, slice_id, len(target['files']))})
+        _crew_tl(crew_id, 'claim', '%s@%s' % (window_id, slice_id),
+                 detail='files=%d' % len(target['files']))
     # i小镇 P2 派单注入状态卡（策划案 P2：干活前知道自己是谁/XP/目标）：
     # 总开关 town_inject_enabled 默认 OFF（策划案反2：判据 A N=20 双跑通过、用户拍板后才 ON）；
     # 注入文本 ≤200 字防提示词污染；卡缺失静默跳过，不影响认领主链路（C1 同款全吞）。
@@ -357,13 +384,24 @@ def crew_done(body):
     """完工回写（P3-L1 wrapper：失败自动写教训记忆，只写不删）。
     body: {crew_id, window_id, slice_id, summary}"""
     r = _crew_done_impl(body)
+    # 【kernel 接线·alpha】wrapper 单点覆盖成功/失败两种形态，镜像到内核 timeline。
+    # 钩子在 ok 判定后挂，参数短路防 NameError；全程全吞零主链路影响。
+    try:
+        if r.get('ok'):
+            pass  # 成功态已由 _crew_done_impl 尾段钩子记录（彼时 all_done 在作用域）
+        else:
+            _crew_tl(str(body.get('crew_id') or ''), 'done', '%s@%s' % (
+                body.get('window_id'), body.get('slice_id')),
+                status='fail', detail=str(r.get('error') or '')[:120])
+    except (ImportError, AttributeError, OSError):
+        pass
     try:
         if not r.get('ok'):
             from routes.domain_town import write_memory as _wm
             _who = str(body.get('window_id') or body.get('crew_id') or 'unknown')
             _wm(_who, '【教训】crew_done 失败(%s)：slice=%s err=%s' % (
                 time.strftime('%m-%d %H:%M'), str(body.get('slice_id'))[:60], str(r.get('error'))[:120]))
-    except Exception:
+    except (ImportError, OSError):
         pass  # L1 教训留痕 best-effort，绝不影响 done 主链路返回
     return r
 
@@ -399,6 +437,10 @@ def _crew_done_impl(body):
         else:
             return {'ok': False, 'error': '分片不存在: ' + slice_id}
     _bus_append(crew_id, {'from': window_id, 'type': 'done', 'text': '分片 %s 完成：%s' % (slice_id, s['done_summary'][:200])})
+    # 【kernel 接线·alpha】此处位于 _crew_done_impl 成功尾段（错误路径均已提前 return，必然 ok）；
+    # 失败态追踪由 wrapper crew_done 的 r 覆盖（见下方 wrapper 内钩子）。
+    _crew_tl(crew_id, 'done', '%s@%s' % (window_id, slice_id),
+             status='ok', detail='all_done=%s' % all_done)
     commit = _slice_commit(board, s, window_id)
     # i小镇 S1 纯记录挂点：C6 唯一挂点（crew_done 锁外，本函数尾部）；
     # C1：try/except 全吞，主链路零感知。schema 见 town_events.py 文件头。
@@ -476,14 +518,26 @@ def crew_bus_tail(body):
     return {'ok': True, 'messages': out}
 
 
+import threading  # 【fix2#201】总线追加互斥需要（重复 import 幂等无害）
+_BUS_APPEND_LOCK = threading.Lock()  # 【fix2#201】独立于 _LOCK：调用方可能已持 _LOCK，复用会重入死锁
+
+
 def _bus_append(crew_id, obj):
     _ensure_dir()
     obj['ts'] = time.time()
+    line = json.dumps(obj, ensure_ascii=False) + '\n'
     try:
-        with open(_bus_path(crew_id), 'a', encoding='utf-8') as f:
-            f.write(json.dumps(obj, ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+        with _BUS_APPEND_LOCK:  # 【fix2#201 2026-12-04 charlie】原裸写无锁：多窗并发追加同一
+            # 总线文件时行可能交错截断；且原 except 静默吞写失败，总线丢消息无从排查。
+            with open(_bus_path(crew_id), 'a', encoding='utf-8') as f:
+                f.write(line)
+                f.flush()
+    except Exception as _e:
+        try:
+            import sys as _sys
+            _sys.stderr.write('[crew_board] bus_append failed crew=%s: %r\n' % (crew_id, _e))
+        except Exception:
+            pass
 
 
 def crew_close(body):

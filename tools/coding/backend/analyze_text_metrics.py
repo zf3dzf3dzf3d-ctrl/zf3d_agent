@@ -3,6 +3,15 @@
 """analyze_text_metrics - 文本统计"""
 import re
 
+
+TOOL_META = {
+    'capability': ['fs'],
+    'risk': 'low',
+    'rw': 'w',
+    'idempotent': True,
+    'scope': 'analyze_text_metrics handler',
+}
+
 TOOL_NAME = 'analyze_text_metrics'
 
 

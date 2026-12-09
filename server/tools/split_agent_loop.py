@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """S3 机械拆分：把 run_agent_loop 内 L611-848 工具管线装配块抽为模块级 _build_tool_pipeline()。
 纯搬家：块内代码逐行 dedent 4 空格，零逻辑改动。"""
-import io
+import io, os
 
 from util_log import get_logger
 
 log = get_logger('split_agent_loop')
-PATH = r'E:\朱峰智能体无限\朱峰社区智能体无限_6.0.0\server\engines\common\agent_loop.py'
+# 【盘符治理 2026-12-05 alpha】旧版指向 6.0.0 安装，改为本项目相对路径
+PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    'engines', 'common', 'agent_loop.py')
 
 lines = io.open(PATH, encoding='utf-8').read().splitlines(keepends=False)
 # 1-indexed 校验锚点，防止行号漂移误切

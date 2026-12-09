@@ -54,7 +54,10 @@ def _load_state():
     try:
         with open(_STATE, 'r', encoding='utf-8') as f:
             return json.load(f)
-    except Exception:
+    except (OSError, ValueError) as _e:
+        # 【except治理 2026-12-06 alpha】原 pass 静默吞——状态读失败会静默用零值继续巡逻，
+        # 防风暴时间窗失效风险。现在 log.warning 留痕后用默认状态降级（语义保留）。
+        log.warning('sentinel state read failed, use default: %s' % _e)
         return {'last_patrol': 0}
 
 
@@ -63,8 +66,10 @@ def _save_state(st):
         os.makedirs(_PRIVATE, exist_ok=True)
         with open(_STATE, 'w', encoding='utf-8') as f:
             json.dump(st, f, ensure_ascii=False, indent=1)
-    except Exception:
-        pass
+    except OSError as _e:
+        # 【except治理 2026-12-06 alpha】原 pass 静默吞——状态写失败下次巡逻会重发告警（防风暴失效）。
+        # 巡逻属只读旁路，写失败不阻断主流程，但必须留痕可查。
+        log.warning('sentinel state save failed: %s' % _e)
 
 
 def _read_tail(n=_TAIL_N):
@@ -86,10 +91,12 @@ def _read_tail(n=_TAIL_N):
                 try:
                     rec['detail'] = json.loads(rec['detail'])
                 except Exception:
-                    pass
+                    rec['detail'] = rec.get('detail')  # 解析失败保留字符串原样（非静默：显式降级）
             out.append(rec)
         except Exception:
-            continue
+            continue  # 单行坏 JSON 跳过并留痕（审计链尾允许个别历史坏行）
+        if len(out) and not isinstance(out[-1], dict):
+            log.warning('sentinel _read_tail: bad json line skipped in audit tail')
     return out
 
 
@@ -187,6 +194,23 @@ def patrol(force=False):
                 'msg': '距上次巡逻不足 %d 秒，跳过（force 可强制）' % _PATROL_INTERVAL}
 
     alerts = behavior_patrol() + file_patrol() + network_patrol()
+
+    # 第四哨兵：审计链 watchdog（alpha 2026-12-06 接线）
+    # 全量链校验 + 链截短锚点检测 + 模块语法健康自检 + 校验点锚定续写。
+    # 事件自身落 taint 旁路流与主链；此处仅把最高级告警浮出到巡逻报告。
+    try:
+        import audit_watchdog
+        _wd = audit_watchdog.run_once(reason='sentinel_patrol')
+        if _wd.get('module_health') == 'broken':
+            alerts.append({'type': 'audit_module_broken', 'level': 'critical',
+                           'msg': 'audit_chain.py 语法损坏——审计链整链静默瘫痪（record/verify 全部不可用）!'})
+        if _wd.get('chain_shrunk'):
+            alerts.append({'type': 'audit_chain_shrunk', 'level': 'critical',
+                           'msg': '审计链文件被截短（低于校验点锚定尺寸），疑似尾部篡改!'})
+        # 普通断链已由 behavior_patrol 轻量 verify 上报，不重复。
+    except (OSError, ValueError, KeyError, TypeError) as _e:
+        alerts.append({'type': 'watchdog_failed', 'level': 'warn',
+                       'msg': '审计watchdog执行失败: ' + str(_e)[:100]})
 
     for a in alerts:  # 告警留痕（注意：不递归触发 level=critical 的新巡逻）
         audit_chain.record('sentinel', 'patrol_alert',

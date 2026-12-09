@@ -49,10 +49,12 @@ var badSeven = sevenArg.filter(function (c) { return !/^(0|_nextRound2?)$/.test(
 assert('7 参调用 retryRound 槽取值合法', badSeven.length === 0,
     JSON.stringify(badSeven.map(function (c) { return c.file + ':' + c.args.join(','); })));
 
-// 断言4：钉住修复形态——工具续轮 9 参全量传参（轮次归零+保留 epoch）在 loop-core 恰好 5 处
+// 断言4：钉住修复形态——工具续轮 9 参全量传参（轮次归零+保留 epoch）在 loop-core 至少 5 处。
+// 【fix4 2026-12-05】原"恰好 5 处"随 loop-core 演进（新续轮入口）漂移到 7 处致红；
+// 计数语义改为下限，形态正确性由断言5（全部 9 参第 9 位必须 _myEpoch）全量兜底。
 var fixedSrc = fs.readFileSync(FILES[0], 'utf8');
 var fixedCount = (fixedSrc.match(/self\._agentLoop\(box, chat, model, messages, depth \+ 1, null, 0, null, _myEpoch\);/g) || []).length;
-assert('工具续轮 9 参修复形态恰好 5 处', fixedCount === 5, '实际 ' + fixedCount);
+assert('工具续轮 9 参修复形态至少 5 处', fixedCount >= 5, '实际 ' + fixedCount);
 
 // 断言5：loop-core 所有 9 参调用第 9 参必须是 _myEpoch（代次保留，僵尸循环守卫不失效）
 var nineArgCore = calls.filter(function (c) { return c.file === 'agent-02-loop-core.js' && c.args.length === 9; });

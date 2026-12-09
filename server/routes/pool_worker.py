@@ -16,8 +16,26 @@ routes/mixin_proxy_stream.py 的 _handle_proxy_stream_impl（SSE 流式）的
   - 取消：Turn.cancel_evt 置位即中止上游读取（旧路径靠浏览器断连被动中止）
   - 观测：解析上游 usage（含 cached_tokens），随 done 事件与 app_logs 落地
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import socket
+import sqlite3  # 【治理v2措施3】异常收窄显式依赖
+
+# 【修复 2026-12-04】run_upstream 的两处成功/失败回填（L544/L564）引用 key_pool._kp_mark，
+# 但本模块此前从未导入过 key_pool（课题A接线时只有函数内 import key_pool as _kp 别名）。
+# 旧代码靠宽泛异常捕获把 NameError 静默吞掉潜伏至今；181723d6 吞异常治理收窄捕获元组
+# （不含 NameError）后正式引爆：上游每返回一次错误状态，池轮次即以
+# NameError: name 'key_pool' is not defined 崩掉，且真实上游错误被一并吞没。
+import key_pool  # noqa: F401  供 _kp_mark 回填使用（函数内另有 as _kp 别名做轮换）
 
 from routes._shared import *   # noqa: F401,F403  _ssrf_check_url/_urlopen_retry/_SSL_CTX/chat_mode_rules 等
 from util_log import get_logger
@@ -39,13 +57,13 @@ def _extract_usage(u):
         cached = u.get('cached_tokens') or u.get('prompt_cache_hit_tokens') or 0
     try:
         out['cached_tokens'] = int(cached or 0)
-    except Exception:
+    except (TypeError, ValueError):
         out['cached_tokens'] = 0
     if u.get('total_tokens'):
         try:
             out['total_tokens'] = int(u['total_tokens'])
-        except Exception:
-            pass
+        except (TypeError, ValueError, KeyError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L47", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return out
 
 
@@ -56,7 +74,7 @@ def _unmask(headers, target_url=''):
     try:
         from routes.mixin_proxy import MixinProxy
         MixinProxy._unmask_auth_headers(headers, target_url)
-    except Exception as e:
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
         log.info('[ChatPool] unmask headers error: %s' % e)
 
 
@@ -89,7 +107,7 @@ def _engine_preprocess(body, payload, headers, is_stream, box_id):
     try:
         import roles_db as _rdb
         _rdb.inject_role_into_payload(payload, str(body.get('_box_id') or box_id or ''))
-    except Exception as _re_err:
+    except (ImportError, OSError, AttributeError, TypeError, ValueError, KeyError) as _re_err:
         log.info('[RolesDB] pool inject skip: %s' % _re_err)
     try:
         import engines_loader
@@ -98,8 +116,8 @@ def _engine_preprocess(body, payload, headers, is_stream, box_id):
             from routes.mixin_base import db_write_log
             db_write_log('info', box_id, 'engine-request' if not is_stream else 'engine-request-stream',
                          '[pool] 请求进入引擎: %s | target=%s' % (eng_id, str(target_url)[:80]))
-        except Exception:
-            pass
+        except (ImportError, sqlite3.Error, OSError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L101", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         eng_ctx = {'payload': payload, 'headers': headers,
                    'target_url': target_url, 'project_path': body.get('_project_path'),
                    '_box_id': box_id,
@@ -121,8 +139,13 @@ def _engine_preprocess(body, payload, headers, is_stream, box_id):
                 payload.update(_ret_payload)
             _ret_headers = eng_ret.get('headers')
             if isinstance(_ret_headers, dict) and _ret_headers is not headers:
+                # 【P1#49 修复 2026-12-04 bravo】原 clear()+update() 两步非原子：
+                # update 中途异常会留下半空 headers（Authorization 已丢）→ 上游 401，
+                # 且外层 except fallback 用残缺头直通，修复无从谈起。改为先浅拷贝
+                # 新头（拷贝失败则 headers 原样保留，无破坏），再 clear+update。
+                _nh = dict(_ret_headers)
                 headers.clear()
-                headers.update(_ret_headers)
+                headers.update(_nh)
             if eng_ret.get('target_url'):
                 body['_target_url'] = eng_ret['target_url']
     except Exception as _ee:
@@ -141,12 +164,12 @@ def _loop_mode_inject(body, payload):
         try:
             from engines.common.project_ctx import resolve_project_root_from_body as _rp
             _rp(body)
-        except Exception as _pe:
+        except (ImportError, OSError, AttributeError, TypeError, ValueError, KeyError) as _pe:
             log.info('[ChatPool] project_ctx skip: %s' % _pe)
         from routes.mixin_proxy_stream import MixinProxyStream
         sys_content = MixinProxyStream._load_loop_mode_system(
             None, str(loop_mode), body.get('_project_path'))
-    except Exception as _me:
+    except (ImportError, OSError, AttributeError, TypeError, ValueError, KeyError) as _me:
         log.info('[ChatPool] loop_mode system load failed: %s' % _me)
         sys_content = None
     if sys_content and isinstance(payload['messages'], list):
@@ -215,7 +238,31 @@ def run_upstream(body, turn, emit):
     try:
         from collab_inject import collab_hear_inject as _chi
         _chi(body, payload, is_stream, box_id=box_id, log=log)
-    except Exception as _ci_err:
+        # 【6.3 插话透传·尾注 v2】顶部旁听在超长机械循环中易被模型惯性无视（用户实录：
+        # 协作插话送达但被无视、进度卡死）。补一条尾部 user 强制注入：把本轮注入内容以
+        # 「最高优先级响应要求」再钉一次到消息序列末尾，模型生成前最后看到的文本。
+        if isinstance(payload, dict):
+            _tl = payload.get('messages')
+            if isinstance(_tl, list) and _tl and isinstance(_tl[-1], dict) and str(_tl[-1].get('role') or '') == 'user':
+                _tail_orig = _tl[-1].get('content')
+                _tail_text = ''
+                if isinstance(_tail_orig, str):
+                    _tail_text = _tail_orig
+                elif isinstance(_tail_orig, list):
+                    for _tp in _tail_orig:
+                        if isinstance(_tp, dict) and _tp.get('type') == 'text':
+                            _tail_text = str(_tp.get('text') or '')
+                            break
+                _hl = payload.get('_collab_injected_texts') or []
+                _has_new = any(str(x or '') not in _tail_text for x in _hl)
+                if _has_new:
+                    _tail_extra = '\n\n【协作旁听·强制响应】上方[协作旁听]系统消息中有发给你（%s）的未回应定向插话/同伴动向，属最高优先级：请在本轮工具调用前，先按插话要求处理（ack 回执/回答问题），再继续原任务。若与本轮任务无关可继续，但不得静默无视。' % (str(body.get('_collab_codename') or ''))
+                    _tc = _tl[-1]['content']
+                    if isinstance(_tc, str):
+                        _tl[-1]['content'] = _tc + _tail_extra
+                    elif isinstance(_tc, list):
+                        _tc.append({'type': 'text', 'text': _tail_extra})
+    except (TypeError, KeyError, IndexError, AttributeError) as _ci_err:
         log.info('[ChatPool][CollabInject] skip: %s' % _ci_err)
 
     _engine_preprocess(body, payload, headers, is_stream, box_id)
@@ -235,7 +282,7 @@ def run_upstream(body, turn, emit):
         try:
             import mode_loader as _ml
             _plugin_limits = _ml.get_limits(loop_mode)
-        except Exception:
+        except (ImportError, AttributeError, TypeError, ValueError):
             _plugin_limits = None
         if chat_mode_rules is not None:
             try:
@@ -247,24 +294,44 @@ def run_upstream(body, turn, emit):
                                            'error': '【模式规则限制】' + str(_rr),
                                            'data': None}})
                 return False, str(_rr), '', {}
-            except Exception as _re:
+            except (ImportError, AttributeError, TypeError, ValueError, KeyError) as _re:
                 log.info('[ChatPool][ModeRules] enforce error (skip): %s' % _re)
     else:
         # 流式：强制 stream=true
         try:
             payload['stream'] = True
-        except Exception:
-            pass
+        except TypeError as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L280", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # 剥离对话级私有字段（下划线开头：_engine/_project_id/_project_path 等，不发给上游）
     try:
         for _k in [k for k in payload if k.startswith('_')]:
             payload.pop(_k, None)
-    except Exception:
-        pass
+    except (TypeError, AttributeError) as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/pool_worker.py:L287", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # ===== 头部处理（与旧路径一致：unmask + latin-1 校验 + UA 兜底） =====
     _unmask(headers, target_url)
+
+    # 【charlie 2026-11-29 课题A·辅助模型池韧性】真实主路径（chat_pool worker）的
+    # 跨请求 key 轮换：unmask 后按「模型名|主机」查池换健康 key；并发分摊+冷却退避。
+    _kp_reqid = ''
+    try:
+        import key_pool as _kp
+        _kp_reqid = _kp.pick_for_request(
+            _kp.model_host(str(payload.get('model') or ''),
+                           str(target_url or '')))
+        if _kp_reqid:
+            _newk = _kp.pick_key(_kp_reqid)
+            if _newk:
+                headers['Authorization'] = 'Bearer ' + _newk
+                log.info('[ChatPool][KeyPool] rotated key ...%s for %s'
+                         % (_newk[-4:], _kp_reqid))
+    except Exception as _kpe:
+        _kp_reqid = ''
+        # 【P0-5 修复 2026-12-04】原 logging.debug 引用未导入的 logging——key 轮换异常时
+        # except 分支自身抛 NameError 掩盖真实错误。改用模块统一 log。
+        log.debug('[KeyPool] rotate skip: %s' % _kpe)
     h_ok, h_err = _prep_headers(headers, is_stream)
     if not h_ok:
         if is_stream:
@@ -285,8 +352,8 @@ def run_upstream(body, turn, emit):
             if _host and _cw.so_allowed(_host):
                 payload['stream_options'] = {'include_usage': True}
                 so_retry = True   # 若上游 400，剥离后重试一次
-        except Exception:
-            pass
+        except (AttributeError, TypeError, ValueError, KeyError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L330", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # 【P1a 前缀稳定化】tools 按函数名排序，保证多次请求字节一致 → 前缀缓存更易命中
     try:
@@ -294,14 +361,14 @@ def run_upstream(body, turn, emit):
             payload['tools'] = sorted(
                 payload['tools'],
                 key=lambda t: (((t or {}).get('function') or {}).get('name') or ''))
-    except Exception:
-        pass
+    except (TypeError, KeyError, AttributeError) as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/pool_worker.py:L339", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # 规范化序列化：键排序 + 剔除易变字段 → 字节稳定，前缀缓存更易命中
     try:
         import cache_watch
         data = cache_watch.serialize_payload(payload)
-    except Exception:
+    except (ImportError, TypeError, ValueError, OSError):
         data = json.dumps(payload, ensure_ascii=True).encode('utf-8')
 
     # ===== 超时（与旧路径一致：非流式按模式规则，流式 300s） =====
@@ -315,7 +382,7 @@ def run_upstream(body, turn, emit):
     try:
         import chat_pool
         use_pool = bool(chat_pool.cfg().get('conn_pool', {}).get('enabled'))
-    except Exception:
+    except (ImportError, AttributeError, TypeError, KeyError):
         use_pool = False
 
     pooled_resp = None
@@ -337,16 +404,16 @@ def run_upstream(body, turn, emit):
         err_body = ''
         try:
             err_body = e.read().decode('utf-8', errors='replace')
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L382", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         # 【P0 降级】上游不认 stream_options 报 400 → 剥离后重试一次，并拉黑该 host
         if so_retry and getattr(e, 'code', 0) == 400 and 'stream_options' in (err_body or ''):
             try:
                 from urllib.parse import urlparse as _up
                 import cache_watch as _cw
                 _cw.so_block(_up(target_url).hostname or '')
-            except Exception:
-                pass
+            except (ImportError, ValueError, TypeError, AttributeError, OSError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/pool_worker.py:L390", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             payload.pop('stream_options', None)
             so_retry = False
             data = json.dumps(payload, ensure_ascii=True).encode('utf-8')
@@ -363,7 +430,7 @@ def run_upstream(body, turn, emit):
                         req.add_header(hk, hv)
                     resp = _urlopen_retry(req, timeout=timeout,
                                           tag='PoolStream' if is_stream else 'PoolProxy')
-            except Exception as e2:
+            except (OSError, ValueError) as e2:
                 log.error('[ChatPool] stream_options 重试失败: %s' % e2)
                 if is_stream:
                     emit('error', {'ok': False, 'status': 0, 'error': '连接失败: %s' % e2})
@@ -375,8 +442,8 @@ def run_upstream(body, turn, emit):
         try:
             import network_guard
             network_guard.report(True)   # HTTP 有响应 = 网络通（与旧路径同义）
-        except Exception:
-            pass
+        except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L420", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if is_stream:
             emit('error', {'ok': False, 'status': e.code, 'error': err_body[:2000]})
         else:
@@ -388,8 +455,8 @@ def run_upstream(body, turn, emit):
         try:
             import network_guard
             network_guard.report(False, str(getattr(e, 'reason', e)))
-        except Exception:
-            pass
+        except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L433", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         log.info('[ChatPool] URL Error: %s' % e)
         if is_stream:
             emit('error', {'ok': False, 'status': 0,
@@ -404,8 +471,8 @@ def run_upstream(body, turn, emit):
         try:
             import network_guard
             network_guard.report(False, 'timeout')
-        except Exception:
-            pass
+        except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L449", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         log.info('[ChatPool] Timeout: %s' % e)
         if is_stream:
             emit('error', {'ok': False, 'status': 0, 'error': '请求超时，已终止'})
@@ -413,7 +480,7 @@ def run_upstream(body, turn, emit):
             emit('result', {'result': {'ok': False, 'status': 0,
                                        'error': '请求超时，已终止', 'data': None}})
         return False, 'timeout', net_err, {}
-    except Exception as e:
+    except (OSError, ValueError) as e:
         # 连接池路径的连接类错误（http.client 直连：拒连/重置/TLS 等）。
         # 包成 URLError 形状（'<urlopen error ...>'），让闸门 _is_net_error
         # 的让道识别器能认出来（旧路径天然带此前缀，池必须对齐）。
@@ -421,8 +488,8 @@ def run_upstream(body, turn, emit):
         try:
             import network_guard
             network_guard.report(False, str(e))
-        except Exception:
-            pass
+        except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L466", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         log.info('[ChatPool] connect error: %s' % e)
         if is_stream:
             emit('error', {'ok': False, 'status': 0, 'error': '连接失败: %s' % e})
@@ -438,13 +505,13 @@ def run_upstream(body, turn, emit):
         try:
             err_body = resp.read().decode('utf-8', errors='replace')
             resp._pool_eof = True   # 错误体也读到流尾：连接可复用
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L483", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         try:
             import conn_pool
             conn_pool.release_pooled(resp, healthy=True)
-        except Exception:
-            pass
+        except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L488", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         log.info('[ChatPool] HTTP %s: %s' % (resp.status, err_body[:500]))
         # 【P0 降级】上游不认 stream_options 报 400 → 剥离后重试一次，并拉黑该 host
         if so_retry and resp.status == 400 and 'stream_options' in (err_body or ''):
@@ -452,8 +519,8 @@ def run_upstream(body, turn, emit):
                 from urllib.parse import urlparse as _up
                 import cache_watch as _cw
                 _cw.so_block(_up(target_url).hostname or '')
-            except Exception:
-                pass
+            except (ImportError, ValueError, TypeError, AttributeError, OSError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/pool_worker.py:L497", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             payload.pop('stream_options', None)
             so_retry = False
             _so_retried = True
@@ -467,10 +534,10 @@ def run_upstream(body, turn, emit):
                 status = resp.status
                 try:
                     ctype = (resp.headers.get('Content-Type') or '').lower()
-                except Exception:
+                except (AttributeError, TypeError):
                     ctype = ''
                 continue   # 重试成功发出 → 回到状态判断（200 则走正常读取流程）
-            except Exception as e2:
+            except (OSError, ValueError) as e2:
                 log.error('[ChatPool] stream_options 重试失败: %s' % e2)
                 if is_stream:
                     emit('error', {'ok': False, 'status': 0, 'error': '连接失败: %s' % e2})
@@ -483,8 +550,20 @@ def run_upstream(body, turn, emit):
         try:
             import network_guard
             network_guard.report(True)
-        except Exception:
-            pass
+        except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L528", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+        if getattr(resp, 'status', None) == 429:
+            try:
+                _ra = (resp.headers or {}).get('Retry-After')
+                if _ra:
+                    key_pool.mark_retry_after(float(_ra))  # 【fix2#208】429 真实 Retry-After 透传
+            except (ValueError, AttributeError, TypeError):
+                pass
+        try:
+            _kp_hint = _auth_tail(headers)
+            key_pool._kp_mark(resp.status, _kp_hint, _kp_reqid)
+        except (AttributeError, TypeError, ValueError, KeyError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L533", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if is_stream:
             emit('error', {'ok': False, 'status': resp.status,
                            'error': err_body[:2000]})
@@ -496,14 +575,24 @@ def run_upstream(body, turn, emit):
     try:
         import network_guard
         network_guard.report(True)   # 连接成功 → 计时清零
-    except Exception:
-        pass
+    except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/pool_worker.py:L546", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
+    # 【修复 2026-12-04】status 原在此回填之后才赋值（L575），正常成功路径上从未绑定；
+    # key_pool 可导入后，_kp_mark(status,...) 参数求值会抛 UnboundLocalError（不在捕获元组）
+    # → 每个成功的池请求都会在成功回填处崩掉。先取真实 status 再回填。
     status = resp.getcode() if hasattr(resp, 'getcode') else resp.status
+
+    # 【课题A】成功回填（连接成功即记 200：池健康分+1）
+    try:
+        _kp_hint = _auth_tail(headers)
+        key_pool._kp_mark(status, _kp_hint, _kp_reqid)
+    except (AttributeError, TypeError, ValueError, KeyError) as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/pool_worker.py:L553", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     ctype = ''
     try:
         ctype = (resp.headers.get('Content-Type') or '').lower()
-    except Exception:
+    except (AttributeError, TypeError):
         ctype = ''
 
     # ================================================================
@@ -518,14 +607,14 @@ def run_upstream(body, turn, emit):
                 try:
                     import network_guard
                     network_guard.report(True)
-                except Exception:
-                    pass
+                except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/pool_worker.py:L575", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             if pooled_resp is not None:
                 try:
                     import conn_pool
                     conn_pool.release_pooled(resp, healthy=True)
-                except Exception:
-                    pass
+                except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/pool_worker.py:L581", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 resp_data = json.loads(resp_body)
                 if isinstance(resp_data, dict):
@@ -608,7 +697,7 @@ def run_upstream(body, turn, emit):
                                        'data': resp_data,
                                        'raw': resp_body if resp_status != 200 else None}})
             return (resp_status == 200), '', net_err, usage
-        except Exception as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             log.error('[ChatPool] 非流式读取异常: %s' % e)
             emit('result', {'result': {'ok': False, 'status': 0,
                                        'error': str(e), 'data': None}})
@@ -625,7 +714,7 @@ def run_upstream(body, turn, emit):
             resp._pool_eof = True   # 自然读到流尾：连接可归还复用
             try:
                 resp_data = json.loads(body_txt)
-            except Exception:
+            except ValueError:
                 resp_data = {'raw': body_txt}
             if isinstance(resp_data, dict) and resp_data.get('usage'):
                 usage = _extract_usage(resp_data['usage'])
@@ -635,10 +724,10 @@ def run_upstream(body, turn, emit):
                 try:
                     import conn_pool
                     conn_pool.release_pooled(resp, healthy=True)
-                except Exception:
-                    pass
+                except (ImportError, OSError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/pool_worker.py:L692", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             return (status == 200), '', net_err, usage
-        except Exception as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             log.error('[ChatPool] 流式非SSE读取异常: %s' % e)
             emit('error', {'ok': False, 'status': 0, 'error': str(e)})
             return False, str(e), net_err, {}
@@ -654,8 +743,8 @@ def run_upstream(body, turn, emit):
                         import conn_pool
                         conn_pool.release_pooled(resp, healthy=False)
                     resp.close()
-                except Exception:
-                    pass
+                except (OSError, ImportError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/pool_worker.py:L711", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 return False, 'cancelled', net_err, usage
             try:
                 chunk = resp.read1(4096)
@@ -681,11 +770,15 @@ def run_upstream(body, turn, emit):
                             obj = json.loads(payload_str)
                             if isinstance(obj, dict) and obj.get('usage'):
                                 usage = _extract_usage(obj['usage'])
-                        except Exception:
-                            pass
-    except sock_errs:
-        pass
-    except Exception as e:
+                        except (ValueError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/pool_worker.py:L738", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+    except sock_errs as e:  # 吞异常治理 2026-12-02 bravo
+        # 【断流如实记账 2026-12-04】上游中途断流不再无声：net_err 非空让闸门 AIMD
+        # 记一次网络失败、done 事件带 net_err=True 供观测。ok 保持 True（半截内容
+        # 已流向客户端，由前端按 _truncated 自动续写；此处改判 failed 会触发整轮重发）。
+        net_err = 'stream broken: %s' % e
+        _dbg("server/routes/pool_worker.py:L740", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
+    except (OSError, ValueError, TypeError) as e:
         log.info('[ChatPool] stream error: %s' % e)
     finally:
         try:
@@ -693,6 +786,16 @@ def run_upstream(body, turn, emit):
                 import conn_pool
                 conn_pool.release_pooled(resp, healthy=not cancel.is_set())
             resp.close()
-        except Exception:
-            pass
+        except (OSError, ImportError, AttributeError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/pool_worker.py:L750", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return True, '', net_err, usage
+ 
+# ---- charlie 2026-11-29 课题A：key 池接线辅助 ----
+def _auth_tail(headers):
+    """取当前 Authorization 的尾号4位（_kp_mark 定位是哪把 key 发出的）。"""
+    try:
+        _h = str(headers.get('Authorization') or '')
+        _s = _h.replace('Bearer', '').replace('bearer', '').strip()
+        return _s[-4:] if len(_s) >= 4 else ''
+    except (AttributeError, TypeError):
+        return ''

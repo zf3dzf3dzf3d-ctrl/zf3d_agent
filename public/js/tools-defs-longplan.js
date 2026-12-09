@@ -30,7 +30,7 @@ window.registerToolDefs({
             },
             "steps": {
               "type": "array",
-              "description": "（create）步骤列表，每项可为字符串或 {title, detail, deliverable, accept}",
+              "description": "（create）步骤列表，每项可为字符串或 {title, detail, deliverable, accept, deps}——deps 为依赖步骤号数组如 [1,2]，plan_batch.claim 只认领依赖已完成的步骤（自动拓扑排序+环检测）",
               "items": {}
             },
             "step_nos": {
@@ -84,7 +84,7 @@ window.registerToolDefs({
             },
             "items": {
               "type": "array",
-              "description": "（report）汇报项数组，每项 {no: 步骤号, status: completed/skipped, note: 完成摘要}",
+              "description": "（report）汇报项数组，每项 {no: 步骤号, status: completed/skipped/blocked, note: 完成摘要+验收证据}——小节含「验收:」要求时 note 必须写明验证方式（退出码/测试结果/文件路径），否则打回",
               "items": {}
             }
           },

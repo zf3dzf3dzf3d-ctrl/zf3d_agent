@@ -1,12 +1,12 @@
 // ========== app.js - 主应用逻辑 ==========
-// 朱峰智能体无限 6.2.0
+// 朱峰智能体无限 6.3.0
 // 多对话框系统：右键创建 · 多模型连通 · 互不干扰
 // 说明：改为「合并」而非「整体替换」，保证热更新重载本文件时，
 // 其他模块（app-panels.js / app-project.js 等）通过 Object.assign(App, ...) 扩展的方法不丢失。
 
     var App = App || {};
     Object.assign(App, {
-        version: '6.2.0',
+        version: (window.APP_VERSION || '6.3.0'),  // 【D8 版本统一】唯一真源=server /api/version（private/version.json→config.VERSION）；此处仅为 fetch 完成前的兜底，app-version.js 拉到真值后回写覆盖
         name: '朱峰智能体无限',
         // 【修复】热更新重载 app.js 时保留已有对话数据：
         // Object.assign 会用这里的 [] 覆盖运行中的 App.chatBoxes，
@@ -14,6 +14,23 @@
         chatBoxes: (App.chatBoxes && App.chatBoxes.length) ? App.chatBoxes : [],
         chatCounter: (typeof App.chatCounter === 'number' && App.chatCounter > 0) ? App.chatCounter : 0,
         zCounter: (typeof App.zCounter === 'number' && App.zCounter > 0) ? App.zCounter : 50,
+        /* 【2026-12-01 z序规则】协作对话窗 z 不得高于顶栏时间天气弹层（.zf3d-cw-popup z-index:1000）：
+           协作窗（chat/el._collabTeam 标记，或标题含「协作」）激活/新建/克隆/重建时 z 超过 940
+           就钳回 900~939 轮转带（40 槽位够同组窗堆叠），恒低于天气弹层；普通对话窗保持原 ++zCounter 自由抬升。 */
+        clampCollabZ: function (el, z) {
+            try {
+                var _c = !!(el && (el._collabTeam || (el.dataset && el.dataset.collabTeam)));
+                if (!_c && el && el.querySelector) {
+                    var _t = el.querySelector('.title');
+                    if (_t && String(_t.textContent || '').indexOf('协作') !== -1) _c = true;
+                }
+                if (_c && (z | 0) > 940) {
+                    App._collabZSeq = ((App._collabZSeq | 0) + 1) % 40;
+                    z = 900 + App._collabZSeq;
+                }
+            } catch (e) {}
+            return z;
+        },
         _closedStack: [],
 
         init: function() {
@@ -75,25 +92,9 @@
             
             var saved = Store.data;
             if (!saved || saved.chatBoxes.length === 0) {
-                // 【首次启动友好引导】画布上没有任何对话框时，自动新建一个默认对话框，
-                // 方便新用户快速了解智能体（正常恢复流程不受影响）
-                var self0 = this;
-                setTimeout(function() {
-                    // 防重入：若热更新等场景下画布已有对话框则跳过
-                    if (document.querySelector('.chatbox')) return;
-                    var canvasEl = document.getElementById('canvasContent') || document.getElementById('canvasArea');
-                    if (!canvasEl || typeof self0.createChatBox !== 'function') return;
-                    var r = canvasEl.getBoundingClientRect();
-                    var cx = r.left + r.width / 2;
-                    var cy = r.top + r.height / 2;
-                    // 居中创建一个默认对话框
-                    var b1 = self0.createChatBox(cx - 160, cy - 150);
-                    if (b1) {
-                        self0.hideHint();
-                        self0.updateStatus();
-                        try { Store.addLog('info', '', 'welcome', '首次启动：已自动创建 1 个默认对话框'); } catch (e) {}
-                    }
-                }, 300);
+                // 【2026-11-30 用户令】首次启动（无数据库/无对话数据）不再自动创建默认对话框：
+                // 画布保持空白（canvasHint 提示自然显示），用户可从快速创建条/右键菜单自行新建。
+                // 原逻辑：居中自动建 1 个默认对话框，已按用户要求移除。
                 return;
             }
 
@@ -138,6 +139,41 @@
             // 【防复活 v2】本地关闭清单：用户主动关过的对话，重启后即使 DB 残留也拒绝重建
             var _closedList = {};
             try { _closedList = JSON.parse(localStorage.getItem('zf3d_closed_chats') || '{}'); } catch (e) {}
+            /* 【启动重叠修复 2026-12-05】落点解析器：无效坐标回退 + 批内级联防叠
+               _rstPlaced 记录本批已用落点（含现存窗），新恢复窗若与之近重叠则右下级联 +50/+50
+               （口径同 agent-01b 总结师 _occupied/_cascade：40px 判重、50px 步长、20 次封顶） */
+            var _rstPlaced = [];
+            try {
+                (self.chatBoxes || []).forEach(function (_c) {
+                    if (_c && _c.el && document.body.contains(_c.el)) {
+                        _rstPlaced.push({ x: parseFloat(_c.el.style.left) || 0, y: parseFloat(_c.el.style.top) || 0 });
+                    }
+                });
+            } catch (_eP) {}
+            var _rstResolve = function (sb) {
+                var _x = parseFloat(sb.x), _y = parseFloat(sb.y);
+                var _badX = (typeof _x !== 'number' || isNaN(_x) || !isFinite(_x) || Math.abs(_x) > 200000);
+                var _badY = (typeof _y !== 'number' || isNaN(_y) || !isFinite(_y) || Math.abs(_y) > 200000);
+                if (_badX || _badY) {
+                    /* 无效坐标：网格错位回退（第 i 个窗 = 100 + i*50），绝不塌到同一点 */
+                    var _gi = _rstPlaced.length % 20;
+                    _x = _badX ? (100 + _gi * 50) : _x;
+                    _y = _badY ? (100 + _gi * 50) : _y;
+                }
+                /* 近重叠级联：与本批已落窗/现存窗 x、y 都差 <40px 视为叠罗汉，右下错开 */
+                try {
+                    var _cd = 0;
+                    var _hit = function () {
+                        for (var _i = 0; _i < _rstPlaced.length; _i++) {
+                            if (Math.abs(_rstPlaced[_i].x - _x) < 40 && Math.abs(_rstPlaced[_i].y - _y) < 40) return true;
+                        }
+                        return false;
+                    };
+                    while (_hit() && _cd < 200) { _x += 50; _y += 50; _cd++; }
+                } catch (_eC) {}
+                _rstPlaced.push({ x: _x, y: _y });
+                return { x: Math.round(_x), y: Math.round(_y) };
+            };
             saved.chatBoxes.forEach(function(sb) {
                 // 【防重复】跳过已在 this.chatBoxes 中的对话框（热更新/重复调用 restoreSession 时避免复制）
                 var existingChat = self.chatBoxes.find(function(c) { return c.id === sb.id; });
@@ -163,11 +199,18 @@
                 var _dm = sb.displayMode === 'title' ? 'minimal' : sb.displayMode;
                 if (_dm === 'minimal') box.dataset.display = 'minimal';
                 box.id = sb.id;
-                box.style.left = sb.x + 'px';
-                box.style.top = sb.y + 'px';
+                /* 【启动重叠修复 2026-12-05 用户令「启动时30多个窗口全部叠在初始位置」】
+                   经 _rstResolve 统一落点：① 无效坐标（null/NaN/undefined）回退网格错位位，
+                   不再原样赋 CSS（无效值赋 left/top 会被浏览器丢弃 → 全部窗塌到同一默认位置叠罗汉）；
+                   ② 与本批已落窗/现存窗近重叠（<40px 双轴，与 agent-01b 总结师 _occupied 同口径）
+                   时向右下级联 +50/+50 最多 20 次；用户有意排布的不同坐标不受影响 */
+                var _rp = _rstResolve(sb);
+                box.style.left = _rp.x + 'px';
+                box.style.top = _rp.y + 'px';
                 box.style.width = Math.min(sb.w || 320, window.innerWidth * 0.9) + 'px';
                 box.style.height = (sb.h || 480) + 'px';
-                box.style.zIndex = sb.z || (++maxZ);
+                /* 【z序规则 2026-12-01】协作窗启动恢复 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+                box.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(box, sb.z || (++maxZ)) : (sb.z || (++maxZ));
 
                 // 恢复路径也生成分类器（与 createChatBox 一致）
                 var restoredCategory = (sb.toolCategory && Tools.categories[sb.toolCategory]) ? sb.toolCategory : '极简';
@@ -247,6 +290,13 @@
                 };
                 self.chatBoxes.push(chat);
 
+                /* 【v1.4 双挂补丁 20261126】协作身份同步挂 el：child-rels 三轻线/i导航只读 el，
+                   只挂 chat 对象时重启恢复后箭头必丢（用户实录），此处+自愈处双挂兜底 */
+                try { if (chat._collabTeam && box) { box._collabTeam = chat._collabTeam; box._collabCodename = chat._collabCodename || ''; } } catch (eElC) {}
+                /* 【z序规则 2026-12-01】启动恢复路径：_collabTeam 在 z 赋值(L154 钳制点)之后才挂上 box，
+                   旧存档里 >940 的 z 会带着协作标记复活——此处标记挂载后立即补钳一次，z 恒低于顶栏时间天气弹层(1000) */
+                try { if (chat._collabTeam && box) { box.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(box, parseInt(box.style.zIndex, 10) || 0) : box.style.zIndex; } } catch (eZC) {}
+
                 /* 【子角色身份回挂】策划/审核/施工/总结/自定义的 DOM 身份标志随 subRole 持久化，
                    重启恢复后重新挂回，保证箭头恢复、状态文案、蜂群计数、收口逻辑全部认得出角色 */
                 try {
@@ -277,6 +327,7 @@
                             if (_hm && _hm[1] && _hm[2]) {
                                 chat._collabTeam = _hm[1];
                                 chat._collabCodename = _hm[2];
+                                try { if (chat.el) { chat.el._collabTeam = chat._collabTeam; chat.el._collabCodename = chat._collabCodename; } } catch (eElH) {} /* v1.4 双挂 */
                                 (function (_cid, _team, _code) {
                                     try { Store.saveChatBox({ id: _cid, _collabTeam: _team, _collabCodename: _code }); } catch (eW) {}
                                 })(sb.id, _hm[1], _hm[2]);
@@ -366,7 +417,11 @@
                             var _cbSum0 = document.createElement('div');
                             _cbSum0.className = 'msg user';
                             _cbSum0.textContent = '（协作派单协议包，共 ' + String(m.content || '').length + ' 字，已注入）';
-                            body.appendChild(_cbSum0);
+                            // 【修复 2026-11-29】此处必须现查容器：下方 L381 的 `var body` 是函数级声明，
+                            // 提升到本回调顶部后在此处仍为 undefined，直接 body.appendChild 必抛 TypeError
+                            // （协议摘要丢失；若外层无 try 包裹还会中断整段恢复渲染）。改为本行现查。
+                            var _cbBody0 = box.querySelector('.chatbox-body');
+                            if (_cbBody0) _cbBody0.appendChild(_cbSum0);
                             return;
                         }
                         if (m.role === 'assistant' && String(m.content || '').indexOf('\u23F1__TASKMETA__') === 0) {
@@ -443,6 +498,10 @@
 
                 self.activate(box);
                 self.bindChatBox(box, chat);
+                // 【修复 2026-12-02 bravo】重启恢复后必须刷新📁项目按钮：chat.projectId 已在 L211 回挂，
+                // 但按钮 HTML 来自模板默认「切换项目」——此前漏调刷新导致绑定过项目的对话重启后
+                // 悬停仍显示「切换项目」（project-sessions.js L332 恢复路径有此调用，主路径遗漏）。
+                try { if (typeof self._updateProjectBtn === 'function') self._updateProjectBtn(chat); } catch (ePB) {}
                 // 【修复】重启恢复的对话框补挂角色头像/角色属性（与新建/选择角色路径一致）
                 try { if (typeof App._refreshRoleBadge === 'function') App._refreshRoleBadge(box); } catch (e) {}
                 if (sb.z > maxZ) maxZ = sb.z;

@@ -48,18 +48,31 @@ def so_allowed(host):
 
 
 def so_block(host):
-    """上游因 stream_options 报 400 → 拉黑该 host（后续请求不再注入）。"""
+    """上游因 stream_options 报 400 → 拉黑该 host（后续请求不再注入）。
+
+    【fix3#144 2026-12-05】读改写全程持 _LOCK（原裸奔：并发 400 时读改写互踩
+    丢黑名单条目）；落盘改 tmp+os.replace 原子替换——blocked() 读方不加锁也
+    永不读到半截 json（读到的一定是旧完整版或新完整版）。
+    锁审计（纪律五.4）：调用方 pool_worker.py:413/520 均在锁外调用本函数，
+    本函数锁内无嵌套取锁，无重入风险。
+    """
     try:
-        lst = []
-        try:
-            with open(_SO_BLOCK_PATH, 'r', encoding='utf-8') as f:
-                lst = json.load(f)
-        except Exception:
+        with _LOCK:
             lst = []
-        if host and host not in lst:
-            lst.append(host)
-            with open(_SO_BLOCK_PATH, 'w', encoding='utf-8') as f:
-                json.dump(lst, f, ensure_ascii=False, indent=1)
+            try:
+                with open(_SO_BLOCK_PATH, 'r', encoding='utf-8') as f:
+                    lst = json.load(f)
+            except Exception:
+                lst = []
+            if host and host not in lst:
+                lst.append(host)
+                # 【fix2#126b 2026-12-04】黑名单有界（200 条 FIFO）——恶意上游反复 400
+                # 不再把 json 顶成无限大
+                del lst[:-200]
+                _tmp = _SO_BLOCK_PATH + '.tmp'
+                with open(_tmp, 'w', encoding='utf-8') as f:
+                    json.dump(lst, f, ensure_ascii=False, indent=1)
+                os.replace(_tmp, _SO_BLOCK_PATH)
     except Exception:
         pass
 

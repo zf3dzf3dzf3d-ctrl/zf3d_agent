@@ -58,6 +58,16 @@ P2.5 团队单产出复审（2026-11-23 第3轮，闭环第三道意见）：
 - 开关 cfg.team_recheck（默认开，POST /api/trustee/config 可关）。
 - 同轮：trustee.json 落盘改临时文件+os.replace 原子替换（与 town_jobs.json 同口径）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import threading
@@ -65,6 +75,9 @@ import time
 
 from routes.mixin_base import MixinBase
 
+from util_log import get_logger
+
+log = get_logger('trustee')
 TRUSTEE_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             'data', 'trustee.json')
 TRUSTEE_MACRO_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -231,8 +244,8 @@ def write_default_macros():
         os.makedirs(os.path.dirname(TRUSTEE_MACRO_JSON), exist_ok=True)
         with open(TRUSTEE_MACRO_JSON, 'w', encoding='utf-8') as f:
             json.dump(_DEFAULT_MACROS, f, ensure_ascii=False, indent=1)
-    except Exception:
-        pass  # 落盘失败不拦主流程（内存宏仍可用）
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_trustee.py:L234", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def _team_today_count():
@@ -279,8 +292,8 @@ def _turn_title(tid, box_id='', state=''):
     try:
         import chat_pool
         title = str(chat_pool._TITLES.get(k, '') or '').strip()
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_trustee.py:L282", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     if not title:
         try:
             import trustee_evidence
@@ -290,11 +303,15 @@ def _turn_title(tid, box_id='', state=''):
                 if ln:
                     title = ln
                     break
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_trustee.py:L293", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     title = title.replace('\n', ' ')[:40]
     if not title:
         title = k[:24]  # 实在取不到就显示编号
+    # 【fix2#123b 2026-12-04】标题缓存有界：超限全清（缓存可重建，无一致性风险，防长跑泄漏）
+    if len(_title_cache) > 500:
+        _title_cache.clear()
+    _title_cache[k] = title
     if len(_title_cache) > 400:
         _title_cache.clear()
     _title_cache[k] = title
@@ -353,8 +370,8 @@ def _reconcile_turns(slots):
                         import trustee_evidence as _ev
                         if not _ev.load_req(tid):
                             _ev.save_req(tid, _ent)
-                except Exception:
-                    pass  # 钩子失败不影响巡查主流程
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_trustee.py:L356", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # 派生子对话只登记不进简报（用户要求：面板只关心主对话）
         else:
             if seen[tid].get('state') != t.get('state'):
@@ -493,8 +510,8 @@ def _gather_turn_evidence(tid, limit=1600):
     try:
         import trustee_evidence
         body = (trustee_evidence.load(tid) or '')[:limit]
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_trustee.py:L496", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     # 回退：旧 agent_turns 对账（保留兼容，防 JSONL 缺失）
     if not body:
         try:
@@ -528,8 +545,8 @@ def _gather_turn_evidence(tid, limit=1600):
             conn.close()
         if row:
             logs = str(row[0])[:300]
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_trustee.py:L531", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return body, logs
 
 
@@ -874,8 +891,8 @@ def _is_main_tid(tid):
         msgs = ((e.get('body') or {}).get('_body') or {}).get('messages')
         if isinstance(msgs, list) and msgs:
             return msgs[-1].get('role') == 'user'
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_trustee.py:L877", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return True  # 识别不出→保守按主对话展示
 
 
@@ -911,8 +928,8 @@ def _auto_redispatch(tid, seen_entry, reason):
                 if entry:
                     _brief('重派凭据回退：resume 登记已清，使用托管自留抄送快照: %s'
                            % (seen_entry.get('title') or str(tid)[:18]))
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_trustee.py:L914", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         if not entry:
             # P2.1：终局性失败判死登记（防每轮巡查重试刷屏——运行时实测简报被本条刷屏）
             _brief('自动重派跳过（无重派凭据=登记与自留抄送均缺失）: %s，转人工'

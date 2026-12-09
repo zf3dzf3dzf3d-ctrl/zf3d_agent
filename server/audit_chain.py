@@ -16,6 +16,7 @@ audit_chain.py - 四级隐私防护 P1-1：审计日志哈希链（第3级 监�
 
 import os
 import io
+import sys
 import json
 import time
 import hashlib
@@ -61,44 +62,52 @@ def _file_lock(lockfile=None):
     """跨进程排它锁（Windows msvcrt.locking）。
 
     lockfile: 锁文件路径，默认主链锁文件；分数台账传独立路径避免争锁。
-    返回 True=持锁成功；False=重试后仍失败（调用方必须拒绝写入，
-    绝不允许降级为无锁写——那会导致哈希链分叉，正是历史破链根因）。
+    【P0#66 修复 2026-12-04（echo 车道，审计 #66）】返回锁句柄 fh（持锁成功）；
+    None=重试后仍失败（调用方必须拒绝写入，绝不允许降级为无锁写——
+    那会导致哈希链分叉，正是历史破链根因）。
+
+    旧实现把句柄存模块级全局 _lock_fh：主链锁(_LOCK)与分数锁(_SCORE_LOCK)
+    并发时互相覆盖句柄——A 解掉 B 的锁、A 自己的锁永不释放（主链锁死断流+
+    句柄泄漏）。现句柄改为函数返回值、调用局部传递，无共享可变状态。
     """
-    global _lock_fh
-    if lockfile is None:
-        lockfile = _LOCKFILE
-    _lock_fh = None
+    fh = None
     try:
-        os.makedirs(os.path.dirname(lockfile), exist_ok=True)
+        os.makedirs(os.path.dirname(lockfile or _LOCKFILE), exist_ok=True)
         import msvcrt
-        fh = io.open(lockfile, 'a+b')
+        fh = io.open(lockfile or _LOCKFILE, 'a+b')
         # LK_NBLCK 非阻塞探测 + 退避重试，避免 LK_LOCK 10秒超时异常后降级
         for i in range(4):  # 0/50/200/500ms
             if i:
                 time.sleep((0.05, 0.2, 0.5)[i - 1])
             try:
                 msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                _lock_fh = fh
-                return True
+                return fh  # 持锁成功，句柄交调用方保管
             except OSError:
                 continue
         fh.close()
     except Exception:
         try:
-            fh.close()
+            if fh:
+                fh.close()
         except Exception:
             pass
-    return False
+    return None
 
 
-def _file_unlock():
+def _file_unlock(fh):
+    """释放 _file_lock 返回的锁句柄；fh 为 None（未持锁）时静默跳过。
+
+    unlock 与 close 分开兜底：解锁失败也不泄漏文件句柄。"""
+    if not fh:
+        return
     try:
         import msvcrt
-        if _lock_fh:
-            _lock_fh.seek(0)
-            msvcrt.locking(_lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
-            _lock_fh.close()
-            _lock_fh = None
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    except Exception:
+        pass
+    try:
+        fh.close()
     except Exception:
         pass
 
@@ -191,7 +200,8 @@ def record(kind, action, detail=None, actor='system', level='info'):
             global _prev_hash
             # 跨进程文件锁：拿不到锁必须拒绝写入（宁缺勿断链），
             # 被拒记录写入旁路告警流供人工排查
-            if not _file_lock():
+            _fh = _file_lock()  # P0#66：句柄局部传递，不再存全局
+            if not _fh:
                 _warn_dropped(rec)
                 return
             try:
@@ -204,9 +214,15 @@ def record(kind, action, detail=None, actor='system', level='info'):
                 with io.open(_LOG, 'a', encoding='utf-8') as f:
                     f.write(json.dumps(rec, ensure_ascii=False) + '\n')
             finally:
-                _file_unlock()
-    except Exception:
-        pass
+                _file_unlock(_fh)
+    except Exception as _e:
+        # 【except治理 2026-12-06 alpha】原 pass 静默吞。审计主写入失败=审计记录丢失=合规风险，
+        # 必须至少 stderr 留痕（避免在审计模块内递归调审计），然后继续（不阻断业务主流程）。
+        try:
+            sys.stderr.write('[audit_chain] record write failed: %r\n' % (_e,))
+        except Exception as _e2:
+            _ = _e2  # stderr 不可用时的最终兜底（外层已尽力留痕，无更深处可写）
+        return
 
 
 def repair_chain():
@@ -223,8 +239,19 @@ def repair_chain():
         with io.open(_LOG, 'r', encoding='utf-8', errors='replace') as f:
             for line in f:
                 line = line.strip()
-                if line:
+                if not line:
+                    continue
+                try:
                     lines.append(json.loads(line))
+                except ValueError:
+                    # 【alpha 2026-12-06】I/O 损坏行（NUL 填充/截断行）跳过不解析——
+                    # repair 语义=丢弃坏行重链，原始内容已在 .brokenbak 全量留底。
+                    fixed += 1
+                    try:
+                        sys.stderr.write('[audit_chain] repair dropped corrupt line: %r\n'
+                                         % line[:60])
+                    except Exception as _w:
+                        _ = _w  # stderr 不可用极端场景占位（坏行已在计数 fixed 中留痕）
         prev = ''
         for rec in lines:
             body = {k: v for k, v in rec.items()
@@ -240,7 +267,8 @@ def repair_chain():
             prev = h
         if fixed:
             with _LOCK:
-                if not _file_lock():
+                _fh = _file_lock()  # P0#66：句柄局部传递
+                if not _fh:
                     return {'fixed': 0, 'total': len(lines),
                             'verify_ok': False, 'error': 'lock_failed'}
                 try:
@@ -252,7 +280,7 @@ def repair_chain():
                         for rec in lines:
                             f.write(json.dumps(rec, ensure_ascii=False) + '\n')
                 finally:
-                    _file_unlock()
+                    _file_unlock(_fh)
             global _prev_hash
             _prev_hash = prev
         v = verify()
@@ -329,8 +357,9 @@ def log_path():
 # ============================================================================
 # 职位分数台账（P0-②，DSH v2.1 裁决：与安全审计分文件，防高频评分污染主链）
 # 独立文件 audit_scores.jsonl + 独立哈希链，复用同一套跨进程锁/尾部读取逻辑。
-# 锁审计说明：_SCORE_LOCK 全程持锁调用 _file_lock/_file_unlock（内含独立锁文件
-# _SCORE_LOG + '.lock'，与主链锁文件不同），无持锁重入风险。
+# 锁审计说明（2026-12-04 更新）：_SCORE_LOCK 全程持锁调用 _file_lock/_file_unlock
+# （独立锁文件 _SCORE_LOG + '.lock'，与主链锁文件不同）；P0#66 修复后锁句柄
+# 经函数返回值+调用局部传递，模块级 _lock_fh 全局已删除，两链并发互不覆盖。
 # ============================================================================
 
 _SCORE_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -373,7 +402,8 @@ def record_score(role, score, subject, detail=None, actor='system'):
             rec['detail'] = json.dumps(detail, ensure_ascii=False,
                                        default=str)[:600]
         with _SCORE_LOCK:
-            if not _file_lock(_SCORE_LOG + '.lock'):  # 独立锁文件，不与主链争锁
+            _fh = _file_lock(_SCORE_LOG + '.lock')  # 独立锁文件，不与主链争锁；P0#66 句柄局部传递
+            if not _fh:
                 _warn_dropped(rec)
                 return
             try:
@@ -395,7 +425,7 @@ def record_score(role, score, subject, detail=None, actor='system'):
                 with io.open(_SCORE_LOG, 'a', encoding='utf-8') as f:
                     f.write(json.dumps(rec, ensure_ascii=False) + '\n')
             finally:
-                _file_unlock()
+                _file_unlock(_fh)
     except Exception as e:
         # 旁路告警替代裸 except: pass（代码师收口 Step1：静默失败须可发现）
         try:

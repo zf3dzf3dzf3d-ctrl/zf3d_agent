@@ -606,15 +606,15 @@
             }
             if (typeof _defX !== 'number') {
                 if (_srcBox && typeof _srcBox.offsetLeft === 'number') {
-                    _defX = _srcBox.offsetLeft + _srcBox.offsetWidth - 60;
-                    _defY = _srcBox.offsetTop + _srcBox.offsetHeight + 16;
+                    _defX = _srcBox.offsetLeft + _srcBox.offsetWidth + 50; /* 【50px 间隔】原贴右侧 -60（重叠）→ 改右侧外 50px */
+                    _defY = _srcBox.offsetTop + _srcBox.offsetHeight + 50; /* 原 16px → 50px */
                 } else {
-                    _defX = Math.max(10, Math.round((window.innerWidth - w) / 2) + _seqN * 30);
-                    _defY = Math.max(60, Math.round((window.innerHeight - h) / 2) + _seqN * 22);
+                    _defX = Math.max(10, Math.round((window.innerWidth - w) / 2) + _seqN * 50);
+                    _defY = Math.max(60, Math.round((window.innerHeight - h) / 2) + _seqN * 50);
                 }
             }
             }
-            var _stag = _seqN * 24;
+            var _stag = _seqN * 50; /* 【50px 间隔】原 24px 阶梯 → 50px */
             /* 【直接落位·逻辑坐标】x/y 与 chat.el.style.left/top 同一坐标系（画布逻辑坐标），
                严禁用 window.innerWidth/innerHeight 钳制（那是屏幕坐标系，画布平移/缩放后会跑偏）。
                createChatBox 第4参 trustedSpawn=true：底层按逻辑坐标直通，不做缩放换算、不做可视区钳制 */

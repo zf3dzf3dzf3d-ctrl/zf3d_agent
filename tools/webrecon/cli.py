@@ -22,7 +22,7 @@ def main():
     b = r["basic"]
     print(f"[基础] 状态码 {b.get('status_code')} | IP {b.get('ip')} | Server {b.get('server')} | 标题 {b.get('title')}")
     if b.get("redirect_chain"):
-        print(f"[重定向] " + " -> ".join(f"{x['status']}" for x in b["redirect_chain"]) + f" -> {b.get('final_url')}")
+        print("[重定向] " + " -> ".join(f"{x['status']}" for x in b["redirect_chain"]) + f" -> {b.get('final_url')}")
     print(f"[指纹] {', '.join(r['fingerprints']) or '未识别'}")
     t = r["tls"]
     if t.get("https"):

@@ -1,10 +1,23 @@
 # -*- coding: utf-8 -*-
 """Mixin: Agent 双协议/上下文保留挡位（由 mixin_settings.py 拆出，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 import traceback
 
 
+from util_log import get_logger
+
+log = get_logger('settings_protocol')
 class MixinSettingsProtocol(MixinBase):
     # ==================== Agent 双协议/上下文保留挡位 (dual_protocol) ====================
     def _handle_agent_protocol_get(self):
@@ -23,8 +36,8 @@ class MixinSettingsProtocol(MixinBase):
                     m = str(data.get('ctx_mode') or '').strip().lower()
                     if m in ('truncate', 'minimal', 'full', 'mega'):
                         value['ctx_mode'] = m
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_protocol.py:L26", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             value['protocol_options'] = ['auto', 'responses', 'chat']
             value['ctx_mode_options'] = ['truncate', 'minimal', 'full', 'mega']
             self._send_json({'ok': True, 'config': value})
@@ -44,8 +57,8 @@ class MixinSettingsProtocol(MixinBase):
                     data = _json.load(f)
                 if isinstance(data, dict):
                     value.update({k: data[k] for k in ('protocol', 'ctx_mode') if k in data})
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_protocol.py:L47", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             p = str(body.get('protocol') or '').strip().lower()
             m = str(body.get('ctx_mode') or '').strip().lower()
             bad = []
@@ -71,8 +84,8 @@ class MixinSettingsProtocol(MixinBase):
                 _sys.path.insert(0, os.path.join(BASE_DIR, 'server', 'engines'))
                 from engines.common import dual_protocol as _dp
                 _dp._cfg_cache['ts'] = 0.0
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_protocol.py:L74", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self._send_json({'ok': True, 'config': value})
         except Exception:
             self._send_json({'ok': False, 'error': '服务器内部错误（详情见服务端日志）'}, 500)
@@ -98,8 +111,8 @@ class MixinSettingsProtocol(MixinBase):
             body = {}
             try:
                 body = self._read_body() or {}
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_protocol.py:L101", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             urls = body.get('urls') or []
             if isinstance(urls, str):
                 urls = [urls]

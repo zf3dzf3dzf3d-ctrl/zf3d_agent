@@ -38,9 +38,12 @@ def find_ruff() -> str:
 def current_counts() -> Counter:
     exe = find_ruff()
     if not exe:
-        print('[SKIP] ruff 未安装')
+        # 2026-12-02 delta 修复：ruff 缺席时原实现返回空 Counter，compare 会误判「全绿（总量0）」。
+        # 棘轮没跑就不构成绿灯证据——话术必须诚实，不得让 SKIP 冒充通过。
+        print('[SKIP] ruff 未安装——本次棘轮【不构成绿灯证据】（空结果≠通过）；安装：py -m pip install ruff')
         return Counter()
     r = subprocess.run([exe, 'check', '.', '--config', str(ROOT / 'tools/quality/ruff.toml'),
+                        '--extend-exclude', 'matrix/runs',   # 蜂群运行时生成物非源码（与计数器 SKIP_DIRS 同口径，2026-12-02）
                         '--select', 'F', '--output-format', 'json'],
                        cwd=str(ROOT), capture_output=True, text=True, encoding='utf-8',
                        errors='replace', timeout=600)

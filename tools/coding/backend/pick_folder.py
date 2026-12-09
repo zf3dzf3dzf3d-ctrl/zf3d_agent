@@ -8,6 +8,15 @@
 """
 import subprocess
 
+
+TOOL_META = {
+    'capability': ['shell'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'pick_folder handler',
+}
+
 TOOL_NAME = 'pick_folder'
 
 _PS_SCRIPT = (

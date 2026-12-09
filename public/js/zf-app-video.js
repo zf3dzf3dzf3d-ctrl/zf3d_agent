@@ -17,9 +17,9 @@
   var ICON = '<svg viewBox="0 0 24 24" width="26" height="26"><rect x="2" y="4" width="20" height="16" rx="4.5" fill="#ff5a76"/><path d="M10 8.6l5.6 3.4-5.6 3.4z" fill="#fff"/></svg>';
   var body, ui = {}, hls = null, curList = [], curWd = '', curPage = 1, PAGE_SIZE = 60;
   var curRawUrl = '';
-  /* 【v2 2026-11-11】独立端口流媒体代理（默认 8626）：主服务繁忙时播放不受影响；
+  /* 【v2 2026-11-11】独立端口流媒体代理（默认 8636）：主服务繁忙时播放不受影响；
      探测失败自动回退主服务代理。进度记忆走 /api/ivideo/progress。 */
-  var STREAM_PORT = 8626, streamBase = null, curItem = null, curEpIdx = 0, eps = [];
+  var STREAM_PORT = 8636, streamBase = null, curItem = null, curEpIdx = 0, eps = [];
   var progressTimer = null, lastPos = 0, resumeAt = 0, switching = false;
 
   function esc(s) {
@@ -101,7 +101,7 @@
       var t = setTimeout(function () { fin(null); }, 2000);
       img.onload = function () { clearTimeout(t); fin('http://127.0.0.1:' + STREAM_PORT); };
       /* 【2026-11-21 修复】onerror=连接失败（含端口未监听被拒），必须回退主服务。
-         之前误把 onerror 也当作"端口活"，8626 未监听时所有缩略图发往死端口全部失败 */
+         之前误把 onerror 也当作"端口活"，8636 未监听时所有缩略图发往死端口全部失败 */
       img.onerror = function () { clearTimeout(t); fin(null); };
       img.src = 'http://127.0.0.1:' + STREAM_PORT + '/api/ivideo/proxy?url=x';
     });

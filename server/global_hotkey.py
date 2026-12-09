@@ -13,6 +13,13 @@ global_hotkey.py — 系统级全局热键守护
 import os
 import sys
 import time
+
+# 【fix3#153】热键触发重启属高危自动执行面：先桌面真人拍板，拒绝/超时/无头=不重启
+try:
+    from util_desktop_confirm import require_desktop_confirm
+except Exception:  # 确认工具不可用 = fail-closed
+    def require_desktop_confirm(msg, endpoint=''):
+        return False
 import socket
 import subprocess
 import threading
@@ -24,8 +31,9 @@ try:
     PY_EXE = _compat_py_exe(BASE_DIR)
 except Exception:
     PY_EXE = os.path.join(BASE_DIR, 'python', 'python.exe')
+from log_rotate import append_capped  # 【fix2#120 2026-12-04】日志有界追加
 RESTART_PY = os.path.join(SERVER_DIR, 'restart_server.py')
-LOG_FILE = os.path.join(SERVER_DIR, '.global_hotkey.log')
+LOG_FILE = os.path.join(SERVER_DIR, 'logs', 'global_hotkey.log')  # 治理20261206：日志统一入 logs/
 # 【单实例锁 2026-11-22】本脚本无托盘图标，但旧启动器(.bat)反复拉起导致历史实例
 # 堆积（实测一机 7 个），每个都监听全局热键 → 一次按键 7 进程同时触发重启。
 # 固定锁端口抢不到即退出，保证全局只活一个实例。
@@ -37,11 +45,7 @@ _last_trigger = 0.0
 
 
 def log(msg):
-    try:
-        with open(LOG_FILE, 'a', encoding='utf-8', errors='replace') as f:
-            f.write('[%s] %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg))
-    except Exception:
-        pass
+    append_capped(LOG_FILE, '[%s] %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg))
 
 
 def _close_browser_sessions():
@@ -66,6 +70,13 @@ def _on_hotkey(name):
     _last_trigger = now
     log('触发热键 %s' % name)
     if name == 'restart':
+        # 【fix3#153】确认门：热键一键重启=高危自动执行，需桌面拍板；
+        # 误触热键不再直接掀桌（拒绝/超时只记日志）。
+        if not require_desktop_confirm(
+                '全局热键触发「重启后台服务」，确认执行？',
+                endpoint='hotkey-restart'):
+            log('热键重启被拒绝/超时，不执行')
+            return
         if sys.platform == 'win32':
             subprocess.Popen([PY_EXE, RESTART_PY], cwd=SERVER_DIR,
                              creationflags=subprocess.CREATE_NO_WINDOW)

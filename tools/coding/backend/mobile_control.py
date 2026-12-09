@@ -16,13 +16,37 @@ mobile_control - 手机控制（阶段1：ADB 通道，PC 大脑 + 手机手脚�
 import os
 import re
 import subprocess
+import sys
 import time
 
 TOOL_NAME = 'mobile_control'
 
+
+def _desktop_confirm(message, endpoint):
+    """【fix4 F-10 2026-12-05】桌面真人确认（fail-closed）。
+    原两处高危门（shell dangerous / shell 元字符）用 body.confirm 自签——AI 携带
+    confirm=true 重试即过（审计#40 残余），改走 require_desktop_confirm 范式，
+    与 tcpip 5555 通道同款：组件缺失/异常/超时一律按拒绝处理。"""
+    try:
+        try:
+            from util_desktop_confirm import require_desktop_confirm
+        except ImportError:
+            _rootc = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.dirname(os.path.abspath(__file__)))))
+            if _rootc not in sys.path:
+                sys.path.append(_rootc)
+            from util_desktop_confirm import require_desktop_confirm
+        return bool(require_desktop_confirm(message, endpoint=endpoint))
+    except Exception as _e:
+        print('[mobile_control] 桌面确认组件异常(%s)，按拒绝处理(fail-closed)' % _e,
+              file=sys.stderr)
+        return False
+
 _ADB_CACHE = {'path': None, 'checked': 0}
 DEV_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-SHOT_DIR = os.path.join(DEV_ROOT, 'public', 'mobile_shots')
+# 【修复 2026-12-04·foxtrot车道 #113】截屏不再落 public/（HTTP 可直读，物理画面属隐私），
+# 迁往 private/mobile_shots/（.gitignore 覆盖 private/，不产生仓库噪声）
+SHOT_DIR = os.path.join(DEV_ROOT, 'private', 'mobile_shots')
 
 # 常见 adb 位置（scrcpy / platform-tools）
 _ADB_CANDIDATES = [
@@ -141,6 +165,38 @@ def handle(body, ctx):
             out, err = _adb(['connect', connect])
             ctx.send_json({'ok': not err and 'connected' in (out or '').lower(), 'message': out or err, 'tool': TOOL_NAME})
             return
+        # 【fix2#40 2026-12-04 delta车道】tcpip 5555 把设备 adb 调试端口暴露到局域网，
+        # 属高危网络操作需显式 confirm（审计#40 残余：wifi 分支无任何门）
+        # 【fix3#40 2026-12-04 echo车道】AI 自签 confirm 废除（审计#40）：delta 加的
+        # confirm 门仍是「AI 自己传 confirm=true 即放行」——参数在 AI 手里等于没门。
+        # 改桌面真人确认范式（require_desktop_confirm tkinter 弹窗，异常/超时
+        # fail-closed），与 file_protect.remove force 通道同款。
+        _okc = False
+        try:
+            try:
+                from util_desktop_confirm import require_desktop_confirm
+            except ImportError:
+                import os as _os40
+                import sys as _sys40
+                _root40 = _os40.path.dirname(_os40.path.dirname(_os40.path.dirname(
+                    _os40.path.dirname(_os40.path.abspath(__file__)))))
+                if _root40 not in _sys40.path:
+                    _sys40.path.append(_root40)
+                from util_desktop_confirm import require_desktop_confirm
+            _okc = require_desktop_confirm(
+                '请求执行 tcpip 5555（把设备 adb 调试端口暴露到局域网）\n设备: %s\n'
+                '（AI 声称已征得用户同意，请人工确认）' % (body.get('device') or '默认设备'),
+                endpoint='mobile_control.tcpip5555')
+        except Exception as _e40:
+            import sys as _sys40
+            _okc = False
+            print('[mobile_control] 桌面确认组件异常(%s)，按拒绝处理(fail-closed)' % _e40,
+                  file=_sys40.stderr)
+        if not _okc:
+            ctx.send_json({'ok': False,
+                           'error': 'tcpip 5555 需要桌面真人确认（AI 不可自带 confirm 自签，审计#40）；'
+                                    '确认弹窗已发起，组件不可用时按拒绝处理', 'tool': TOOL_NAME})
+            return
         out, err = _adb(['tcpip', '5555'], device=dev)
         if err:
             ctx.send_json({'ok': False, 'message': err, 'tool': TOOL_NAME})
@@ -171,7 +227,7 @@ def handle(body, ctx):
         rel = os.path.relpath(local, DEV_ROOT).replace('\\', '/')
         ctx.send_json({
             'ok': True, 'path': local, 'rel_path': rel,
-            'message': '截屏已保存: %s（可用视觉/读图能力查看，或在工作台打开 %s）' % (local, rel),
+            'message': '截屏已保存: %s（隐私目录，HTTP 不可直读；可用视觉/读图能力查看）' % local,
             'tool': TOOL_NAME,
         })
         return
@@ -275,13 +331,41 @@ def handle(body, ctx):
         if not cmd:
             ctx.send_json({'ok': False, 'message': 'shell 需要 command', 'tool': TOOL_NAME})
             return
-        # 高危命令二次确认（审核建议）：rm/uninstall/pm clear/reboot 等 dangerous 前缀需显式 confirm=true
+        # 【P1#40 修复 2026-12-04 alpha车道】黑名单命令硬拦（在二次确认之前）：
+        # 原逻辑黑名单命令只弹 confirm，拒绝一次后 AI 再带 confirm=true 重试即可执行，
+        # 等于黑名单形同虚设。su/flash/recovery/wipe/system/recovery 分区操作改硬拒。
+        if re.search(r'\b(su\b|flash[_\s]|recovery|wipe|/system\b)', cmd or ''):
+            ctx.send_json({'ok': False, 'blocked': True,
+                           'message': '[P1#40] 黑名单命令（su/flash/recovery/wipe/system 分区操作）已硬拦，confirm 也不放行', 'tool': TOOL_NAME})
+            return
+        # 高危命令二次确认：【fix4 F-10 2026-12-05】原 confirm 由模型在 body 自签
+        # （携带 confirm=true 重试即过，审计#40 残余），改走桌面真人确认（fail-closed），
+        # 与 tcpip 5555 通道同款范式。
         head = cmd.split()[0] if cmd.split() else ''
         dangerous = head in ('reboot',) or head in ('rm', 'pm', 'am', 'settings') and bool(
             re.search(r'\b(uninstall|clear|disable|wipe|reboot)\b', cmd))
-        if dangerous and not body.get('confirm'):
-            ctx.send_json({'ok': False, 'need_confirm': True,
-                           'message': '高危 shell 命令（%s...），可能不可逆。确认执行请携带 confirm=true 重新调用' % cmd[:80], 'tool': TOOL_NAME})
+        if dangerous:
+            if not _desktop_confirm(
+                    '手机高危 shell 命令确认\n设备: %s\n命令: %s\n（可能不可逆，请人工确认）'
+                    % (dev or '默认设备', cmd[:120]),
+                    endpoint='mobile_control.shell_dangerous'):
+                ctx.send_json({'ok': False, 'need_confirm': True,
+                               'message': '高危 shell 命令（%s...）未获桌面真人确认，已拒绝（AI 自带 confirm 不再放行，fix4 F-10）' % cmd[:80], 'tool': TOOL_NAME})
+                return
+        # 【fix2#40 2026-12-04 delta车道】Android shell 元字符门：cmd.split() 传参后
+        # 设备端 shell 仍解释 ;&&|$() 等串联符（本端黑名单正则只看文本，串联的第二条
+        # 命令在设备端执行）。含元字符需确认且整串传参（审计#40 残余）。
+        # 【fix4 F-10】confirm 由模型自签改桌面真人确认。
+        if re.search(r'[;&|`$><]', cmd or ''):
+            if not _desktop_confirm(
+                    '手机 shell 命令含元字符（;|&等，设备端会串联执行多条命令）\n设备: %s\n命令: %s\n（建议拆分为多次调用）'
+                    % (dev or '默认设备', cmd[:120]),
+                    endpoint='mobile_control.shell_metachar'):
+                ctx.send_json({'ok': False, 'need_confirm': True,
+                               'message': '命令含 shell 元字符（;|&等）未获桌面真人确认，已拒绝；建议拆分为多次调用（fix4 F-10）', 'tool': TOOL_NAME})
+                return
+            out, err = _adb(['shell', cmd], device=dev, timeout=int(body.get('timeout') or 15))
+            ctx.send_json({'ok': not err, 'output': (out or '')[:4000], 'message': err or (out or '(无输出)')[:4000], 'tool': TOOL_NAME})
             return
         out, err = _adb(['shell'] + cmd.split(), device=dev, timeout=int(body.get('timeout') or 15))
         ctx.send_json({'ok': not err, 'output': (out or '')[:4000], 'message': err or (out or '(无输出)')[:4000], 'tool': TOOL_NAME})

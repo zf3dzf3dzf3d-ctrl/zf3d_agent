@@ -26,10 +26,15 @@ _KILL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 
 def is_on():
+    """急停开关是否打开（文件存在=开）。
+    【2026-12-07 薄弱点#8尾 收口】查询异常（磁盘IO错等）按"开"处理（fail-safe）：
+    急停是安全联锁——误停可由用户删除开关文件恢复；漏停（开关在位却放行出网）
+    不可接受。原实现异常返 False，等于"急停坏了就默认没急停"，属安全面 fail-open。
+    """
     try:
         return os.path.exists(_KILL_FILE)
     except Exception:
-        return False
+        return True
 
 
 def turn_on(by='user'):

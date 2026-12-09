@@ -215,7 +215,14 @@ def _self_check(ctx=None):
 
 def handle(body, ctx=None):
     """工具入口：默认返回全部 7 套记忆的导航说明；action=self_check 时返回记忆体检报告。
-    body 可含 {'detail': name} 查单套，{'action':'self_check'} 触发元认知体检。"""
+    body 可含 {'detail': name} 查单套，{'action':'self_check'} 触发元认知体检。
+
+    【bravo 修复 2026-12-03】本工具此前 handle() 只 return dict 从不 ctx.send_json——
+    /api/tools/memory_map HTTP 链分发器（server/handler_base.py L475）丢弃返回值，
+    连接既不回包也不关闭 → 客户端永远 HTTP 000 超时挂死（课题池 L61 实锤）。
+    现按全工具约定补：ctx 缺省（命令行 __main__ 自测）才返回 dict 供本地打印，
+    HTTP 链一律显式 ctx.send_json。
+    """
     body = body or {}
     if body.get('action') == 'self_check':
         rep = _self_check(ctx)
@@ -224,20 +231,33 @@ def handle(body, ctx=None):
             lines.append('- %s: %s' % (name, {k: v for k, v in info.items() if k != 'note'} if isinstance(info, dict) else info))
         for a in rep['alerts']:
             lines.append('⚠ %s' % a)
-        return {'ok': True, 'report': '\n'.join(lines), 'detail': rep}
+        result = {'ok': True, 'report': '\n'.join(lines), 'detail': rep}
+        if ctx is None:
+            return result
+        ctx.send_json(result)
+        return
     detail = (body or {}).get('detail')
     if detail:
         for m in MEMORY_MAP:
             if detail.lower() in m['name'].lower():
-                return {'ok': True, 'memory': m}
-        return {'ok': False, 'error': 'no such memory: %s' % detail}
+                result = {'ok': True, 'memory': m}
+                break
+        else:
+            result = {'ok': False, 'error': 'no such memory: %s' % detail}
+        if ctx is None:
+            return result
+        ctx.send_json(result)
+        return
     lines = ['记忆系统导航（7 套，写入前先看这张表）：']
     for i, m in enumerate(MEMORY_MAP, 1):
         lines.append('%d. %s [%s] - %s（%s）' % (i, m['name'], m['kind'], m['use'], m['write']))
     lines.append('')
     lines.append('写入决策：长期事实→long_term_memory；结构化数据→table_memory；')
     lines.append('项目知识→project_record；流水账→自动工作日志；自验收→git_save。')
-    return {'ok': True, 'guide': '\n'.join(lines), 'map': MEMORY_MAP}
+    result = {'ok': True, 'guide': '\n'.join(lines), 'map': MEMORY_MAP}
+    if ctx is None:
+        return result
+    ctx.send_json(result)
 
 
 if __name__ == '__main__':

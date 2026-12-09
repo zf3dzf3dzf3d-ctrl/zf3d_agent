@@ -1,0 +1,94 @@
+[
+  {"id": "e2-429-rate-limit-detected", "category": "e2-offline",
+   "desc": "外依赖 429 限流场景离线复现：夹具构造真 HTTPError(429)，is_rate_limited 正确识别",
+   "steps": [
+     {"name": "factory", "op": "construct", "module": "fixtures_eval", "class": "MakeErr"},
+     {"name": "e429", "op": "call_method", "target": "factory",
+      "method": "http_error", "args": [429, "Too Many Requests", null]},
+     {"name": "detected", "op": "call", "module": "fixtures_eval",
+      "func": "is_rate_limited", "args": [{"$ref": "e429"}]},
+     {"name": "code", "op": "call", "module": "fixtures_eval",
+      "func": "extract_status_code", "args": [{"$ref": "e429"}]}
+   ],
+   "asserts": [
+     {"path": "detected", "type": "equals", "value": true},
+     {"path": "code", "type": "equals", "value": 429}
+   ]},
+  {"id": "e2-500-not-rate-limit", "category": "e2-offline",
+   "desc": "500 服务错误不得误判为限流（语义边界）",
+   "steps": [
+     {"name": "factory", "op": "construct", "module": "fixtures_eval", "class": "MakeErr"},
+     {"name": "e500", "op": "call_method", "target": "factory",
+      "method": "http_error", "args": [500, "Internal Server Error", null]},
+     {"name": "rate", "op": "call", "module": "fixtures_eval",
+      "func": "is_rate_limited", "args": [{"$ref": "e500"}]},
+     {"name": "code", "op": "call", "module": "fixtures_eval",
+      "func": "extract_status_code", "args": [{"$ref": "e500"}]}
+   ],
+   "asserts": [
+     {"path": "rate", "type": "equals", "value": false},
+     {"path": "code", "type": "equals", "value": 500}
+   ]},
+  {"id": "e2-urlopen-net-error-nonint-code", "category": "e2-offline",
+   "desc": "URLError（DNS/连接失败）code=None，不得被当成限流或整数状态码",
+   "steps": [
+     {"name": "factory", "op": "construct", "module": "fixtures_eval", "class": "MakeErr"},
+     {"name": "enet", "op": "call_method", "target": "factory",
+      "method": "url_error", "args": ["connection refused"]},
+     {"name": "rate", "op": "call", "module": "fixtures_eval",
+      "func": "is_rate_limited", "args": [{"$ref": "enet"}]},
+     {"name": "code", "op": "call", "module": "fixtures_eval",
+      "func": "extract_status_code", "args": [{"$ref": "enet"}]}
+   ],
+   "asserts": [
+     {"path": "rate", "type": "equals", "value": false},
+     {"path": "code", "type": "falsy"}
+   ]},
+  {"id": "e2-fake-embed-determinism", "category": "e2-offline",
+   "desc": "假 embedding 确定性：同文本两次产向量逐位一致、维度正确（离线可复现的根基）",
+   "steps": [
+     {"name": "fake", "op": "construct", "module": "fixtures_eval",
+      "class": "FakeEmbed", "args": [64]},
+     {"name": "v1", "op": "call_method", "target": "fake", "method": "embed",
+      "args": ["确定性检验样例"]},
+     {"name": "v2", "op": "call_method", "target": "fake", "method": "embed",
+      "args": ["确定性检验样例"]},
+     {"name": "same", "op": "call", "module": "fixtures_eval",
+      "func": "vec_equal", "args": [{"$ref": "v1"}, {"$ref": "v2"}]},
+     {"name": "dim", "op": "call", "module": "fixtures_eval",
+      "func": "vec_dim", "args": [{"$ref": "v1"}]}
+   ],
+   "asserts": [
+     {"path": "same", "type": "equals", "value": true},
+     {"path": "dim", "type": "equals", "value": 64}
+   ]},
+  {"id": "e2-fake-embed-different-texts-differ", "category": "e2-offline",
+   "desc": "不同文本产不同向量（防哈希碰撞退化成常量向量）",
+   "steps": [
+     {"name": "fake", "op": "construct", "module": "fixtures_eval",
+      "class": "FakeEmbed", "args": [64]},
+     {"name": "v1", "op": "call_method", "target": "fake", "method": "embed",
+      "args": ["文本甲"]},
+     {"name": "v2", "op": "call_method", "target": "fake", "method": "embed",
+      "args": ["文本乙"]},
+     {"name": "diff", "op": "call", "module": "fixtures_eval",
+      "func": "vec_equal", "args": [{"$ref": "v1"}, {"$ref": "v2"}]}
+   ],
+   "asserts": [
+     {"path": "diff", "type": "equals", "value": false}
+   ]},
+  {"id": "e2-vcr-record-replay-roundtrip", "category": "e2-offline",
+   "desc": "VCR 录制→回放往返：cassette 落盘后可离线读回且结构完整",
+   "steps": [
+     {"name": "rec", "op": "call", "module": "fixtures_eval",
+      "func": "record_embed_cassette", "args": ["e2-roundtrip-selftest", ["样例A", "样例B"]]},
+     {"name": "items", "op": "call", "module": "fixtures_eval",
+      "func": "vcr_replay", "args": ["e2-roundtrip-selftest"]}
+   ],
+   "asserts": [
+     {"path": "items", "type": "len_gte", "value": 1},
+     {"path": "items/$.0.response.data", "type": "len_gte", "value": 2},
+     {"path": "items/$.0.response.data.0.index", "type": "equals", "value": 0},
+     {"path": "items/$.0.response.data.1.index", "type": "equals", "value": 1}
+   ]}
+]

@@ -7,6 +7,16 @@
 回显：run_code 钩子（dispatch_swarm_seg1）会把智能体后台执行的命令
      写入环形缓冲 pyconsole_history，工作台可读（只读回显，可看可输入）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import json
 import threading
@@ -39,8 +49,8 @@ def pyconsole_push(kind, code, output, exit_code=None):
                 'output': str(output or '')[:4000],
                 'exit': exit_code,
             })
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_pyconsole.py:L42", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 def pyconsole_history_snapshot(limit=50):
@@ -133,14 +143,26 @@ class MixinPyconsole(MixinBase):
         if not os.path.isdir(wd):
             self._send_json({'ok': False, 'error': 'cwd 不存在: %s' % wd}, 400)
             return
-        # 一次性 token 校验（阶段三）：warn 模式缺失仅告警放行；strict 模式强制
+        # 一次性 token 校验（阶段三）：warn 模式缺失仅告警放行；strict 模式强制。
+        # 【P1#28 修复 2026-12-04】比较改常量时间；warn 降级加底线：带浏览器 Origin
+        # 的跨站请求一律拒绝（否则跨站页面可无 token 打任意 Python=提权原语），
+        # 仅本机非浏览器调用方（CLI/curl）维持告警放行。
         tok, strict = self._pyconsole_token_state()
         given = str(data.get('_token') or '').strip()
-        if given != tok:
+        import hmac as _hmac
+        if not _hmac.compare_digest(given, tok):
             if strict:
                 self._send_json({'ok': False, 'error': 'pyconsole exec 需要有效一次性 token'}, 403)
                 return
-            log.warning('[PyConsole] WARN exec without valid token (warn mode)')
+            try:
+                from security import _is_cross_site_browser_request
+                if _is_cross_site_browser_request(self):
+                    self._send_json({'ok': False,
+                                     'error': 'Forbidden: 跨站浏览器请求必须携带有效 token（warn 模式不豁免）'}, 403)
+                    return
+            except ImportError:
+                pass  # security 模块缺失时维持原 warn 行为（仅本机可达）
+            log.warning('[PyConsole] WARN exec without valid token (warn mode, same-machine non-browser)')
         else:
             # 用后即废
             globals()['_pyconsole_token'] = None
@@ -164,4 +186,15 @@ class MixinPyconsole(MixinBase):
         if not ok:
             self._send_json({'ok': False, 'error': msg}, 403)
             return
+        # 【渗透修复 2026-12-01 bravo·M2】历史含智能体执行的命令与输出（可能含敏感信息）。
+        # 不强制 exec 一次性 token（前端轮询历史会不断消耗 token，体验断裂），
+        # 改为跨站浏览器请求检测：同源注入页 fetch 必带异源 Origin → 拒；
+        # 纯本机 curl/工具调用不受影响（能直连回环者本就能读盘，历史不构成增量泄露面）。
+        try:
+            from security import _is_cross_site_browser_request
+            if _is_cross_site_browser_request(self):
+                self._send_json({'ok': False, 'error': 'Forbidden: cross-site request to loopback is not allowed'}, 403)
+                return
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_pyconsole.py:L176", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         self._send_json({'ok': True, 'history': pyconsole_history_snapshot()}, 200)

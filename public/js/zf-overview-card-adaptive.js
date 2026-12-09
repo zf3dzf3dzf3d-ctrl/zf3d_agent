@@ -63,19 +63,28 @@
     el.style.removeProperty('--ov-ball');
   }
   function fitAll() {
+    if (document.hidden) return; /* 【FPS攻坚 2026-12-05】后台标签零开销 */
     var on = document.body.classList.contains('zf-overview-mode');
-    var cards = document.querySelectorAll('.chatbox .chatbox');
-    if (!on) { // 退出总览模式：清理 inline 残留（只清一次，用标记防重复）
+    /* 【FPS攻坚 2026-12-05】非总览态且无残留需清理时不再全文档深搜 .chatbox .chatbox——
+       嵌套后代选择器在窗口数多时极贵，原先每600ms必查一次+rAF又随每次DOM变化再查=常驻开销主嫌 */
+    if (!on) {
       if (fitAll._wasOn) {
-        cards.forEach(clearOne);
+        document.querySelectorAll('.chatbox .chatbox').forEach(clearOne);
         fitAll._wasOn = false;
       }
       return;
     }
     fitAll._wasOn = true;
-    cards.forEach(fitOne);
+    /* 【FPS攻坚 2026-12-05】rAF/MutationObserver 风暴节流：120ms 合并窗口，总览态刷新每秒至多约8次 */
+    if (fitAll._pend) return;
+    fitAll._pend = true;
+    setTimeout(function () {
+      fitAll._pend = false;
+      if (document.hidden) return;
+      document.querySelectorAll('.chatbox .chatbox').forEach(fitOne);
+    }, 120);
   }
-  setInterval(fitAll, 600);
+  setInterval(fitAll, 1200); /* 【FPS攻坚 2026-12-05】兜底轮询 600→1200ms（resize/rAF 已有实时路径） */
   window.addEventListener('resize', fitAll);
   // DOM 变化即时响应（新卡片出现/引擎重渲染）
   new MutationObserver(function () { fitAll(); })

@@ -17,9 +17,10 @@
      自动安装）：补丁 os.remove / os.unlink / os.rmdir / shutil.rmtree。
 
 放行（真删）条件：
-  - 环境变量 TRASH_BYPASS=1 或命令文本含 TRASH_BYPASS=1（用户明确说"强制删除"时由 AI 设置）
+  - 【fix4 F-03 2026-12-05】TRASH_BYPASS 自签旁路已彻底废除：环境变量与命令文本均不再有
+    任何放行路径（此前 :653/:676 环境变量层残留与本注释矛盾）；强制删除一律走人工通道
   - 受保护路径：垃圾箱自身（=清空垃圾箱）、系统 TEMP、$Recycle.Bin、pip cache
-  - 解析不了的复杂删除命令 → 原样放行 + 审计日志 + 结果备注（可观测，不静默）
+  - 解析不了的复杂删除命令 → 拒绝执行 fail-closed（P1#41 修复），AI 需改用可解析的标准删除写法
 
 审计：每次拦截/放行追加一行 JSON 到 <根>/system/trash/intercept.log
 """
@@ -65,7 +66,7 @@ _TABLE_SQL = '''
 # 删除类命令（小写）
 _CMD_DELETE = {'del', 'erase', 'rd', 'rmdir', 'rm'}
 
-# ---------- 硬保护名单（P0）：命中即【拒绝删除】，连 TRASH_BYPASS 也不放行 ----------
+# ---------- 硬保护名单（P0）：命中即【拒绝删除】，任何旁路均不放行 ----------
 # .git 可为目录也可为文件（worktree 场景）；按路径段匹配，垃圾箱子树里的 .git 同样命中。
 _HARD_PROTECT_SEGMENTS = ('.git', '.gitignore', '记忆')
 
@@ -139,13 +140,8 @@ def _audit(record):
         pass
 
 
-def _bypass_env(cmd=None):
-    """TRASH_BYPASS=1 时放行（命令文本里 set TRASH_BYPASS=1 也会被检测到）。"""
-    if os.environ.get('TRASH_BYPASS', '').strip() == '1':
-        return True
-    if cmd and re.search(r'(?i)\bTRASH_BYPASS\s*=\s*1\b', cmd):
-        return True
-    return False
+# 【v52 2026-12-04】_bypass_env 自签旁路原语已删除（fix3#afec5270 清调用方，本轮删本体）
+# ——TRASH_BYPASS 旁路彻底终结：环境变量/命令文本自带均不再有任何代码路径放行。
 
 
 # ============================ 移入垃圾箱 ============================
@@ -465,11 +461,17 @@ def _handle_ps_body(body, cwd, source, notes, stats):
         targets = _parse_ps_sub(sub)
         if targets is None:
             if _DELETE_HINT_RE.search(sub):
-                notes.append('[zf-trash] 无法解析的 PowerShell 删除按原样执行(已审计): %s'
+                # 【P1#41 修复 2026-12-04 alpha车道】解析失败的删除段不再原样执行（原=真删）：
+                # 无法审计即拒绝，fail-closed。AI 需换用可解析的标准删除写法。
+                notes.append('[zf-trash] 无法解析的 PowerShell 删除已拒绝执行(fail-closed): %s'
                              % sub[:120])
-                _audit({'action': 'passthrough_unparsed', 'cmd': sub[:500],
+                _audit({'action': 'blocked_unparsed', 'cmd': sub[:500],
                         'cwd': cwd, 'source': source + ':ps'})
-            new_subs.append(sub)
+                new_subs.append(_echo_seg('zf-trash',
+                                          ['<无法解析的删除段已拒绝执行>']))
+                changed = True
+            else:
+                new_subs.append(sub)
             if idx < len(ops):
                 new_subs.append(ops[idx])
             continue
@@ -523,8 +525,8 @@ def rewrite_command(cmd, cwd, source='shell'):
 
     规则：
       - 每个可安全解析的删除段 → 立即把目标移入垃圾箱，段改写为 echo 占位
-      - 无法解析但疑似删除的段 → 原样放行 + 审计 + 备注（不静默）
-      - TRASH_BYPASS=1 → 整条命令原样放行（强制删除）
+      - 无法解析但疑似删除的段 → 拒绝执行 fail-closed（【P1#41 修复 2026-12-04 alpha车道】，
+        原=原样放行等于真删；现改 echo 占位+审计，AI 需改用可解析的标准删除写法）
     """
     notes = []
     stats = {'moved': [], 'skipped': []}
@@ -538,9 +540,11 @@ def rewrite_command(cmd, cwd, source='shell'):
         return ('echo [zf-trash] 已拒绝: 删除命令涉及 .git，属硬保护对象，请改用 git 原生命令或人工处理',
                 ['[zf-trash] 已拒绝执行：命令为删除类且涉及 .git（硬保护）。恢复/清理请用 git 原生命令或请人工确认。'])
 
-    if _bypass_env(cmd):
-        _audit({'action': 'bypass', 'cmd': cmd[:500], 'cwd': cwd, 'source': source})
-        return cmd, ['[zf-trash] TRASH_BYPASS=1，本命令按强制删除原样执行']
+    # 【fix3#41 2026-12-04 echo车道】TRASH_BYPASS=1 环境变量自签旁路废除（审计#41）：
+    # 原设计允许命令调用方自带 TRASH_BYPASS=1 换「强制删除」放行——命令文本自带授权
+    # 凭据，AI 一行 set 即可整体绕过垃圾箱拦截，使 alpha 车道的 fail-closed 改写失效。
+    # 强制删除的真人授权只走桌面真人确认通道（require_desktop_confirm 范式）；
+    # 【fix4 F-03】_bypass_env 本体已删，环境变量层残留检查（install_python_hooks/_guard 两处）已一并清除。
 
     segs, ops = _split_segments(cmd)
     out = []
@@ -581,10 +585,15 @@ def rewrite_command(cmd, cwd, source='shell'):
             if toks and toks[0].lower() in _CMD_DELETE:
                 targets = _parse_shell_del(toks)
                 if targets is None:
-                    notes.append('[zf-trash] 无法解析的删除命令按原样执行(已审计): %s'
+                    # 【P1#41 修复 2026-12-04 alpha车道】解析失败的删除命令不再原样执行（原=真删）：
+                    # 无法审计即拒绝，fail-closed。AI 需换用可解析的标准删除写法。
+                    notes.append('[zf-trash] 无法解析的删除命令已拒绝执行(fail-closed): %s'
                                  % seg[:120])
-                    _audit({'action': 'passthrough_unparsed', 'cmd': seg[:500],
+                    _audit({'action': 'blocked_unparsed', 'cmd': seg[:500],
                             'cwd': cwd, 'source': source})
+                    changed = True
+                    new_seg = _echo_seg('zf-trash',
+                                        ['<无法解析的删除命令已拒绝执行>'])
                 elif not targets:
                     pass
                 else:
@@ -641,8 +650,7 @@ def install_python_hooks():
 
     if getattr(shutil, '_zf_trash_patched', False):
         return True
-    if os.environ.get('TRASH_BYPASS', '').strip() == '1':
-        return False
+    # 【fix4 F-03 2026-12-05】原 TRASH_BYPASS=1 跳过安装的旁路已废除：删除钩子必须始终安装
 
     # 先捕获原生函数（补丁前的实现），供跨盘 fallback / 内部清理使用
     _NATIVE['remove'] = os.remove
@@ -663,9 +671,8 @@ def install_python_hooks():
         """返回 True 表示放行给原函数。"""
         if busy['v']:
             return True
-        # 实时检查 BYPASS：进程启动后才设置 TRASH_BYPASS=1 也要生效（强制删除）
-        if os.environ.get('TRASH_BYPASS', '').strip() == '1':
-            return True
+        # 【fix4 F-03 2026-12-05】原 TRASH_BYPASS=1 实时旁路已废除——自签放行与"旁路彻底终结"
+        # （:142 注释）矛盾，删除保护不再存在任何代码级旁路。
         try:
             rp = os.path.realpath(os.fspath(path))
         except Exception:

@@ -54,9 +54,19 @@ def _auto_checkpoint(results, chat_id=''):
         pass
 
 
-def _write_file(path, content, project_dir=''):
+def _write_file(path, content, project_dir='', lint_policy='warn'):
     if not path:
         return {'path': path, 'error': 'No path specified'}
+    # 【根目录垃圾治理 2026-12-05 bravo】路径段名健康查（L0 制造端第一道闸，先于一切
+    # 归一化/白名单逻辑）：句读字符/超长整句段名硬拦——历史实锤「又乱了。停下，深呼吸。…」
+    # 整句自我指令被误作路径建目录躺根目录。规则单源 tools/coding/backend/_path_guard.py。
+    try:
+        from tools.coding.backend import _path_guard as _pgs
+        _serr = _pgs.path_segment_issue(path)
+        if _serr:
+            return {'path': path, 'error': _serr, 'path_guard': 'segment_name_rejected'}
+    except Exception:
+        pass  # 守卫缺失不阻断正常写入（辅助层 fail-open，硬底线仍有下游闸门）
     # 【2026-11-19 基址归一化修复】相对路径一律相对项目根解析。
     # 根因：server 进程 cwd=server/，Python 相对路径按 cwd 解析，
     # 导致 write_file 写"相对路径"实际落到 server/ 下（落盘假成功根因）。
@@ -69,6 +79,7 @@ def _write_file(path, content, project_dir=''):
     # _CTX_PROJECT_DIR 是跨线程共享 dict，并发对话互相 clear/注入会让相对
     # 路径解析到别人的项目（改动前该竞态只污染白名单中心，无害；基准修复后
     # 会写错目录）。取值一律走本函数参数，dict 仅作外部观察兼容保留。
+    _raw_path = str(path or '')  # 【P0#2 修复 2026-12-04】保存 join 绝对化之前的原始传入值——穿越检测必须用它
     if not os.path.isabs(path):
         _base = project_dir or ''
         if not _base or not os.path.isdir(_base):
@@ -88,22 +99,56 @@ def _write_file(path, content, project_dir=''):
     # 事故：模型路径幻觉把半成品写到了 F:\朱峰后续社区…（发布版路径多打两个字），
     # 在 F 盘根误建整棵目录树。白名单从根上杜绝：目录都建不出来，文件更写不进去。
     _warn = ''
+    # 【2026-12-02 修复·相对路径穿越】相对路径解析后落出项目根 = 拒绝+自纠指引。
+    # 背景：_pathguard.check 对项目外路径只做「自动放行+日志」（针对绝对路径外部
+    # 项目的历史设计），对 ../ 相对路径同样放行（2026-12-02 审计PoC：
+    # ../poc_bravo_escape.txt 写穿项目根）。_pathguard.py 为只读保护文件不可改，
+    # 故在本调用方补这一层；绝对路径行为不变（auto 放行+日志）。
+    _raw = _raw_path  # 【P0#2 修复】原 `_raw = str(path)` 取的是 L80 已 join 绝对化后的值，isabs 恒真 → 穿越检查成死代码（审计 P0#2）；改用原始传入值后相对路径 ../ 穿越重新被拦
+    _pd = project_dir or os.getcwd()
+    if _pd and _raw and (not os.path.isabs(_raw)):
+        _esc = os.path.abspath(os.path.join(_pd, _raw))
+        _root = os.path.abspath(_pd)
+        _root_sep = _root.rstrip(chr(92) + '/') + os.sep
+        if not (_esc == _root or _esc.startswith(_root_sep)):
+            return {'path': path,
+                    'error': ('相对路径 "%s" 解析后落在项目根（%s）之外，已拒绝写入。'
+                              '请改用项目根内的相对路径（如 docs/xxx.md）；'
+                              '确需写项目外请先用 ask_user 征得用户同意。' % (path, _root)),
+                    'path_guard': 'relative_escape_rejected'}
     try:
         from tools.coding.backend import _pathguard as _pg
         ok, err = _pg.check(path, project_dir)
         if not ok:
             return {'path': path, 'error': err}
         if err == 'auto':
-            # 项目外路径：已自动放行并记录日志，仅提示不弹窗。
-            # 【2026-11-23 文案修复】原文案被下一行 _warn = err 无条件覆盖成裸 'auto'，
-            # AI 看不懂也无法自纠；现改为可自纠指引并真正到达结果里。
-            _warn = ('该路径在当前项目目录之外（写到了安装目录/其他位置），已自动放行并记录。'
-                     '若这是当前项目的产出，请改用相对路径（将落在项目内）或项目内绝对路径。')
-        elif err:
+            # 【P0#8 修复 2026-12-04】pathguard 对项目外路径「自动放行+永久白名单」=守卫零拦截
+            # （审计 P0#8，_pathguard.py 本体只读保护不可改，在调用方收紧）。
+            # 处置：拒绝写入 + 回滚 check() 刚落盘的白名单条目 + 自纠指引。
+            try:
+                _d = os.path.dirname(os.path.abspath(str(path)))
+                _wl = getattr(_pg, '_whitelist', None)
+                if _wl is not None and _d in _wl:
+                    _wl.remove(_d)
+                    _save = getattr(_pg, '_save_whitelist', None)
+                    if callable(_save):
+                        _save()
+            except Exception:
+                pass  # 回滚失败不影响拒绝主逻辑
+            return {'path': path,
+                    'error': ('项目外路径已拒绝写入（P0#8 收紧：路径守卫不再自动放行）。'
+                              '确需写入项目外请先用 ask_user 征得用户明确同意，并将目标目录'
+                              '加入用户授权白名单后再操作。'),
+                    'path_guard': 'outside_rejected'}
+        # 【minor 清理 2026-12-04】原第二 `if err=='auto'` 分支（2026-11-23 文案修复）
+        # 在上方 P0#8 硬拒 return 后永不可达（bravo 互审指出死代码）；剩余 err 文案
+        # （越界提示等非阻断类）直接落 _warn：
+        if err:
             _warn = err  # 越界提示等其他文案（不阻断）
     except Exception:
         pass
     # 文件保护闸门：readonly 硬拦 / critical 多重校验
+    _fprot = None  # 【修复 2026-12-04·foxtrot车道】import 失败时 except 只重置 _prot_snapshot，下方写后回读校验仍引用 _fprot.level_of → NameError：文件实际已写成功却整单报 error（且 _mustread 登记不一致）。预置 None + 回读处判空：保护层缺失=降级为无保护校验，写操作本身不因保护层缺失而假失败
     try:
         from tools.coding.backend import _file_protect as _fprot
         ok, err = _fprot.check_write(path)
@@ -136,15 +181,74 @@ def _write_file(path, content, project_dir=''):
             return {'path': path, 'error': 'preflight rejected: ' + err}
     except Exception:
         pass
+    # 【三期 G3 bravo 2026-12-06】JS 语法门（对标 Aider auto-lint / Claude Code lint 回路）：
+    # py 家族上面 _preflight 已硬拦；此处补 .js/.mjs/.cjs——lint_policy='warn'（默认）只警告
+    # 不拦写（node 缺失/超时/skip 一律放行，绝不因检查器缺失卡写入），'auto_rollback' 破损拒写。
+    if str(path).lower().endswith(('.js', '.mjs', '.cjs')):
+        try:
+            from tools.coding.backend import _lintcheck as _lc
+            _jst, _jsd = _lc.syntax_check(content, path)
+            _jallow, _jwarn = _lc.decide(lint_policy if lint_policy in ('warn', 'auto_rollback') else 'warn', _jst, _jsd)
+            if not _jallow:
+                return {'path': path, 'error': _jwarn, 'syntax_gate': _jst}
+            if _jwarn:
+                _warn = (_warn + ' | ' + _jwarn) if _warn else _jwarn
+        except Exception:
+            pass  # 检查器故障绝不阻断写入主链路
     try:
         backup_path = create_backup(path) if os.path.isfile(path) else None
         directory = os.path.dirname(path)
         if directory:
             os.makedirs(directory, exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as file:
+        # 【统一接线 2026-12-06 bravo·组4cac】write 通道接 patch_engine 事务链：
+        # 新建文件 + 已存在且探测编码为 utf-8/ascii/utf-8-sig 的文件 → apply_ops_tx
+        # （WAL 事务 + fsync + 守卫 + WAL committed + 崩溃可 recover_wal + undo_tx）；
+        # GBK/big5 等非 UTF-8 → 原链路（防引擎 _fsync_write 恒 utf-8 静默转码，回归
+        # 2026-12-04 foxtrot 编码修复红线）。eol_normalize=False：AI 写什么落什么，
+        # 不做行尾画像回写（write 通道字节精确红线，2026-12-05 alpha 精度攻坚语义）。
+        _wenc = 'utf-8'
+        if os.path.isfile(path):
+            try:
+                from tools.coding.backend import _encoding as _encmod
+                _wenc, _okd = _encmod.detect_encoding(path)
+            except Exception:
+                _wenc = 'utf-8'
+        _via_engine = (not os.path.isfile(path)) or (
+            str(_wenc).lower().replace('_', '-') in ('utf-8', 'ascii', 'utf-8-sig'))
+        if _via_engine:
+            try:
+                from tools.coding.backend import patch_engine as _pe
+                _op = {'op': 'add' if not os.path.isfile(path) else 'write',
+                       'path': path, 'content': content}
+                # project_dir=None：引擎不做二次边界复查——write 上游 path_guard
+                # （P0#8 outside_rejected/白名单）已完成边界授权，此处用 getcwd()
+                # 复查会因工具进程 CWD 与项目根不一致产生假阳性 escape（实测踩坑）。
+                _txr = _pe.apply_ops_tx([_op], project_dir=None,
+                                        lint_policy='warn',
+                                        create_backup=bool(backup_path),
+                                        eol_normalize=False)
+                if getattr(_txr, 'ok', False):
+                    return {
+                        'path': path,
+                        'size': os.path.getsize(path),
+                        'backup': bool(backup_path),
+                        'backup_path': backup_path,
+                        'engine_tx': _txr.tx_id,
+                        **({'path_warning': _warn} if _warn else {}),
+                        **({'protect_level': 'critical'} if _prot_snapshot else {}),
+                    }
+                # 引擎失败 → 回落原链路（原行为兜底，不倒退）
+                _warn = (_warn + ' | engine fallback: ' + str(getattr(_txr, 'error', ''))) if _warn \
+                    else 'engine fallback: ' + str(getattr(_txr, 'error', ''))
+            except Exception as _pex:
+                _warn = (_warn + ' | engine fallback: ' + repr(_pex)) if _warn \
+                    else 'engine fallback: ' + repr(_pex)
+        with open(path, 'w', encoding=_wenc, newline='') as file:
             file.write(content)
         # 写后回读比对（仅 critical）：不一致自动回滚
-        if _prot_snapshot or _fprot.level_of(path) == 'critical':
+        # 【修复 2026-12-04·foxtrot车道】_fprot 可能为 None（保护模块导入失败降级），
+        # 直接 level_of() 会 NameError 使已成功的写入被误报为 error
+        if _prot_snapshot or (_fprot is not None and _fprot.level_of(path) == 'critical'):
             try:
                 ok, err = _fprot.verify_after_write(path, content)
                 if not ok:
@@ -156,7 +260,7 @@ def _write_file(path, content, project_dir=''):
                 pass
         return {
             'path': path,
-            'size': len(content.encode('utf-8')),
+            'size': os.path.getsize(path),
             'backup': bool(backup_path),
             'backup_path': backup_path,
             **({'path_warning': _warn} if _warn else {}),
@@ -197,7 +301,8 @@ def handle(body, ctx):
                                       'layer': getattr(_dec, 'layer', '')}})
             return
 
-    results = [_write_file(item.get('path', ''), item.get('content', ''), _pd) for item in files]
+    _lint_pol = str(body.get('lint_policy', 'warn') or 'warn')  # 【三期 G3】JS 语法门策略：warn 默认/auto_rollback 拒写
+    results = [_write_file(item.get('path', ''), item.get('content', ''), _pd, _lint_pol) for item in files]
     # 【2026-11-23】前端传来的项目路径无效时（如项目在未挂载的盘符上），ToolContext
     # 已静默回退软件根目录——必须把这件事告诉 AI，否则它以为写进了项目文件夹。
     _pd_note = getattr(ctx, 'project_dir_note', '') or ''
@@ -212,6 +317,27 @@ def handle(body, ctx):
             if r.get('path') and 'error' not in r:
                 _changelog.record_change(body.get('_chat_id', ''), 'write', r['path'], r.get('backup_path') or '')
         _auto_checkpoint(results, chat_id=body.get('_chat_id', ''))
+    except Exception:
+        pass
+    # 【fix3#96 2026-12-04 echo车道】改必读闸门接入 write 成功路径（审计#96「修一半=没修」）：
+    # _mustread.mark 此前零调用方——write 改完的文件从未登记待确认，收尾检查形同虚设。
+    # 现写入成功即登记（旁路静默），chat_id 绑定记账会话防跨会话互销。
+    try:
+        from tools.coding.backend import _mustread
+        for r in results:
+            if r.get('path') and 'error' not in r:
+                _mustread.mark(r['path'], tool='write', chat_id=str(getattr(ctx, 'chat_id', '') or ''))  # 【v52#96】服务端注入，不信模型可控 body
+    except Exception:
+        pass
+    # 【alpha 2026-12-05 编辑精度攻坚】写侧读指纹失联：写入成功即清除 _readguard
+    # 读指纹（forget_path），保证「写后回读验证」永不误拦。mtime_ns 变化时守卫本
+    # 会自动放行，此为双保险：覆盖 mtime 精度异常/同毫秒回写等指纹未变场景。
+    # 键经 _readguard._key() 归一化，与本侧路径形态必命中同一登记槽。旁路静默。
+    try:
+        from tools.coding.backend import _readguard as _rg
+        for r in results:
+            if r.get('path') and 'error' not in r:
+                _rg.forget_path(r['path'])
     except Exception:
         pass
     if len(results) == 1:

@@ -105,9 +105,15 @@
         document.querySelectorAll('.chatbox').forEach(_observe);
     });
     // 新对话通过 canvas.appendChild(box) 创建：监听画布子节点
+    // 【FPS攻坚·batch3 2026-12-05 alpha】canvas 未就绪时轮询 500ms 永久空转（占用 2.86% 采样）→
+    // 间隔放宽 1s + 60s 自灭：找到即挂钩 MutationObserver；60s 仍无 canvas 的页面（专注模式等）放弃轮询零残留。
+    var _canvasWait0 = Date.now();
     var _canvasTimer = setInterval(function () {
         var canvas = document.getElementById('canvas') || document.querySelector('#canvas,#chatCanvas,.canvas');
-        if (!canvas) return;
+        if (!canvas) {
+            if (Date.now() - _canvasWait0 > 60000) clearInterval(_canvasTimer);
+            return;
+        }
         clearInterval(_canvasTimer);
         canvas.querySelectorAll('.chatbox').forEach(_observe);
         new MutationObserver(function (muts) {
@@ -117,5 +123,5 @@
                 });
             });
         }).observe(canvas, { childList: true });
-    }, 500);
+    }, 1000);
 })();

@@ -1,0 +1,15 @@
+[
+  {"id": "mem-insert-semantic-recall", "category": "memory", "desc": "语义记忆插入后按语义召回命中（真实 SQLite 往返，表 eval-回归评测）",
+   "steps": [
+     {"name": "m", "op": "construct", "module": "memory_semantic", "class": "SemanticMemory"},
+     {"name": "ct", "op": "call_method", "target": "m", "method": "core.create_table", "args": ["eval-回归评测"]},
+     {"name": "ins", "op": "call_method", "target": "m", "method": "insert",
+      "args": ["eval-回归评测", {"主题": "蜂群", "要点": "失败仲裁换备用模型重跑"}]},
+     {"name": "hits", "op": "call_method", "target": "m", "method": "search_semantic",
+      "args": ["蜂群 失败 怎么办"], "kwargs": {"tables": ["eval-回归评测"]}}
+   ],
+   "asserts": [
+     {"path": "hits/$", "type": "len_gte", "value": 1},
+     {"path": "hits/$.0.text", "type": "contains", "value": "蜂群"}
+   ]}
+]

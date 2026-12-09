@@ -140,3 +140,51 @@ def _h_policy_reject(self, path, parsed):
         self._send_json({'ok': False, 'err': err or '未获本机桌面确认（拒绝）'}, 403)
         return
     self._send_json(ut.reject_request(rid, by='policy_route'))
+
+
+@route_get('/api/policy/decide')
+def _h_policy_decide(self, path, parsed):
+    """【诊断口 2026-12-05】活进程内跑 decide() + egress_gate.check()，只返回判定结论。
+    排查"离线 allow、线上闸拦"类分歧用；不读取、不返回任何私有文件内容。"""
+    from urllib.parse import parse_qs
+    q = parse_qs(parsed.query or '') if parsed else {}
+    target = (q.get('target') or [''])[0]
+    if not target:
+        self._send_json({'ok': False, 'err': '缺少 target 参数'}, 400)
+        return
+    out = {'ok': True, 'target': target[:150]}
+    try:
+        from util_policy import get_default_engine, get_mode
+        d = get_default_engine().decide('net', target)
+        out['mode'] = get_mode().get('mode')
+        out['decide'] = {'action': d.action, 'layer': d.layer,
+                         'rule_target': (getattr(d, 'rule', None) or {}).get('target'),
+                         'reason': (d.reason or '')[:150]}
+    except Exception as e:
+        out['decide_error'] = '%s: %s' % (type(e).__name__, str(e)[:110])
+    if (q.get('gate') or ['0'])[0] in ('1', 'true'):
+        try:
+            import egress_gate
+            g = egress_gate.check('llm', 'upstream', target, actor='policy_debug')
+            out['gate'] = {'decision': g.get('decision'), 'level': g.get('level'),
+                           'reason': (g.get('reason') or '')[:150]}
+        except Exception as e:
+            out['gate_error'] = '%s: %s' % (type(e).__name__, str(e)[:110])
+        # 【模块体检】活进程实际加载的闸/策略代码来自哪个文件、是否含分级修正标记——
+        # 排查"磁盘是新版、行为是旧版"的错位（exe 内嵌模块/双路径加载）
+        try:
+            import sys as _sys
+            import inspect as _inspect
+            _eg = _sys.modules.get('egress_gate')
+            _up = _sys.modules.get('util_policy')
+            out['modules'] = {
+                'egress_gate_file': getattr(_eg, '__file__', None),
+                'util_policy_file': getattr(_up, '__file__', None),
+                'gate_has_grading': bool(_eg and '分级修正' in
+                                         _inspect.getsource(_eg)),
+                'policy_decide_has_grading': bool(_up and '分级修正' in
+                                                  _inspect.getsource(_up.PolicyEngine.decide)),
+            }
+        except Exception as e:
+            out['modules_error'] = '%s: %s' % (type(e).__name__, str(e)[:110])
+    self._send_json(out)

@@ -96,8 +96,11 @@ assert('ai_proxy 报错文本未被改动（前端识别依赖）', /当前用�
 
 // ===== 四、版本配对 bump =====
 
-// 断言13：index.html 中 agent-02-loop-core.js 缓存版本已 bump（v529 → v530）
-assert('loop-core 缓存版本已 bump v529→v530', /agent-02-loop-core\.js\?v=530/.test(index)
+// 断言13：index.html 中 agent-02-loop-core.js 缓存戳已纳管。
+// 【fix4 2026-12-05】版本戳体系已从人工数字戳（v529/v530）迁移到内容哈希戳
+// （hash_assets: sha1 前 8 位），原"恰好 v=530"断言随体系迁移过时；
+// 现断言：存在哈希形态戳且旧数字戳 529 不再出现。
+assert('loop-core 缓存戳为内容哈希形态（v529 数字戳已淘汰）', /agent-02-loop-core\.js\?v=[0-9a-f]{8}/.test(index)
     && index.indexOf('agent-02-loop-core.js?v=529') === -1);
 
 // 断言14：swarm_pipeline.py 四处重试 sleep 也带抖动（20261123 复审补齐）

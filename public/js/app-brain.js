@@ -121,7 +121,7 @@
           '<button id="brainPauseBtn" class="brain-mini-btn" title="暂停观察30分钟（大规模改代码时用）">暂停观察</button>' +
           '<button id="brainSumBtn" class="brain-mini-btn" title="立即触发一次总结">总结</button>' +
           '<button id="brainCopyBtn" class="brain-mini-btn" title="一键复制主脑最近一次总结/报告全文，可粘贴给其他对话">复制报告</button>' +
-          '<button id="brainMinBtn" class="brain-mini-btn brain-close-x" title="最小化（主脑后台继续运行）">×</button>' +
+          '<button id="brainMinBtn" class="brain-mini-btn brain-close-x" title="最小化（主脑后台继续运行）"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" style="display:block;margin:auto"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>' +
         '</span>' +
       '</div>' +
       '<div class="brain-msgs" id="brainMsgs"></div>' +

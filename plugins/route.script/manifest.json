@@ -1,18 +1,45 @@
 {
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "depends": [],
- "zfVersion": ">=6.0.0",
- "id": "route.script",
- "name": "i剧本杀域路由（T2.4 批量·自包含域）",
- "provides": "route_script",
- "description": "T2.4 批量（策划案v4）：i剧本杀域自包含域逐字节插件化，源=domain_script.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
- "version": "1.0.0"
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "id": "route.script",
+  "name": "i剧本杀域路由（T2.4 批量·自包含域）",
+  "provides": "route_script",
+  "description": "T2.4 批量（策划案v4）：i剧本杀域自包含域逐字节插件化，源=domain_script.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
+  "version": "1.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.script/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:6abef236234deda3e4bdf4845b7765d1c0f9cfeb1171bcf45715fcedb4949d80",
+    "sig": "M4m6x3s2SyE+uL+SmSspyq1MPtGO/823JYZjzF4tiNItGPiQX5NgwEE1HccIlQiyLYvq15K3chgM8WaMEsIJBw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

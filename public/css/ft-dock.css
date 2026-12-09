@@ -1,4 +1,4 @@
-﻿
+
 /* ===== 文件面板最小化 dock（类 macOS）===== */
 .ft-dock {
     position: fixed; left: 10px; bottom: 8px; z-index: 99998;

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "version": 3,
-    "updated_at": "2026-11-25T07:14:34"
+    "updated_at": "2026-12-07T10:43:53"
   },
   "models": [
     {
@@ -36,43 +36,6 @@
       "billing": {
         "type": "token",
         "multiplier": 1
-      },
-      "visible": true
-    },
-    {
-      "name": "千问",
-      "id": "千问_TokenPlan",
-      "modelId": "qwen3.8-flash",
-      "modelIdOptions": [
-        "qwen3.8-flash"
-      ],
-      "reasoningEffort": "disable",
-      "reasoningLevels": {
-        "qwen3.8-flash": [
-          "最低",
-          "低",
-          "中",
-          "高",
-          "最高"
-        ]
-      },
-      "baseUrl": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "endpoint": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "provider": "zhufeng",
-      "zfLine": true,
-      "zfManaged": true,
-      "zfPinned": true,
-      "isOfficial": true,
-      "enabled": true,
-      "modelType": "language",
-      "abilities": [
-        "chat"
-      ],
-      "keyRef": "user",
-      "noKeyRequired": true,
-      "billing": {
-        "type": "token",
-        "multiplier": 2
       },
       "visible": true
     },
@@ -126,41 +89,6 @@
       "visible": true
     },
     {
-      "name": "智谱 GLM-4.5-Flash",
-      "id": "GLM-4.5-Flash",
-      "modelId": "glm-4.5-flash",
-      "modelIdOptions": [
-        "glm-4.5-flash"
-      ],
-      "reasoningEffort": "disable",
-      "reasoningLevels": {
-        "glm-4.5-flash": [
-          "low",
-          "high",
-          "max"
-        ]
-      },
-      "baseUrl": "https://www.zf3d.com/api/zf_models_relay.asp?model=glm-4.5-flash",
-      "endpoint": "https://www.zf3d.com/api/zf_models_relay.asp?model=glm-4.5-flash",
-      "provider": "zhufeng",
-      "zfLine": true,
-      "zfManaged": true,
-      "zfPinned": true,
-      "isOfficial": true,
-      "enabled": true,
-      "modelType": "language",
-      "abilities": [
-        "chat"
-      ],
-      "keyRef": "user",
-      "noKeyRequired": true,
-      "billing": {
-        "type": "token",
-        "multiplier": 0.1
-      },
-      "visible": true
-    },
-    {
       "name": "智谱glm识图",
       "id": "zf-glm-vision",
       "modelId": "glm-5.3-flash",
@@ -194,43 +122,6 @@
         "type": "token",
         "multiplier": 1
       },
-      "isDefault": true,
-      "visible": true,
-      "visionInput": true
-    },
-    {
-      "name": "千问识图",
-      "id": "qwen-vision",
-      "modelId": "qwen3.8-flash",
-      "modelIdOptions": [
-        "qwen3.8-flash"
-      ],
-      "reasoningEffort": "disable",
-      "reasoningLevels": {
-        "qwen3.8-flash": [
-          "low",
-          "high"
-        ]
-      },
-      "baseUrl": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "endpoint": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "provider": "zhufeng",
-      "zfLine": true,
-      "zfManaged": true,
-      "zfPinned": true,
-      "isOfficial": true,
-      "enabled": true,
-      "modelType": "types_vision",
-      "abilities": [
-        "chat",
-        "vision"
-      ],
-      "keyRef": "user",
-      "noKeyRequired": true,
-      "billing": {
-        "type": "token",
-        "multiplier": 2
-      },
       "visible": true,
       "visionInput": true
     },
@@ -263,7 +154,7 @@
       "useSystemKey": false,
       "id": "智谱CodingPlan新接",
       "createdAt": "2026-09-13T22:30:00.000Z",
-      "updatedAt": "2026-11-23T07:05:52.470Z",
+      "updatedAt": "2026-12-05T00:55:35.364Z",
       "modelIdOptions": [
         "glm-5.4",
         "glm-5.3-flash"
@@ -281,7 +172,8 @@
           "value": "max",
           "label": "max"
         }
-      ]
+      ],
+      "title": "智谱"
     },
     {
       "name": "StepFun Step-5-Preview",
@@ -312,7 +204,7 @@
       "useSystemKey": false,
       "id": "StepFun-Step5-Preview",
       "createdAt": "2026-10-12T09:00:00.000Z",
-      "updatedAt": "2026-10-13T00:50:16.702Z",
+      "updatedAt": "2026-12-05T00:55:35.366Z",
       "modelIdOptions": [
         "step-5-preview"
       ],
@@ -329,7 +221,8 @@
           "value": "max",
           "label": "max"
         }
-      ]
+      ],
+      "title": "StepFun"
     },
     {
       "name": "DeepSeek",
@@ -366,7 +259,7 @@
         "deepseek-v4-flash-vision-exp"
       ],
       "createdAt": "2026-08-27T16:23:20.807008",
-      "updatedAt": "2026-10-13T03:07:16.963Z",
+      "updatedAt": "2026-12-05T00:55:35.367Z",
       "reasoningLevels": [
         {
           "value": "low",
@@ -380,7 +273,8 @@
           "value": "high",
           "label": "high"
         }
-      ]
+      ],
+      "title": "DeepSeek"
     },
     {
       "name": "GPT-6 Astra",
@@ -427,7 +321,8 @@
           "label": "max"
         }
       ],
-      "updatedAt": "2026-10-04T05:13:41.569Z"
+      "updatedAt": "2026-12-05T00:55:35.369Z",
+      "title": "GPT"
     },
     {
       "name": "Tripo 3D 生成",
@@ -452,8 +347,9 @@
       "id": "Tripo 3D 生成",
       "modelIdOptions": [],
       "createdAt": "2026-09-14T08:42:36.900Z",
-      "updatedAt": "2026-09-14T08:42:36.900Z",
-      "reasoningEffort": "disable"
+      "updatedAt": "2026-12-07T02:43:53.271Z",
+      "reasoningEffort": "disable",
+      "title": "tripo"
     },
     {
       "name": "Hunyuan3D 生成",
@@ -478,8 +374,9 @@
       "id": "Hunyuan3D 生成",
       "modelIdOptions": [],
       "createdAt": "2026-09-14T08:42:36.900Z",
-      "updatedAt": "2026-09-14T08:42:36.900Z",
-      "reasoningEffort": "disable"
+      "updatedAt": "2026-12-07T02:43:53.272Z",
+      "reasoningEffort": "disable",
+      "title": "hunyuan"
     },
     {
       "name": "Meshy 3D 生成",
@@ -504,8 +401,9 @@
       "id": "Meshy 3D 生成",
       "modelIdOptions": [],
       "createdAt": "2026-09-14T08:42:36.900Z",
-      "updatedAt": "2026-09-14T08:42:36.900Z",
-      "reasoningEffort": "disable"
+      "updatedAt": "2026-12-07T02:43:53.273Z",
+      "reasoningEffort": "disable",
+      "title": "meshy"
     },
     {
       "name": "Claude",
@@ -541,7 +439,8 @@
         "toolResultMaxChars": 5000
       },
       "reasoningEffort": "disable",
-      "updatedAt": "2026-10-11T02:03:49.602Z"
+      "updatedAt": "2026-12-05T00:55:35.370Z",
+      "title": "claude"
     },
     {
       "name": "Miaomio",
@@ -582,7 +481,7 @@
         "gpt-5.6-sol",
         "gpt-5.6-terra"
       ],
-      "updatedAt": "2026-08-27T03:58:39.202Z",
+      "updatedAt": "2026-12-05T00:55:35.372Z",
       "reasoningLevels": [
         {
           "value": "low",
@@ -600,7 +499,8 @@
           "value": "xhigh",
           "label": "xhigh"
         }
-      ]
+      ],
+      "title": "Miaomio"
     },
     {
       "name": "智谱 GLM",
@@ -622,10 +522,10 @@
       "noKeyRequired": false,
       "modelType": "language",
       "id": "智谱 GLM",
-      "keyRef": "system",
+      "keyRef": "user",
       "reasoningEffort": "low",
       "createdAt": "2026-09-10T22:07:25.131Z",
-      "updatedAt": "2026-10-04T05:13:46.674Z",
+      "updatedAt": "2026-12-05T00:55:35.374Z",
       "modelIdOptions": [],
       "reasoningLevels": [
         {
@@ -640,7 +540,8 @@
           "value": "max",
           "label": "max"
         }
-      ]
+      ],
+      "title": "智谱"
     },
     {
       "name": "OpenRouter",
@@ -675,9 +576,10 @@
         "liquid/lfm-2.5-2.6b:free"
       ],
       "createdAt": "2026-09-12T11:57:16.758141Z",
-      "updatedAt": "2026-10-13T02:40:11.661Z",
+      "updatedAt": "2026-12-05T00:55:35.375Z",
       "note": "OpenRouter聚合路由,一个Key可切换445个模型,以下为免费(:free)模型列表",
-      "reasoningEffort": "disable"
+      "reasoningEffort": "disable",
+      "title": "openrouter"
     },
     {
       "name": "Rodin 3D 生成",
@@ -702,8 +604,9 @@
       "id": "Rodin 3D 生成",
       "modelIdOptions": [],
       "createdAt": "2026-09-14T08:42:36.900Z",
-      "updatedAt": "2026-09-14T08:42:36.900Z",
-      "reasoningEffort": "disable"
+      "updatedAt": "2026-12-07T02:43:53.274Z",
+      "reasoningEffort": "disable",
+      "title": "rodin"
     },
     {
       "name": "火山方舟视频",
@@ -730,7 +633,9 @@
       "modelIdOptions": [
         "doubao-seedance-2.0"
       ],
-      "description": "火山方舟 Seedance 2.0 文生视频/图生视频（Coding Plan 通道）"
+      "description": "火山方舟 Seedance 2.0 文生视频/图生视频（Coding Plan 通道）",
+      "title": "火山方舟",
+      "updatedAt": "2026-12-05T00:56:08.047Z"
     },
     {
       "name": "智谱视频",
@@ -760,7 +665,8 @@
         "cogvideox-2.5"
       ],
       "reasoningLevels": [],
-      "updatedAt": "2026-09-01T22:55:00.000Z"
+      "updatedAt": "2026-12-05T00:56:08.048Z",
+      "title": "智谱"
     },
     {
       "name": "智谱识图",
@@ -773,7 +679,7 @@
       "maxTokens": 8192,
       "temperature": 0.7,
       "enabled": true,
-      "isDefault": false,
+      "isDefault": true,
       "preset": false,
       "visible": true,
       "imageGen": false,
@@ -792,7 +698,7 @@
         "glm-5.3-flash",
         "glm-5.3"
       ],
-      "updatedAt": "2026-11-22T19:14:41.742Z",
+      "updatedAt": "2026-12-07T02:43:46.240Z",
       "reasoningLevels": [
         {
           "value": "low",
@@ -806,7 +712,8 @@
           "value": "max",
           "label": "max"
         }
-      ]
+      ],
+      "title": "智谱"
     },
     {
       "name": "火山方舟",
@@ -862,7 +769,8 @@
           "label": "max"
         }
       ],
-      "updatedAt": "2026-10-04T05:13:51.097Z"
+      "updatedAt": "2026-12-05T00:55:35.377Z",
+      "title": "火山方舟"
     },
     {
       "name": "火山方舟向量化",
@@ -919,7 +827,8 @@
           "label": "ultra"
         }
       ],
-      "updatedAt": "2026-09-14T07:12:49.929Z"
+      "updatedAt": "2026-12-05T00:56:04.162Z",
+      "title": "火山方舟"
     },
     {
       "name": "火山方舟语音",
@@ -954,7 +863,7 @@
         "deepseek-v4-flash",
         "deepseek-v4-pro"
       ],
-      "updatedAt": "2026-10-04T05:14:37.650Z",
+      "updatedAt": "2026-12-07T02:43:52.237Z",
       "reasoningLevels": [
         {
           "value": "disable",
@@ -976,7 +885,8 @@
           "value": "ultra",
           "label": "ultra"
         }
-      ]
+      ],
+      "title": "火山方舟"
     },
     {
       "name": "硅基流动",
@@ -1003,13 +913,14 @@
       "modelIdOptions": [
         "Qwen/Qwen2.5-7B-Instruct"
       ],
-      "updatedAt": "2026-10-04T05:13:52.994Z",
+      "updatedAt": "2026-12-05T00:55:35.378Z",
       "reasoningLevels": [
         {
           "value": "disable",
           "label": "disable"
         }
-      ]
+      ],
+      "title": "硅基流动"
     },
     {
       "name": "本地mimo",
@@ -1042,7 +953,8 @@
       "abilities": [
         "chat"
       ],
-      "updatedAt": "2026-10-04T05:13:55.137Z"
+      "updatedAt": "2026-12-05T00:55:35.379Z",
+      "title": "本地"
     },
     {
       "name": "本地mimo识图",
@@ -1070,10 +982,11 @@
       "keyRef": "system",
       "reasoningEffort": "disable",
       "createdAt": "2026-09-22T14:32:54.088Z",
-      "updatedAt": "2026-10-04T05:14:07.225Z",
+      "updatedAt": "2026-12-07T02:43:46.241Z",
       "modelIdOptions": [
         "mimo-v2.6-flash"
-      ]
+      ],
+      "title": "本地"
     },
     {
       "name": "火山方舟视觉",
@@ -1133,10 +1046,11 @@
           "label": "ultra"
         }
       ],
-      "updatedAt": "2026-10-04T05:14:09.481Z",
+      "updatedAt": "2026-12-07T02:43:46.242Z",
       "abilities": [
         "vision"
-      ]
+      ],
+      "title": "火山方舟"
     },
     {
       "name": "Google Gemini",
@@ -1172,7 +1086,8 @@
         "gemini-2.5-flash-lite"
       ],
       "createdAt": "2026-10-06T12:14:42.261200",
-      "updatedAt": "2026-10-06T12:14:42.261200"
+      "updatedAt": "2026-12-05T00:55:35.380Z",
+      "title": "gemini"
     },
     {
       "name": "Grok (xAI)",
@@ -1209,7 +1124,8 @@
         "grok-2-vision-1212"
       ],
       "createdAt": "2026-10-06T12:14:42.261200",
-      "updatedAt": "2026-10-06T12:14:42.261200"
+      "updatedAt": "2026-12-05T00:55:35.382Z",
+      "title": "grok"
     },
     {
       "name": "火山方舟生图",
@@ -1377,7 +1293,9 @@
         "chat",
         "vision"
       ],
-      "keyRef": "user"
+      "keyRef": "user",
+      "title": "openrouter",
+      "updatedAt": "2026-12-07T02:43:46.243Z"
     },
     {
       "name": "智谱 GLM-4.5-Flash(免费)",
@@ -1410,7 +1328,8 @@
       ],
       "keyRef": "user",
       "description": "智谱开放平台免费文本模型(GLM-4.5-Flash / GLM-4-Flash / GLM-Z1-Flash)，OpenAI 兼容 chat/completions。Key 申请: https://open.bigmodel.cn/",
-      "updatedAt": "2026-10-16T15:35:21.256Z"
+      "updatedAt": "2026-12-05T00:55:35.383Z",
+      "title": "智谱"
     },
     {
       "name": "智谱 GLM-4V-Flash",
@@ -1462,7 +1381,9 @@
         "chat",
         "vision"
       ],
-      "keyRef": "user"
+      "keyRef": "user",
+      "title": "智谱",
+      "updatedAt": "2026-12-07T02:43:46.244Z"
     },
     {
       "name": "qwen_TokenPlan",
@@ -1487,11 +1408,12 @@
       "keyRef": "user",
       "reasoningEffort": "low",
       "createdAt": "2026-10-13T04:49:32.534Z",
-      "updatedAt": "2026-11-12T09:59:43.598Z",
+      "updatedAt": "2026-12-05T00:55:35.384Z",
       "modelIdOptions": [
         "qwen3.6-flash",
         "qwen3.8-flash"
-      ]
+      ],
+      "title": "qwen"
     },
     {
       "name": "本地千问识图",
@@ -1519,8 +1441,9 @@
       "keyRef": "user",
       "reasoningEffort": "disable",
       "createdAt": "2026-10-14T12:52:27.584Z",
-      "updatedAt": "2026-10-21T23:18:56.908Z",
-      "modelIdOptions": []
+      "updatedAt": "2026-12-07T02:43:46.245Z",
+      "modelIdOptions": [],
+      "title": "千问"
     },
     {
       "name": "MiniMax识图",
@@ -1560,7 +1483,8 @@
       "contextWindow": 1000000,
       "description": "MiniMax M3.1-Flash 原生多模态识图（OpenAI兼容）：支持图片理解+视频理解，1M上下文，思考深度effort low/medium/high/xhigh/max（默认max）；价格 输入¥1/百万token 输出¥4/百万token",
       "reasoningEffort": "disable",
-      "updatedAt": "2026-10-20T11:46:02.000Z"
+      "updatedAt": "2026-12-07T02:43:46.246Z",
+      "title": "MiniMax识图"
     },
     {
       "name": "MiniMax M3.1-Flash",
@@ -1601,7 +1525,8 @@
         ]
       },
       "description": "MiniMax M3.1-Flash 对话语言模型（OpenAI兼容，1M上下文，思考深度可调effort low/medium/high/xhigh/max，默认max；价格 输入¥1/百万token 输出¥4/百万token）",
-      "updatedAt": "2026-10-26T09:52:40.955Z"
+      "updatedAt": "2026-12-05T00:55:35.386Z",
+      "title": "MiniMax"
     },
     {
       "name": "MiniMax生图",
@@ -1683,8 +1608,9 @@
         10
       ],
       "description": "MiniMax-Hailuo-2.3 文生视频（POST /v1/video_generation，异步任务）：prompt 支持 [左移][推进][静态镜头] 等运镜指令，duration 6/10秒，resolution 仅支持 768P/1080P（不支持720P）；查询 GET /v1/query/video_generation?task_id=xxx，成功后 content.video_url 即成片直链。",
-      "updatedAt": "2026-10-20T11:46:02.000Z",
-      "reasoningEffort": "disable"
+      "updatedAt": "2026-12-05T00:56:08.049Z",
+      "reasoningEffort": "disable",
+      "title": "MiniMax视频"
     }
   ]
 }

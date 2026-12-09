@@ -7,7 +7,32 @@
 """
 import json
 
+# [D4 2026-12-06 alpha] task 并发预算闸：同跑子智能体上限（ZF_TASK_ACTIVE_LIMIT 可调，默认3）
+_TASK_ACTIVE = 0
+_TASK_ACTIVE_LIMIT = int(__import__('os').environ.get('ZF_TASK_ACTIVE_LIMIT', '3') or 3)
+_TASK_LOCK = __import__('threading').Lock()
+
 _SWARM_SCHEMA = [
+    {
+        'type': 'function',
+        'function': {
+            'name': 'task',
+            'description': '子智能体任务委派（同步单件）：把一个自包含子目标派给隔离子智能体独立执行（独立上下文+全量工具，不泄漏主对话历史），阻塞等待其完成后只回传结论摘要（超长自动压缩防上下文污染）。适合单件调研/验证/分析类子任务需要立即拿结论；批量并行子任务请改用 swarm_dispatch+swarm_collect。子智能体不能再委派（无 task/蜂群工具，天然防递归）。',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'prompt': {'type': 'string', 'description': '子目标（必须自包含：目标+验收标准+涉及文件相对路径；子智能体看不到主对话历史）'},
+                    'context': {'type': 'string', 'description': '补充上下文（可选）：项目背景/已完成产出摘要'},
+                    'model': {'type': 'string', 'description': '模型名（可选，默认自动选路）'},
+                    'timeout_sec': {'type': 'integer', 'description': '同步等待上限秒（30~900，默认300）；超时未完自动转后台，返回 batch_id 供 swarm_collect 续收'},
+                    'summary_max_chars': {'type': 'integer', 'description': '结论回传预算字符（500~16000，默认4000），超长掐头留尾压缩'},
+                    'track': {'type': 'string', 'description': '赛道选模（auto/strong/fast，默认auto）'},
+                    'allowed_tools': {'type': 'array', 'items': {'type': 'string'}, 'description': '工具白名单（可选）：只让子智能体使用这些工具'},
+                },
+                'required': ['prompt'],
+            },
+        },
+    },
     {
         'type': 'function',
         'function': {
@@ -78,6 +103,57 @@ def execute(name, args, ctx):
     if base not in sys.path:
         sys.path.insert(0, base)
     import dispatch_swarm as swarm
+    # ===== [D4 2026-12-06 alpha] task：子智能体任务委派（同步单件+结论回传）=====
+    # 语义对标 Claude Code Task 工具：自包含子目标 → 隔离子智能体（_run_subtask 独立
+    # messages+全量工具+16轮循环）→ 只回传结论摘要（掐头留尾压缩，防上下文污染）。
+    # 三道闸：①并发预算闸（同跑 task ≤ TASK_ACTIVE_LIMIT）②超时转后台（collect 续收）
+    # ③递归结构性安全：子智能体工具源为前端 tools-defs（无 task/蜂群工具，无法再委派）。
+    if name == 'task':
+        import threading as _th
+        global _TASK_ACTIVE
+        prompt = str(args.get('prompt') or '').strip()
+        if not prompt:
+            return False, 'task 失败: prompt 必填（自包含子目标：目标+验收标准+涉及文件相对路径）'
+        timeout_sec = min(900, max(30, int(args.get('timeout_sec') or 300)))
+        sum_max = min(16000, max(500, int(args.get('summary_max_chars') or 4000)))
+        with _TASK_LOCK:
+            if _TASK_ACTIVE >= _TASK_ACTIVE_LIMIT:
+                return False, ('task 拒绝: 并发委派已达上限 %d（预算闸），'
+                               '请先用 swarm_collect 收现有批次或稍后再试' % _TASK_ACTIVE_LIMIT)
+            _TASK_ACTIVE += 1
+        try:
+            _tobj = {'goal': prompt,
+                     'context': str(args.get('context') or ''),
+                     'track': str(args.get('track') or 'auto')}
+            _allow = args.get('allowed_tools')
+            batch_id = swarm.submit([_tobj],
+                                    model_name=str(args.get('model') or '') or None,
+                                    shared_context='',
+                                    allowed_tools=(_allow if isinstance(_allow, list) else None))
+            res = swarm.collect(batch_id, wait_sec=timeout_sec)
+            if not res or res.get('status') != 'done':
+                return True, json.dumps(
+                    {'ok': True, 'status': 'running', 'batch_id': batch_id,
+                     'hint': '子智能体仍在后台执行（同步等待 %ss 超时转后台），'
+                             '稍后用 swarm_collect("%s", wait_sec=0) 续收' % (timeout_sec, batch_id),
+                     'timeout_sec': timeout_sec}, ensure_ascii=False)
+            _tasks = res.get('tasks') or []
+            _t0 = _tasks[0] if _tasks else {}
+            _out = str(_t0.get('output') or '')
+            _summary = _out if len(_out) <= sum_max else (
+                _out[:int(sum_max * 0.6)] + '\n[中段已压缩 %d 字符，完整产出落盘: %s]\n'
+                % (len(_out) - int(sum_max * 0.6) - max(0, sum_max - int(sum_max * 0.6) - 60))
+                + _out[-max(0, sum_max - int(sum_max * 0.6) - 60):])
+            return True, json.dumps(
+                {'ok': _t0.get('status') == 'done', 'status': _t0.get('status'),
+                 'summary': _summary, 'truncated': len(_out) > len(_summary),
+                 'full_saved_to': res.get('saved_to'), 'elapsed': _t0.get('elapsed'),
+                 'model': _t0.get('model', ''), 'batch_id': batch_id}, ensure_ascii=False)
+        except Exception as e:
+            return False, 'task 失败: %s' % e
+        finally:
+            with _TASK_LOCK:
+                _TASK_ACTIVE -= 1
     if name == 'swarm_dispatch':
         try:
             batch_id = swarm.submit(args.get('tasks') or [],

@@ -1,8 +1,17 @@
 <!DOCTYPE html>
-<!-- P0 压测页（独立，不 import 主工程任何文件）。判据：FPS≥55 持续30s / 命中<1ms / L0≤300硬规则 -->
-<html>
-<head><meta charset="utf-8"><title>P0 压测 - i整理模式</title>
-<style>body{margin:0;background:#111;color:#9f9;font:12px monospace}#cv{display:block}#out{position:fixed;top:4px;left:4px;white-space:pre;z-index:2}</style>
+<!-- P0 压测页（脚本逻辑独立不 import 主工程 JS；仅样式层接入全站 v2 黑白双主题·用户令 2026-11-29）。
+     判据（檄文§6.3修订 2026-12-01）：持续FPS≥55=【30s窗口均值≥55 且 1%低帧≥55】双达标；
+     命中<1ms；L0≤300硬规则。瞬时最低FPS仅展示不作门槛——旧口径用"预热后单个最慢间隔倒数"，
+     一次GC/OS调度抖动即一票否决（檄文Table5：均值60FPS四次全挂55门槛，MinFPS 21~35）。 -->
+
+<html lang="zh-CN">
+<head>
+    <link rel="icon" href="/assets/favicon.png?v=2"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>P0 压测 - i整理模式</title>
+
+<style>body{margin:0;background:#111;color:#9f9;font:12px monospace}#cv{display:block}#out{position:fixed;top:4px;left:4px;white-space:pre;z-index:2;background:var(--bg,#111);padding:3px 8px;border-radius:5px}</style>
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
 </head>
 <body>
 <canvas id="cv"></canvas><div id="out">running...</div>
@@ -25,21 +34,28 @@ function draw(){
   // 视口内节点收集（走桶）
   const c0x=vx/CELL|0,c0y=vy/CELL|0,c1x=(vx+vw)/CELL|0,c1y=(vy+vh)/CELL|0, vis=[];
   for(let gx=c0x;gx<=c1x;gx++)for(let gy=c0y;gy<=c1y;gy++){const b=grid.get(gx+','+gy); if(b)for(const n of b)vis.push(n);}
-  // LOD 硬规则：视口内≤300恒L0；>300全体降L1
-  const lod = vis.length<=300 ? 0 : 1;
+  // LOD 硬规则：屏幕剔除后实际绘制数≤300恒L0；>300全体降L1（剔除前判定会误降级，檄文§6.3⑤子项）
+  // LOD 判定改用「屏幕剔除后实际绘制数」（旧口径 vis 含屏幕外节点：530 判 L1 而实绘 285 应 L0——檄文§6.3⑤子项）。
+  // 先廉价统计+缓存坐标，判完 LOD 再绘，省二次坐标计算
+  let drawn=0; const placed=[];
   for(const n of vis){
     const sx=(n.x-vx)*cam.scale, sy=(n.y-vy)*cam.scale;
     const w=140*cam.scale, h=w*n.ar; if(sx<-w||sy<-h||sx>cv.width||sy>cv.height)continue;
+    placed.push([n,sx,sy,w,h]); drawn++;
+  }
+  const lod = drawn<=300 ? 0 : 1;
+  for(const [n,sx,sy,w,h] of placed){
     ctx.fillStyle=COLORS[n.g]; ctx.fillRect(sx,sy,w,h);
     if(lod===0){ctx.fillStyle='#fff';ctx.font='12px monospace';ctx.fillText(n.t,sx+3,sy+13);ctx.strokeStyle='rgba(255,255,255,.4)';ctx.strokeRect(sx,sy,w,h);}
     else {ctx.fillStyle=COLORS[n.g];}
   }
-  return {vis:vis.length,lod};
+  return {vis:drawn,lod};
 }
-  // 独立帧计：逐帧记录，排除前3秒预热后取瞬时最低帧
-  let lastT=performance.now();
+  // 独立帧计：逐帧记录间隔，排除前3秒预热；门槛用 1%低帧(间隔p99倒数)+均值双达标，
+  // 抗单次调度抖动（檄文§6.3：单帧最慢间隔倒数口径对本地调度敏感，均值60FPS也会四次全挂55门槛）
+  let lastT=performance.now(); const ivals=[]; // 预热后逐帧间隔(ms)
   function loop(){
-  const now=performance.now(), instFps=1000/Math.max(now-lastT,1); lastT=now;
+  const now=performance.now(), frameGap=now-lastT, instFps=1000/Math.max(frameGap,1); lastT=now;
   const st=draw();
   frames++;
   // 命中检测计时：视口中心点反查桶（每帧一次）
@@ -49,15 +65,20 @@ function draw(){
   if(b)for(const n of b){const w=140/n.ar, h=140; if(px>=n.x&&px<=n.x+w&&py>=n.y&&py<=n.y+h*2){hit=n.id;break;}}
   hitMs=hitMs*0.9+(performance.now()-hp)*0.1;
   const dt=now-t0, fps=frames*1000/dt;
-  if(dt>3000&&instFps<fpsMin)fpsMin=instFps; fpsAcc=fps;
-  out.textContent=`场景${scene} 视口节点=${st.vis} LOD=${st.lod===0?'L0(文字+边框)':'L1(色块)'} FPS=${fps.toFixed(1)} 帧均最低=${fpsMin.toFixed(1)} 命中均值=${hitMs.toFixed(3)}ms 命中=${hit} 用时=${dt.toFixed(0)}s`;
+  if(dt>3000){ivals.push(frameGap); if(instFps<fpsMin)fpsMin=instFps;} fpsAcc=fps;
+  out.textContent=`场景${scene} 视口节点=${st.vis} LOD=${st.lod===0?'L0(文字+边框)':'L1(色块)'} FPS=${fps.toFixed(1)} 瞬时最低=${fpsMin.toFixed(1)} 命中均值=${hitMs.toFixed(3)}ms 命中=${hit} 用时=${dt.toFixed(0)}s`;
   if(dt>=30000&&!done){done=true;
-    const report={scene:scene,fpsAvg:+fpsAcc.toFixed(1),fpsMin:+fpsMin.toFixed(1),hitMsAvg:+hitMs.toFixed(3),visNodes:st.vis,gate:{fps55_30s:fpsMin>=55,hit_lt1ms:hitMs<1},ts:new Date().toISOString()};
+    // 稳健统计：均值 + 1%低帧（99分位间隔倒数），瞬时最低仅展示
+    const arr=ivals.slice().sort((a,b)=>a-b);
+    const p99=arr.length?arr[Math.min(arr.length-1,Math.floor(arr.length*0.99))]:1e9;
+    const sum=arr.reduce((a,b)=>a+b,0);
+    const avgPost=arr.length?arr.length*1000/sum:0, fps1Low=1000/p99;
+    const report={scene:scene,fpsAvg:+fps.toFixed(1),fpsAvgPostWarm:+avgPost.toFixed(1),fps1Low:+fps1Low.toFixed(1),fpsMinInst:+fpsMin.toFixed(1),hitMsAvg:+hitMs.toFixed(3),visNodes:st.vis,lod:st.lod,gate:{fps55_30s:(avgPost>=55&&fps1Low>=55),hit_lt1ms:hitMs<1},ts:new Date().toISOString()};
     window.P0_REPORT=report; out.textContent+='\n\n== 门禁判定 ==\n'+JSON.stringify(report,null,1);
     document.title='P0-DONE';
   }
   requestAnimationFrame(loop);
 }
-addEventListener('keydown',e=>{if(e.key==='b'||e.key==='B'){scene='B';cam={x:nodes[0].x-200,y:nodes[0].y-100,scale:1};frames=0;t0=performance.now();fpsMin=999;done=false;document.title='P0';}});
+addEventListener('keydown',e=>{if(e.key==='b'||e.key==='B'){scene='B';cam={x:nodes[0].x-200,y:nodes[0].y-100,scale:1};frames=0;t0=performance.now();fpsMin=999;ivals.length=0;done=false;document.title='P0';}}); // ivals清空防跨场景混数
 loop();
 </script></body></html>

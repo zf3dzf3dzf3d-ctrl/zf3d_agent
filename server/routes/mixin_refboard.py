@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 灵感剪贴板（refboard 保存/读取/媒体），拆自 mixin_project.py"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -101,8 +111,8 @@ class MixinRefboard(MixinBase):
                 head, raw = raw.split(',', 1)
                 if 'image/' in head:
                     mime = head[5:head.index(';')] if ';' in head else head[5:]
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_refboard.py:L104", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         try:
             data = _b64.b64decode(raw)
         except Exception as e:

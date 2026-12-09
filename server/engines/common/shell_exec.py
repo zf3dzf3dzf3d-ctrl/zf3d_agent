@@ -109,19 +109,45 @@ def run_shell(cmd, timeout=60, cwd=None):
         if _deny:
             return 126, b'', ('[safety_wall] 危险命令被安全墙拦截: %s'
                               % _deny).encode('utf-8'), 'safety_wall blocked'
-    except Exception:
-        pass
+    except Exception as _sw_err:
+        # 【P0-5 安全接线 2026-12-04】安全墙原为 except: pass（fail-open：墙不可用=
+        # 危险命令墙整体失效）。授权类检查按 AGENTS.md 2a 一律 fail-closed：墙异常时
+        # 拒绝执行并显式报因，让闸门损坏变成「响亮的拒绝」而不是「安静的裸奔」。
+        return 126, b'', ('[safety_wall] 安全墙不可用，fail-closed 拒绝执行: %r'
+                          % _sw_err).encode('utf-8'), 'safety_wall unavailable'
     # [20261126 安全收口A2] 出域闸门：命令文本过 egress_gate.scan_sensitive,
-    # 命中高敏感模式（sk-/Bearer/密码外传等）拦截并留痕，fail-open。
+    # 命中高敏感模式（sk-/Bearer/密码外传等）拦截并留痕。
+    # 【P0-5 安全接线 2026-12-04】原「fail-open」收紧为 fail-closed：引擎 shell 通道此前
+    # 与 coding 通道（run.py 走 _egress 桥、闸门异常一律 block）口径相反，import 失败即
+    # 全通道裸奔。统一为：闸门不可用/异常 = 拒绝执行（与 tools/coding/backend/_egress.py
+    # 桥接器同语义），不再放行。
     try:
         import egress_gate
-        eg = egress_gate.check('run_code', (cwd or 'cmd'), text=str(cmd)[:4000],
-                               actor='shell_exec')
-        if eg.get('decision') == 'block':
-            return 126, b'', ('[egress_gate] 命令被安全闸门拦截: %s'
-                              % eg.get('reason', '')).encode('utf-8'), 'egress_gate blocked'
-    except Exception:
-        pass
+        # 【门审强化① bravo 2026-12-05】行为分流：run_code 命令按「是否含外传信号」分类判定。
+        # - 无外传信号（本地 python/git/node/nvidia-smi 等）：不进 egress_gate.check 的 net
+        #   策略判定，只保留 kill_switch 急停 + 敏感扫描两道防线。cb48 教训：net 收紧时
+        #   本地命令串（target=命令前100字符）全撞 net 闸致 selftest/探针全瘫——行为分类
+        #   让本地命令永不受 net 策略影响，机制性终结打地鼠白名单循环。
+        # - 有外传信号（curl/wget/ssh/requests 等）：维持原出域闸全判定（含 net 策略）。
+        #   后续②（显式 net ask + 票据通路）落地后，仅此类命令会触发人审，本地零打扰。
+        _cmd_txt = str(cmd)[:4000]
+        if egress_gate.kill_switch_on():
+            return 126, b'', ('[egress_gate] kill_switch 急停中，shell 命令暂停执行'
+                              ).encode('utf-8'), 'kill_switch on'
+        if not egress_gate._has_egress_signal(_cmd_txt):
+            _lvl, _hits = egress_gate.scan_sensitive(_cmd_txt)
+            if _lvl == 'block':
+                return 126, b'', ('[egress_gate] 本地命令命中敏感信息模式拦截: %s'
+                                  % _hits).encode('utf-8'), 'egress_gate blocked'
+        else:
+            eg = egress_gate.check('run_code', (cwd or 'cmd'), text=_cmd_txt,
+                                   actor='shell_exec')
+            if eg.get('decision') == 'block':
+                return 126, b'', ('[egress_gate] 命令被安全闸门拦截: %s'
+                                  % eg.get('reason', '')).encode('utf-8'), 'egress_gate blocked'
+    except Exception as _eg_err:
+        return 126, b'', ('[egress_gate] 出域闸门不可用，fail-closed 拒绝执行: %r'
+                          % _eg_err).encode('utf-8'), 'egress_gate unavailable'
     """统一入口（在 _run_shell_raw 之上叠加 A 熔断 + B 9009 人性化重试）。"""
     import hashlib
     key = hashlib.md5(str(cmd).encode('utf-8', 'replace')).hexdigest()
@@ -166,6 +192,16 @@ def run_shell(cmd, timeout=60, cwd=None):
     return rc, out, err, note
 
 
+def _demote_flags():
+    """【OS沙箱加固·高危进程降权 bravo 2026-12-06】Windows 下返回
+    BELOW_NORMAL_PRIORITY_CLASS(0x4000)（失控进程不饿死宿主服务），与
+    CREATE_NO_WINDOW 按位或叠加；POSIX 返回 0（subprocess POSIX 不收
+    creationflags，降权由 nice 包装器策略化）。ZF_SHELL_DEMOTE=0 可关（默认开）。"""
+    if os.name == 'nt' and os.environ.get('ZF_SHELL_DEMOTE', '1') != '0':
+        return 0x00004000   # BELOW_NORMAL_PRIORITY_CLASS
+    return 0
+
+
 def _run_shell_raw(cmd, timeout=60, cwd=None):
     """原始执行逻辑（无熔断/重试）。返回 (returncode, stdout_bytes, stderr_bytes, note)。
 
@@ -176,10 +212,12 @@ def _run_shell_raw(cmd, timeout=60, cwd=None):
     cwd_tag = '[cwd: %s]' % cwd
     cmd = _inject_git_c(cmd, cwd)
 
-    # P0 沙箱：Windows 下统一走 Job Object 资源围栏（off/非 Windows 直通）
+    # P0 沙箱：Windows 下统一走围栏执行（job/docker 档均受围栏；off/非 Windows 直通）
+    # 【P1#46 修复 2026-12-04 bravo】原 `== 'job'` 把 docker 档漏给裸 subprocess 直通——
+    # 用户显式选 docker 强隔离档却静默裸执行。统一改 run_isolated 内部按档分发。
     try:
         from engines.common.sandbox import sandbox_mode, run_isolated
-        if sandbox_mode() == 'job':
+        if sandbox_mode() in ('job', 'docker', 'ac'):
             p = run_isolated(cmd, timeout=timeout, cwd=cwd, shell=True)
             note_parts = [cwd_note, getattr(p, 'sandbox_note', ''), cwd_tag]
             return p.returncode, p.stdout or b'', p.stderr or b'', ' '.join(filter(None, note_parts))
@@ -188,7 +226,8 @@ def _run_shell_raw(cmd, timeout=60, cwd=None):
     if os.name != 'nt' or '\n' not in cmd.strip():
         p = subprocess.run(cmd, shell=True, capture_output=True,   # shell=True（Unix/单行路径）
                            timeout=timeout, cwd=cwd,
-                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt'
+                           else _demote_flags())
         return p.returncode, p.stdout or b'', p.stderr or b'', ' '.join(filter(None, [cwd_note, cwd_tag]))
 
     # --- Windows 多行（2026-11-22 步骤二拆分：抽 _run_win_multiline）---
@@ -208,7 +247,8 @@ def _run_win_multiline(cmd, timeout, cwd, cwd_note, cwd_tag):
         argv, script = pc
         try:
             from engines.common.sandbox import sandbox_mode, run_isolated
-            if sandbox_mode() == 'job':
+            # 【P1#46】docker 档同样围栏（原 == 'job' 漏档静默裸执行）
+            if sandbox_mode() in ('job', 'docker', 'ac'):
                 p = run_isolated(argv + [script], timeout=timeout, cwd=cwd, shell=False)
                 note = ' '.join(filter(None, ['[multi-line via interpreter argv]',
                                               getattr(p, 'sandbox_note', ''), cwd_note, cwd_tag]))
@@ -218,7 +258,8 @@ def _run_win_multiline(cmd, timeout, cwd, cwd_note, cwd_tag):
         try:
             p = subprocess.run(argv + [script], capture_output=True,
                                timeout=timeout, cwd=cwd,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+                               creationflags=subprocess.CREATE_NO_WINDOW
+                               | _demote_flags())
             return p.returncode, p.stdout or b'', p.stderr or b'', ' '.join(filter(None, ['[multi-line via interpreter argv]', cwd_note, cwd_tag]))
         except Exception as e:
             # argv 直传失败不再静默，把原因写进 note 落回 .bat 方案
@@ -245,12 +286,14 @@ def _run_win_multiline(cmd, timeout, cwd, cwd_note, cwd_tag):
             f.write(cmd.replace('%', '%%').replace('\r\n', '\n').replace('\n', '\r\n'))
             f.write('\r\nexit /b %errorlevel%\r\n')
         from engines.common.sandbox import sandbox_mode, run_isolated as _ri
-        if sandbox_mode() == 'job':
+        # 【P1#46】docker 档同样围栏（原 == 'job' 漏档静默裸执行）
+        if sandbox_mode() in ('job', 'docker', 'ac'):
             p = _ri(['cmd', '/c', bat], timeout=timeout, cwd=cwd, shell=False)
         else:
             p = subprocess.run(['cmd', '/c', bat],
                                capture_output=True, timeout=timeout,
-                               cwd=cwd, creationflags=subprocess.CREATE_NO_WINDOW)
+                               cwd=cwd, creationflags=subprocess.CREATE_NO_WINDOW
+                               | _demote_flags())
         return p.returncode, p.stdout or b'', p.stderr or b'', ' '.join(filter(None, [note, cwd_tag]))
     finally:
         try:

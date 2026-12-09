@@ -1,8 +1,21 @@
 # -*- coding: utf-8 -*-
 """Mixin: 工作日志/自验收/可选插件（由 mixin_settings.py 拆出，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
+from util_log import get_logger
+
+log = get_logger('settings_worklog')
 # 【P1-3 增量化 20261123】worklog.json 曾达 3.3MB，旧实现每次 GET/POST 都全量
 # 读盘、每条追加都全量写盘。改为进程内缓存 + mtime 校验：
 #   - GET 命中缓存时零磁盘读（mtime 变了才重读，兼容多 route 实例共写同一文件）；
@@ -128,17 +141,32 @@ class MixinSettingsWorklog(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'mode': 'error', 'message': str(e)}, 200)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_worklog.py:L131", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_self_check_start_post(self):
         body = self._read_json()
+        _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
         body['action'] = 'start'
         self._self_check_post(body)
 
     def _handle_self_check_finish_post(self):
         body = self._read_json()
+        _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
         body['action'] = 'finish'
+        self._self_check_post(body)
+
+    def _handle_self_check_view_diff_post(self):
+        """【2026-12-02 用户令】POST /api/self-check/view-diff → 按文件名查本对话自验收 diff"""
+        body = self._read_json()
+        _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
+        body['action'] = 'view-diff'
         self._self_check_post(body)
 
     # ===== 可选插件（录音/录像依赖）：状态查询 / 安装 =====
@@ -176,8 +204,8 @@ class MixinSettingsWorklog(MixinBase):
                 line = line.strip()
                 if line.startswith('{'):
                     return json.loads(line)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_settings_worklog.py:L179", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return None
 
     def _handle_plugin_status(self):
@@ -248,8 +276,8 @@ class MixinSettingsWorklog(MixinBase):
             try:
                 with open(os.path.join(src, self._PLUGIN_INSTALLED_MARK), 'w', encoding='utf-8') as f:
                     f.write('installed')
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_worklog.py:L251", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # 安装后复检
             res = self._plugin_check_imports()
             installed = bool(res and all(res.values()))

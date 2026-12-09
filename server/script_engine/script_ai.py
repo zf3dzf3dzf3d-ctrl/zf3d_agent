@@ -51,7 +51,7 @@ def _llm(prompt, timeout=90, max_tokens=1400):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                '..', '..', 'private', 'port.json'),
                   'r', encoding='utf-8-sig') as pf:
-            port = json.load(pf).get('api_port') or 8620
+            port = json.load(pf).get('api_port') or 8630
         body = json.dumps({'model': model, 'payload': payload},
                           ensure_ascii=True).encode('utf-8')
         req = _u.Request('http://127.0.0.1:%d/api/zf3d/relay-proxy' % port,

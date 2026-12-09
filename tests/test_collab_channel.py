@@ -93,8 +93,6 @@ def main():
     cc.say('ut1', 'alpha', '第五条播报')
     cc.say('ut1', 'alpha', '第六条播报')
     expect_raise('say: 第7条触发配额拒绝（v6.2 6条/分钟）', lambda: cc.say('ut1', 'alpha', '第七条'), PermissionError)
-    expect_raise('say: 超长文本拒绝',
-                 lambda: cc.say('ut1', 'alpha', 'x' * (cc.SAY_MAX_LEN + 1)), ValueError)
     expect_raise('say: 退场成员 say 被拒（D8）',
                  lambda: cc.say('ut1', 'bravo', '退场者发言'), PermissionError)
     log = cc.say_log('ut1')
@@ -116,9 +114,10 @@ def main():
     # 【2026-11-25 对齐现实】实时 hear 窗口返回 say 原文（brief=原文，700字），不做裁剪；
     # 裁剪职责在 L1 合成提要侧（l1_log/挡位门禁），此处锚定实时原文语义。
     check('hear: 实时窗口返回原文（700字不裁剪）', briefs and len(briefs[0]) == 700)
-    cc.set_ear('ut1', 'bravo', 0)
+    r0 = cc.set_ear('ut1', 'bravo', 0)
+    check('set_ear: 0 自动归 1（全自动耳不关听）', r0.get('ear') == 1 and r0.get('auto') is True)
     hl0 = cc.hear('ut1', 'bravo')
-    check('hear: L0 关耳为空', hl0['items'] == [] and hl0['ear'] == 0)
+    check('hear: 全自动耳——关耳请求后仍有 say 可听', hl0['items'] != [] and hl0['ear'] == 1)
     expect_raise('set_ear: L2 一期未开放拒绝', lambda: cc.set_ear('ut1', 'bravo', 2), PermissionError)
     cc.set_ear('ut1', 'bravo', 1)
     # L1 服务器合成 + 独立节流
@@ -135,6 +134,11 @@ def main():
           len(cc.injection_log('ut1', stream=True)) == 1 and
           len(cc.injection_log('ut1', stream=False)) == 1)
 
+    # 【2026-12-03 foxtrot 对齐 v33 现行设计】超长 say 已从硬拒(ValueError)改为截断放行
+    # （v33 防变笨整改：炸调用→保头1800+尾1000截断，同伴免二次压缩重发）。旧断言过时补行为断言。
+    _r_long = cc.say('ut1', 'alpha', 'x' * (cc.SAY_MAX_LEN + 1))
+    check('say: 超长文本截断放行（v33 截断非硬拒）', _r_long.get('ok') is True)
+
     # ---------- 模块4: 落档 ----------
     txt = cc.read_archive('ut1')
     check('落档: SAY 行在盘', 'SAY · alpha：' in txt)
@@ -142,6 +146,69 @@ def main():
     check('落档: 路径在 private/记忆/协作档案 下',
           os.path.join('private', '记忆', '协作档案') in cc.ARCHIVE_DIR or
           cc.archive_path('ut1').startswith(tmp))
+
+    # ---------- F2 退场豁免（2026-12-03 foxtrot·delta 台账 F2 修复回归） ----------
+    # 前置：alpha 已 say 满 6 条配额，F2 场景改用 bravo 发声；bravo 已 leave（上文），测试桩复活
+    _teams_ref = getattr(cc, '_teams', None) or getattr(cc, 'teams')
+    _teams_ref['ut1']['members']['bravo']['left'] = None   # 免 join 令牌链路，纯桩复活
+    # 场景A·基线：alpha 未收口时，收到的超时播报照常出 ack_overdue 义务（回归不误伤）
+    cc.say('ut1', 'bravo', 'F2场景A基线播报', to='alpha')
+    _teams_ref['ut1']['say_log'][-1]['ts'] -= (cc.ACK_OVERDUE_SEC + 30.0)
+    _d = cc.get_duties('ut1', 'alpha')
+    check('F2-A: 未收口时超时播报照常出义务',
+          any(x['kind'] == 'ack_overdue' and x['from'] == 'bravo' for x in _d))
+    # 场景B·done 豁免：alpha 收口后，done 时刻之前的旧债不再出义务（旧债永远无法回）
+    cc.review('ut1', 'bravo', 'alpha', 'pass', text='F2 测试审票')   # 先过 done 互审门禁
+    cc._done_impl('ut1', 'alpha', 'F2 done 测试收口')
+    _d2 = cc.get_duties('ut1', 'alpha')
+    check('F2-B: done 后 done 前旧债被豁免',
+          not any(x['kind'] == 'ack_overdue' for x in _d2))
+    # 场景B2·done 后新债仍催：standby 在线语义不变，收口后收到的新播报照常出义务
+    # （桩时序保真：done_at 前拨 600s 模拟「早已收口」，新播报回拨 330s 后仍晚于 done_at）
+    with cc._lock:
+        _teams_ref['ut1']['members']['alpha']['done_at'] -= 600.0
+    cc.say('ut1', 'bravo', 'F2收口后新播报', to='alpha')
+    _teams_ref['ut1']['say_log'][-1]['ts'] -= (cc.ACK_OVERDUE_SEC + 30.0)
+    _d3 = cc.get_duties('ut1', 'alpha')
+    check('F2-B2: done 后新播报仍出义务（standby 在线语义不变）',
+          any(x['kind'] == 'ack_overdue' and '收口后' in x['text'] for x in _d3))
+    # 场景C·left 豁免：退场成员名下全部旧债清零（含收口前后）
+    cc.say('ut1', 'bravo', 'F2退场前播报', to='alpha')
+    _teams_ref['ut1']['say_log'][-1]['ts'] -= (cc.ACK_OVERDUE_SEC + 30.0)
+    cc.leave_team('ut1', 'alpha')
+    _d4 = cc.get_duties('ut1', 'alpha')
+    check('F2-C: left 后名下全部 ack_overdue 豁免',
+          not any(x['kind'] == 'ack_overdue' for x in _d4))
+
+    # ---------- F3 唤醒消费位（2026-12-03 bravo·delta 台账 F3「唤醒信封重复注入」修复回归） ----------
+    cc.enable()
+    cc.create_team('ut2', task='F3G2回归', members=[
+        {'codename': 'delta', 'chat_id': 'box-d'},
+        {'codename': 'bravo', 'chat_id': 'box-b3'}])
+    cc.say('ut2', 'delta', 'F3增量第一条')
+    _s1 = cc.away_summary('ut2', 'bravo')
+    check('F3-A: 首次摘要包含新播报', _s1.get('ok') and _s1.get('n_say') == 1)
+    check('F3-A2: 摘要返回消费位推进时刻', bool(_s1.get('consumed')))
+    _s2 = cc.away_summary('ut2', 'bravo')
+    check('F3-B: 未离场成员重复取摘要=零增量（重复注入根治）', _s2.get('n_say') == 0)
+    cc.say('ut2', 'delta', 'F3增量第二条')
+    _s3 = cc.away_summary('ut2', 'bravo')
+    check('F3-C: 新播报后增量窗口只报新条', _s3.get('n_say') == 1)
+    _s4 = cc.away_summary('ut2', 'bravo', since_ts=0.0)
+    check('F3-D: 显式 since_ts 仍可看全量（调用方不受消费位限制）', _s4.get('n_say') == 2)
+
+    # ---------- G2 history filter（2026-12-03 bravo·组内催审实战痛点修复回归） ----------
+    _full = cc.read_history('ut2')
+    check('G2-A: 无 filter 行为不变（尾部全文）', 'F3增量第一条' in _full and 'F3增量第二条' in _full)
+    _flt = cc.read_history('ut2', tail_lines=10, filter_kw='F3增量第二条')
+    check('G2-B: filter 命中行保留', 'F3增量第二条' in _flt)
+    check('G2-C: filter 非命中行剔除', 'F3增量第一条' not in _flt)
+    _zero = cc.read_history('ut2', filter_kw='绝不存在的关键词xyz')
+    check('G2-D: 零命中返回提示串非空（防误报无档案）', bool(_zero) and '零命中' in _zero)
+    # 【fix4 2026-12-05】team_id 入参改合法 ASCII——P0#7 crew_id 净化上线后中文组名
+    # 被 _safe_tid 正确拒绝（ValueError），原中文输入属过时测试输入。
+    _none = cc.read_history('nonexistent-group-utx')
+    check('G2-E: 无档案仍返回空串（原语义）', _none == '')
 
     # ---------- 零残留收尾 ----------
     n = cc.purge_all_teams()

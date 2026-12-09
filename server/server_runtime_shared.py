@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer
 
 from util_log import get_logger
 
-log = get_logger('server_runtime_shared')
+zf_log = get_logger('server_runtime_shared')
 _HERE_SH = os.path.dirname(os.path.abspath(__file__))
 if _HERE_SH not in sys.path:
     sys.path.insert(0, _HERE_SH)
@@ -28,8 +28,7 @@ class DBHandler(HandlerRoutes, HandlerBase):
 
 def _bf_dbg(tag, e):
     try:
-        import sys
-        print("[bf] " + str(tag) + " " + type(e).__name__ + ": " + str(e), file=sys.stderr, flush=True)
+        zf_log.error("[bf] " + str(tag) + " " + type(e).__name__ + ": " + str(e))
     except Exception:
         pass
 
@@ -49,7 +48,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
         # 运行期崩溃取证：请求处理异常同样落盘 server/crash.log（与 __main__ 兜底一致），
         # 控制台窗口可能被关掉，落盘后崩溃原因始终可追溯
         try:
-            with open(os.path.join(BASE_DIR, 'server', 'crash.log'), 'a', encoding='utf-8') as _f:
+            with open(os.path.join(BASE_DIR, 'server', 'logs', 'crash.log'), 'a', encoding='utf-8') as _f:
                 _f.write('\n==== %s request-error from %s ====\n'
                          % (time.strftime('%Y-%m-%d %H:%M:%S'), client_address))
                 traceback.print_exc(file=_f)

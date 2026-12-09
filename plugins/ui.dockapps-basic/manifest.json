@@ -2,12 +2,36 @@
   "id": "ui.dockapps-basic",
   "name": "Dock 程序·第一波（i模型生成/i网页/i设置/新建对话）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "ui",
-  "entry": { "py": "main.py" },
-  "capabilities": ["ui.mount", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "ui_dockapps_basic",
   "depends": [],
   "description": "R1-2 第一波收编（策划案v4 T1）：4 个自包含 Dock 程序声明化。disable 后图标消失（已开窗口刷新即清）；原 zf-app-dock.js 冻结区对应 register 分支已删除",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:71651809f348595f54f2f1c740a3bc8b05f13154fb863beeb0996ea55f423dde",
+    "sig": "64PlhJ/0bk0UZBodtrS+k30jwXLbJ2QmuiX9SgFzLB3lAVJooetddPVsr9t+PXVo9J+noNBB2JLdpt8ISqbjBQ==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
 }

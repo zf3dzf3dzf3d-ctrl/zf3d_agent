@@ -93,9 +93,13 @@
   function _scheduleApply() {
     // 【静默罩】整理模式渲染期间跳过，防"渲染→回流→渲染"环路
     if (document.body.classList.contains('zf-org-rendering')) return;
+    if (document.hidden) return; /* 【FPS攻坚·二批 2026-12-05 alpha】页面隐藏时跳过，前台回来由 15s 定时补跑 */
     if (_pendingApply) return;
     _pendingApply = true;
-    requestAnimationFrame(function () { _pendingApply = false; _apply(); });
+    /* 【FPS攻坚·二批】rAF 合帧 → 250ms 尾沿去抖：流式吐字期 class 闪烁原本每帧跑一次
+       _apply（querySelectorAll+getComputedStyle 强制回流），封顶 4 次/秒；弹窗显隐为
+       人眼百毫秒级感知，250ms 无感。 */
+    setTimeout(function () { _pendingApply = false; _apply(); }, 250);
   }
   function _watchChatboxes() {
     if (!window.MutationObserver) return;

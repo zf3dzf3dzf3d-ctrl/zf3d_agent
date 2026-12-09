@@ -74,9 +74,51 @@ Object.assign(App, {
             // 场景二：isSending 丢失但 abortController 还在 / 队列未清 → 同样需要强制停止
             var _loopAlive = !!(chat.abortController || (chat.queue && chat.queue.length));
             if (!chat.isSending && !_loopAlive) return;
+            /* 【v22 三态 2026-11-28 用户令「协作师必须永不停止」】协作窗点停止=挂起当前轮+转待机：
+               只中止本次请求与挂起重试链（epoch 换代），_stopped 不置 true——值守心跳守卫1
+               原本因 _stopped 自毁导致协作师真停且永不再值守；现心跳存续、下轮 tick 照常
+               查义务/自动登记待命，同伴插话照常拉回场。停止=把 AI 拍睡（待机），不再=拍死。
+               普通对话窗不受影响（_collabTeam 为空走原路径）。 */
+            if (chat._collabTeam && chat._collabStandby !== false) {
+                chat._stopped = false;
+                chat._epoch = (chat._epoch || 0) + 1;   // 换代：挂起的重试链醒来即退出（不复活成僵尸）
+                if (chat.abortController) { try { chat.abortController.abort(); } catch (eCp) { console.debug("[send-status] abort失败(可能已结束)", eCp); } }
+                if (chat._poolReconciled && chat._poolSlotId && typeof DB !== 'undefined' && DB.BASE_URL) {
+                    try {
+                        fetch(DB.BASE_URL + '/api/chat-pool/slot/' + encodeURIComponent(chat._poolSlotId) +
+                              '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                           body: JSON.stringify({ turn_id: chat._poolTurnId || '' }) })
+                            .catch(function () {});
+                    } catch (eCp2) {}
+                    chat._poolReconciled = false;
+                }
+                chat.isSending = false;
+                try { window._notifyWorkStateChange && window._notifyWorkStateChange(); } catch (eCp3) {}
+                if (chat.el) {
+                    var _cpTyp = chat.el.querySelectorAll('.msg.typing');
+                    _cpTyp.forEach(function (t) { t.remove(); });
+                }
+                this.addMsg(chat.el, '\u23F8\uFE0F 协作师已转待机（永不停止值守）：当前轮已挂起，同伴插话/义务出现会自动接活；发送 standby:off 可彻底停止。', 'ai');
+                try { Store.addLog('info', chat.id, 'collab-standby-pause', '协作窗点停止→转待机续班（v22 三态）'); } catch (eCp4) {}
+                this.updateSendButton(chat.el, chat);
+                this.updateMinimap();
+                return;
+            }
             chat._stopped = true;
             chat._epoch = (chat._epoch || 0) + 1;   // 【循环代次 2026-09-10】停止换代：挂起的重试链醒来即退出，不再借"意外中止重试"复活成僵尸
             chat._dgUserStopped = Date.now(); // 标记：用户主动停止（小狗守卫用来区分"人为停"和"异常停"）
+            // 【2026-12-04 delta·收口修复③】服务端主环停止通道接线（fire-and-forget）：
+            // 此前普通窗点停止只 abort 前端 HTTP，服务端 agent 主环（50轮×6段续命）无感知
+            // 继续烧 token。此处通知服务端登记停止意图，主环下一轮顶部检查后安全退出。
+            // 协作窗走上方 v22 待机分支不受影响；失败静默（停止通道是尽力而为，不阻塞 UI）。
+            try {
+                fetch(DB.BASE_URL + '/api/agent_loop/stop', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session_id: chat.id || '', box_id: '' }),
+                    keepalive: true
+                }).catch(function () {});
+            } catch (eSrv) {}
             if (chat.abortController) {
                 try { chat.abortController.abort(); } catch(e) {}
             }
@@ -139,6 +181,9 @@ Object.assign(App, {
         _onSendComplete: function(box, chat) {
         if (chat._sendCompleteCalled) return;
             chat._sendCompleteCalled = true;
+            // 【静默停止救援 2026-12-04 bravo】本轮正常收尾 → 清零救援计数，
+            // 让每次会话/每轮都保有完整 2 次救援额度（防止历史累计耗尽后永久失去救援）。
+            chat._sgResumeCount = 0;
             var self = this;
             this.flushQueryPin(box, chat);
             chat.isSending = false;
@@ -290,7 +335,7 @@ Object.assign(App, {
                         sdiv.style.boxSizing = 'border-box';
                         sdiv.innerHTML = combinedHtml;
                     }
-                } catch(e){ try { self.addMsg(box, combinedInfo, 'info'); } catch(e2){} }
+                } catch(eParse){ console.debug("[send-status] 统计信息组装失败(降级为info消息)", eParse); try { self.addMsg(box, combinedInfo, 'info'); } catch(e2){} }
                 chat._statsShown = true; // 标记本轮已显示，验证轮/后续完成不再重复
                 try { Store.addLog('info', chat.id, 'token-summary', combinedInfo); } catch(e){}
                 // 保存到数据库（会话累计 → nodes 表持久化，跨刷新保留）
@@ -314,7 +359,13 @@ Object.assign(App, {
             }
             // 如果有排队消息，处理下一条
             // 【2026 修复】用户刚点过"停止"时不自动发送排队消息，防止残留死循环被再次拉起
-            if (chat.queue.length > 0 && !chat._stopped) {
+            // 【v6.3 修复②】停止后插话补发被吞根因：无队列的停止分支遗留 _stopped=true，
+            // 本守卫把 InjectBus.drainToQueueOnFinish 转出的插话补发（📌插话补发）永久拦截
+            // → 协作 wait 打断时用户插话石沉大海。放行规则：队首是插话补发
+            // （_injectRelay=用户插话 / _guardInject=守卫注入，均为「必须响应」指令）
+            // 时即使 _stopped 也放行；普通排队消息仍不自动发（防残留死循环语义不变）
+            var _qHeadInject = !!(chat.queue[0] && (chat.queue[0]._injectRelay || chat.queue[0]._guardInject));
+            if (chat.queue.length > 0 && (!chat._stopped || _qHeadInject)) {
                 var nextItem = chat.queue.shift();
                 this.renderQueue(box, chat);
                 // 【修复】取出排队消息后立即恢复「发送中」状态：
@@ -417,12 +468,13 @@ Object.assign(App, {
                 var item = chat.queue[i];
                 var preview = item.text.length > 60 ? item.text.substring(0, 60) + '…' : item.text;
                 var _qImgTag = (item.images && item.images.length) ? ' <span style="opacity:.8">🖼️×' + item.images.length + '</span>' : '';
-                html += '<div class="queue-item" data-qid="' + item.id + '">' +
+                html += '<div class="queue-item" draggable="true" data-qid="' + item.id + '">' +
                     '<span class="queue-num">' + (i + 1) + '</span>' +
                     '<span class="queue-text" title="点击编辑">' + self.escapeHtmlQueue(preview) + _qImgTag + '</span>' +
-                    '<button class="queue-relay" data-qid="' + item.id + '" title="⚡立即接力：新建对话处理这条消息">⚡</button>' +
-                    '<button class="queue-edit" data-qid="' + item.id + '" title="编辑">\u270F\uFE0F</button>' +
-                    '<button class="queue-delete" data-qid="' + item.id + '" title="删除">\u{1F5D1}\uFE0F</button>' +
+                    '<button class="queue-inject" data-qid="' + item.id + '" title="直接插入：不新建对话，消息立即进入当前对话（对话空闲时马上发送；运行中则在下一次工具调用边界作为插话注入）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>' +
+                    '<button class="queue-relay" data-qid="' + item.id + '" title="立即接力：新建对话处理这条消息"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5h6L11 22l8.5-11.5h-6L13 2z"/></svg></button>' +
+                    '<button class="queue-edit" data-qid="' + item.id + '" title="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4L8 20l-5 1 1-5L17 3z"/></svg></button>' +
+                    '<button class="queue-delete" data-qid="' + item.id + '" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>' +
                     '</div>';
             }
             queueEl.innerHTML = html;
@@ -443,6 +495,14 @@ Object.assign(App, {
                     self.queueRelayItem(box, chat, qid);
                 });
             });
+            // ⊕直接插入按钮：经 InjectBus 入当前对话插话队列（下一次工具调用边界注入，不新建对话）
+            queueEl.querySelectorAll('.queue-inject').forEach(function(btn) {
+                btn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    var qid = this.getAttribute('data-qid');
+                    self.queueInjectItem(box, chat, qid);
+                });
+            });
             // 绑定删除按钮
             queueEl.querySelectorAll('.queue-delete').forEach(function(btn) {
                 btn.addEventListener('click', function(e) {
@@ -460,6 +520,103 @@ Object.assign(App, {
                 });
             });
         },
+
+        /* 【直接插入 2026-12-02·charlie】排队消息 → 当前对话：不新建对话。
+           【2026-12-03 修复"点击没效果"】原版无论对话是否在跑都只入 InjectBus（chat._injectQueue），
+           而该队列的唯一消费者在 agent-02-loop-core 的工具边界（仅运行中对话会经过）——
+           空闲对话永远无人消费，点击后既无气泡也无模型调用，用户视角=没效果。
+           现改为三态：
+           ① chat.isSending=true（运行中）→ InjectBus.enqueue（下一次工具调用边界注入，不打断运行），
+              并在对话流加一条可见提示气泡，用户能立刻看到插入成功；
+           ② 空闲对话 → 出队 + 气泡 + push history + sendToModel，作为普通消息立即发送（等价手动发送）；
+           ③ 同窗注入成功后先 splice 出队再渲染（防排队区留复制件造成一次点击双发）。 */
+        queueInjectItem: function(box, chat, qid) {
+            var self = this;
+            var idx = -1;
+            for (var i = 0; i < chat.queue.length; i++) {
+                if (chat.queue[i].id === qid) { idx = i; break; }
+            }
+            if (idx < 0) { self.toastQueueOper('未找到该排队消息', false); return; }
+            var item = chat.queue[idx];
+            var text = String(item.text || '').trim();
+            if (!text && !(item.images && item.images.length)) { self.toastQueueOper('排队消息为空，无法插入', false); return; }
+            /* 【插话支持粘贴图片 2026-12-03·delta】排队消息带图时图片随插话入队（旧版只留文字提示，图片被丢弃）。
+               InjectBus.enqueue 第三参 {images}，消费点以 image_url 分节注入模型 */
+            var _injImgs = (item.images && item.images.length) ? item.images.slice() : [];
+            /* 【2026-12-03 修复·bravo】出队时机改造（先入队成功再出队，防静默丢失；alpha 交叉审查发现）：
+               旧版两路径开头先 splice 出队，运行中路径若 InjectBus.enqueue 失败（异常/false），
+               消息已从排队区消失但从未进插话队列=静默丢失。现改为：运行中先 enqueue、成功才出队，
+               失败则排队项原位保留可重试；空闲路径出队后照旧直接发送。 */
+            if (chat.isSending) {
+                /* ① 运行中：经 InjectBus 入插话队列，下一次工具调用边界由 agent-02-loop-core 注入 */
+                var ok = false;
+                try {
+                    ok = !!(typeof InjectBus !== 'undefined' && InjectBus.enqueue(chat, text, { images: _injImgs }));
+                } catch (e) { ok = false; }
+                if (!ok) {
+                    /* 入队失败：排队队列未动、消息原位保留可重试（enqueue 未消费任何东西） */
+                    self.toastQueueOper('插入失败：InjectBus 不可用（排队消息已保留）', false);
+                    return;
+                }
+                /* 入队成功，此时才出队+持久化+重渲染（防排队区留复制件造成一次点击双发） */
+                chat.queue.splice(idx, 1);
+                try { if (typeof Store !== 'undefined' && Store.saveChatBox) Store.saveChatBox(chat, true); } catch (eS) {}
+                self.renderQueue(box, chat);
+                /* 可见反馈：对话流提示气泡 + toast（保持 2026-12-03 修复的运行中反馈不回退） */
+                try {
+                    var _visText = '⚡ 已插入：' + (text || '[图片 x' + _injImgs.length + ']');
+                    if (typeof App !== 'undefined' && App.addMsg) App.addMsg(box, _visText, 'info', chat.modelId);
+                } catch (e) {}
+                self.toastQueueOper('已直接插入当前对话，将在下一次工具调用时注入', true);
+                try { Store.addLog('info', chat.id, 'queue-inject', '排队消息直接插入插话队列(运行中): ' + text.substring(0, 80)); } catch (e) {}
+            } else {
+                /* ② 空闲：先出队再直接发送（立即进入对话，等价手动发送，不再依赖运行边界） */
+                chat.queue.splice(idx, 1);
+                try { if (typeof Store !== 'undefined' && Store.saveChatBox) Store.saveChatBox(chat, true); } catch (eQ) {}
+                self.renderQueue(box, chat);
+                try {
+                    chat.isSending = true;
+                    try { window._notifyWorkStateChange && window._notifyWorkStateChange(); } catch (eN) {}
+                    try { self.updateSendButton(box, chat); } catch (eU) {}
+                    setTimeout(function() {
+                        try {
+                            var _raw = text;
+                            try {
+                                if (typeof App !== 'undefined' && App._buildContextPrefix) {
+                                    var _qp = App._buildContextPrefix(chat, text);
+                                    if (_qp) _raw = _raw + '\n\n' + _qp;
+                                }
+                            } catch (eC) {}
+                            if (text) self.addMsg(box, _raw, 'user', chat.modelId);
+                            var _userContent = _raw;
+                            if (_injImgs.length) {
+                                var _parts = [];
+                                for (var _pi = 0; _pi < _injImgs.length; _pi++) _parts.push({ type: 'image_url', image_url: { url: _injImgs[_pi].dataUrl } });
+                                if (item.audio) _parts.push(item.audio);
+                                if (_raw) _parts.push({ type: 'text', text: _raw });
+                                _userContent = _parts;
+                            } else if (item.audio) {
+                                var _aparts = [item.audio];
+                                if (_raw) _aparts.push({ type: 'text', text: _raw });
+                                _userContent = _aparts;
+                            }
+                            chat.history.push({ role: 'user', content: _userContent });
+                            self.showQueryPin(box, text);
+                            self.updateChatTitle(box, text);
+                            try { Store.addLog('info', chat.id, 'queue-inject', '排队消息直接插入并发送(空闲): ' + text.substring(0, 80)); } catch (eL) {}
+                            self.sendToModel(box, chat);
+                        } catch (eS) {
+                            try { chat.isSending = false; self.updateSendButton(box, chat); } catch (eI) {}
+                            self.toastQueueOper('插入失败：' + (eS && eS.message ? eS.message : '发送异常'), false);
+                        }
+                    }, 300);
+                } catch (eO) {
+                    try { chat.isSending = false; } catch (eI2) {}
+                    self.toastQueueOper('插入失败：' + (eO && eO.message ? eO.message : '异常'), false);
+                }
+            }
+        },
+
 
         // ===== 编辑排队消息 =====
         editQueueItem: function(box, chat, qid) {
@@ -553,7 +710,7 @@ Object.assign(App, {
                 var srcModelId = chat.modelId;
                 var r = box.getBoundingClientRect();
                 var newBox = null;
-                try { newBox = App.createChatBox(Math.round(r.left + 46), Math.round(r.top + 46), srcModelId); } catch (err) {}
+                try { newBox = App.createChatBox(Math.round(r.right + 50), Math.round(r.top + 50), srcModelId); } catch (err) {} /* 【2026-11-30 用户令「并排至少50px」原重叠+46 → 源窗右缘外50px */
                 if (!newBox) { self._showQueueRelayToast(box, '新建对话失败（可能达到画布上限）'); return; }
                 try {
                     if (chat._modelIdOverride) newBox._modelIdOverride = chat._modelIdOverride;

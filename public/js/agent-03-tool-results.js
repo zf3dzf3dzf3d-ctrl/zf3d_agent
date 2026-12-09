@@ -80,6 +80,33 @@ Object.assign(App, {
                 var toolName = callNameMap[msg.tool_call_id] || 'tool';
                 var isFail = /"ok":false|"success":false|运行失败|❌/.test(c.substring(0, 200));
 
+                // 【bravo#6 修复 2026-12-03】指针行保底状态：头部 600 字符提取 exit_code/ok。
+                // 命令成败是 AI 延续任务的关键——原指针行只留首行摘要（且首行过滤 {
+                // 开头的 JSON 行），run_code 等 JSON 包装结果的 exit_code 完全丢失，
+                // AI 只见 [存档#N tool] 无法判断命令成败 → 只能盲捞存档。头部 600 字符
+                // 内必含 run_code/net 等包装层的 ok/exit_code 字段，提取后随指针行注入。
+                var head600 = c.substring(0, 600);
+                var ecMatch = head600.match(/"exit_code"\s*:\s*(-?\d+)/);
+                if (!ecMatch) {
+                    // 兜底1：run_code 结果头部自带横幅「（exit_code=N）」（长 stdout 时 JSON
+                    // 末字段会超出 600 字符，但横幅必在头部）
+                    var _bm = head600.match(/[（(]exit_code=(-?\d+)[)）]/);
+                    if (_bm) ecMatch = _bm;
+                }
+                if (!ecMatch) {
+                    // 兜底2：物理单行 JSON 且 stdout 超长时 exit_code 在 JSON 尾部（超出
+                    // 头部窗口）——包装层约定 exit_code 恒在近尾字段，取尾 200 字符补捞
+                    var _tl = c.slice(-200).match(/"exit_code"\s*:\s*(-?\d+)/);
+                    if (_tl) ecMatch = _tl;
+                }
+                var okMatch = head600.match(/"ok"\s*:\s*(true|false)|"success"\s*:\s*(true|false)/);
+                var statusTag = '';
+                if (ecMatch) statusTag += ' exit_code=' + ecMatch[1];
+                if (okMatch) {
+                    var ov = okMatch[1] || okMatch[2];
+                    if (ov === 'false') statusTag += ' ok=false';
+                }
+
                 var aid = null;
                 if (archive && counter) {
                     counter._archiveCounter = (counter._archiveCounter || 0) + 1;
@@ -87,15 +114,16 @@ Object.assign(App, {
                     archive.push({ id: aid, toolName: toolName, content: c, archivedAt: Date.now() });
                 }
 
-                // 紧凑指针：单行摘要取首行，截 100 字符
+                // 紧凑指针：摘要取首个可读行，截 200 字符（【bravo#6】原 100 字符太短，
+                // 中文正文 100 字几乎无信息量；放宽到 200 且头部状态由 statusTag 保底）
                 var firstLine = c.split('\n').map(function(s){ return s.trim(); })
                     .filter(function(s){ return s && s.indexOf('{') !== 0 && s.indexOf('"') !== 0; })[0] || '';
                 if (!firstLine) firstLine = c.replace(/\s+/g, ' ').trim();
-                if (firstLine.length > 100) firstLine = firstLine.substring(0, 100) + '…';
+                if (firstLine.length > 200) firstLine = firstLine.substring(0, 200) + '…';
 
                 var ptr = aid != null
-                    ? '[存档#' + aid + ' ' + toolName + (isFail ? ' 失败' : '') + '] ' + firstLine
-                    : '[已省略 ' + toolName + (isFail ? ' 失败' : '') + '] ' + firstLine;
+                    ? '[存档#' + aid + ' ' + toolName + statusTag + (isFail ? ' 失败' : '') + '] ' + firstLine
+                    : '[已省略 ' + toolName + statusTag + (isFail ? ' 失败' : '') + '] ' + firstLine;
                 ptr += '\n(原文已存档，需要详情用 get_tool_result action=get id=' + aid + ' 取回)';
                 msg.content = ptr;
                 pointerized++;
@@ -107,29 +135,33 @@ Object.assign(App, {
         },
 
         // ===== 上下文 token 估算 =====
-        // 粗略估算：中文约2字符/token，英文约4字符/token，JSON结构开销约+10%
+        // 【C-01 修复 2026-12-03 bravo】按字符类别计：CJK/全角 ≈1 token/字（原统一 /3
+        // 对中文低估约3倍，护栏失效→靠上游400兜底），ASCII 等 ≈0.25 token/字，结构开销 10%。
         _estimateTokens: function(messages) {
             if (!messages || !messages.length) return 0;
-            var totalChars = 0;
+            var totalTokens = 0;
             for (var i = 0; i < messages.length; i++) {
                 var msg = messages[i];
                 // role 等结构开销
-                totalChars += 4;
+                totalTokens += 4;
                 if (msg.content) {
-                    totalChars += String(msg.content).length;
+                    var _s = String(msg.content);
+                    var _cjk = 0;
+                    try { _cjk = (_s.match(/[\u2E80-\u9FFF\u3000-\u303F\uF900-\uFAFF\uFF00-\uFFEF]/g) || []).length; } catch (eCJK) { _cjk = _s.length; }
+                    totalTokens += Math.ceil(_cjk + (_s.length - _cjk) * 0.25);
                 }
                 if (msg.tool_calls) {
                     // tool_calls 的 JSON 序列化
                     try {
-                        totalChars += JSON.stringify(msg.tool_calls).length;
+                        totalTokens += Math.ceil(JSON.stringify(msg.tool_calls).length * 0.35);
                     } catch(e) {}
                 }
                 if (msg.tool_call_id) {
-                    totalChars += String(msg.tool_call_id).length + 4;
+                    totalTokens += Math.ceil(String(msg.tool_call_id).length * 0.25) + 1;
                 }
             }
-            // 混合估算：取中文/英文平均，约3字符/token，再加10%结构开销
-            return Math.ceil(totalChars / 3 * 1.1);
+            // 【C-01 修复】按字符类别加权（CJK 1 token、其他 0.25），再加 10% 结构开销
+            return Math.ceil(totalTokens * 1.1);
         },
 
         // ===== 仅截断超长工具结果（不删除消息、不做摘要，避免失忆→重复搜索→恶性循环） =====
@@ -427,6 +459,26 @@ Object.assign(App, {
         // ===== 添加工具卡片消息（平铺模式：无折叠组，一行一个工具，面板可滚动） =====
         addToolCard: function(box, html) {
             var body = box.querySelector('.chatbox-toolpanel-body') || box.querySelector('.chatbox-body');
+
+            // 【审计#190 2026-12-04】html 契约校验：工具卡片 HTML 属半可信输入（可能携带上游返回的
+            // 外部内容），此前直通 innerHTML 无任何防线。现统一外科消毒——只移除活动内容
+            // （script/iframe 等标签、on* 内联事件、javascript:/vbscript:/data:text 协议），
+            // 保留卡片正常结构与样式：
+            //  ① DOMPurify 在字符串层消毒（不进 DOM，杜绝解析期 img onerror 直接触发的风险）；
+            //  ② DOMPurify 缺位时正则兜底（剥危险标签、on* 改写为 data-zf-blocked-evt 保留可见性、危险协议置空）。
+            var safeHtml = String(html == null ? '' : html);
+            try {
+                if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+                    safeHtml = window.DOMPurify.sanitize(safeHtml, { USE_PROFILES: { html: true, svg: true }, FORBID_TAGS: ['style', 'form'], ADD_ATTR: ['target', 'rel'] });
+                } else {
+                    safeHtml = safeHtml
+                        .replace(/<\s*(script|iframe|object|embed|link|meta|base)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+                        .replace(/<\s*\/?\s*(script|iframe|object|embed|link|meta|base)\b[^>]*>/gi, '')
+                        .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ' data-zf-blocked-evt=$1')
+                        .replace(/(href|src|action|formaction)\s*=\s*(["']?)\s*(javascript|vbscript|data\s*:\s*text)[^"'>\s]*/gi, '$1="#"');
+                }
+            } catch (eSan) {}
+            html = safeHtml;
 
             // 直接将工具卡片追加到面板（不再套 tool-group 折叠层）
             var tempDiv = document.createElement('div');

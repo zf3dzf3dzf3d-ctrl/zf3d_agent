@@ -78,10 +78,74 @@
             .finally(function () { reconcile._busy = false; });
     }
 
+    // ===== 【2026-12-02 修复·任务没完成就停】空闲队列泵 pumpStuckQueues =====
+    // 症状：窗口闲着但 chat.queue 非空、排队消息滞留不发（任务看起来「没完成就停了」）。
+    // 根因：浏览器本地队列只有 _onSendComplete（发送完成回调）一个消费口——wait 挂起期守望代投
+    //  （app-chatmgr _guardInject）、终局插话补发（inject-bus _injectRelay）、异常停止残留等在窗口
+    //  空闲期入队后无人消费。对策：10s 巡检，空闲+队列非空 → 按队首出队补发；守卫对齐 _onSendComplete：
+    //  用户点过停止（_stopped）时仅放行插话补发（_injectRelay/_guardInject 队首），普通排队不自动发。
+    function pumpStuckQueues() {
+        if (document.hidden) return;
+        var chats = snapshotChats();
+        for (var i = 0; i < chats.length; i++) {
+            (function (chat) {
+                try {
+                    if (!chat || chat.isSending || chat._qPumping) return;
+                    if (!chat.queue || !chat.queue.length) return;
+                    var head = chat.queue[0];
+                    var headInject = !!(head && (head._injectRelay || head._guardInject));
+                    if (chat._stopped && !headInject) return;
+                    chat._qPumping = true;
+                    var item = chat.queue.shift();
+                    var box = chat.el;
+                    try { if (typeof App.renderQueue === 'function') App.renderQueue(box, chat); } catch (eR) {}
+                    chat.isSending = true;
+                    try { window._notifyWorkStateChange && window._notifyWorkStateChange(); } catch (eN) {}
+                    chat.abortController = null;
+                    try { if (typeof App.updateSendButton === 'function') App.updateSendButton(box, chat); } catch (eU) {}
+                    setTimeout(function () {
+                        chat._qPumping = false;
+                        try {
+                            var raw = (item && item.text != null) ? String(item.text)
+                                : (item && typeof item.content === 'string' ? item.content : '');
+                            try {
+                                if (typeof App._buildContextPrefix === 'function' && item && item.text != null) {
+                                    var qp = App._buildContextPrefix(chat, item.text);
+                                    if (qp) raw = raw + '\n\n' + qp;
+                                }
+                            } catch (eC) {}
+                            App.addMsg(box, raw, 'user', chat.modelId);
+                            var userContent = raw;
+                            if (item && item.images && item.images.length) {
+                                var parts = [];
+                                for (var pi = 0; pi < item.images.length; pi++) parts.push({ type: 'image_url', image_url: { url: item.images[pi].dataUrl } });
+                                if (item.audio) parts.push(item.audio);
+                                if (raw) parts.push({ type: 'text', text: raw });
+                                userContent = parts;
+                            } else if (item && item.audio) {
+                                var aparts = [item.audio];
+                                if (raw) aparts.push({ type: 'text', text: raw });
+                                userContent = aparts;
+                            }
+                            chat.history.push({ role: 'user', content: userContent, _guardInject: !!(item && item._guardInject), _injectRelay: !!(item && item._injectRelay) });
+                            try { Store.addLog('info', chat.id, 'queue-pump', '空闲队列泵补发滞留排队消息: ' + raw.substring(0, 80)); } catch (eL) {}
+                            App.sendToModel(box, chat);
+                        } catch (eS) {
+                            try { chat.isSending = false; } catch (eI) {}
+                        }
+                    }, 300);
+                } catch (e) { try { chat._qPumping = false; } catch (e2) {} }
+            })(chats[i]);
+        }
+    }
+
     // 页面就绪后先对账一次，再定时轮询
     function boot() {
         setTimeout(reconcile, 1500);
         setInterval(reconcile, POLL_MS);
+        // 空闲队列泵：补发滞留排队消息（2026-12-02）
+        setTimeout(pumpStuckQueues, 4000);
+        setInterval(pumpStuckQueues, 10000);
         // 活动门控唤醒（切回页面/有输入/对话恢复运行）→ 立即对账一次
         if (window.ActivityGate) {
             document.addEventListener('activitygate-wake', function () {

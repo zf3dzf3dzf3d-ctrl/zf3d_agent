@@ -1,0 +1,24 @@
+[
+  {"id": "mem-context-inject-str", "category": "memory", "desc": "记忆上下文注入接口返回字符串且不抛异常（自足插数据后 recall_for_context；迁自旧轨 regression_eval.mem_context_recall。旧轨「含标记或为空」的或语义引擎暂不支持，先保 type=str 宽断言，或语义/not_contains 列入引擎扩展清单待补）",
+   "steps": [
+     {"name": "m", "op": "construct", "module": "memory_semantic", "class": "SemanticMemory"},
+     {"name": "ct", "op": "call_method", "target": "m", "method": "core.create_table", "args": ["eval-回归评测"]},
+     {"name": "ins", "op": "call_method", "target": "m", "method": "insert",
+      "args": ["eval-回归评测", {"主题": "蜂群", "要点": "失败仲裁换备用模型重跑"}]},
+     {"name": "txt", "op": "call_method", "target": "m", "method": "recall_for_context",
+      "args": ["蜂群 失败"], "kwargs": {"tables": ["eval-回归评测"]}}
+   ],
+   "asserts": [
+     {"path": "txt/$", "type": "type", "value": "str"}
+   ]},
+  {"id": "swarm-src-health", "category": "swarm", "desc": "蜂群模块源码健康：字符上限已提升到 16000（迁自旧轨 regression_eval.swarm_import 的源码断言部分；「attr 白名单已删」是负向断言，待引擎 not_contains 后补，hasattr 检查待 op=getattr 后补）",
+   "steps": [
+     {"name": "fh", "module": "io", "func": "open",
+      "args": ["server/dispatch_swarm.py"], "kwargs": {"mode": "r", "encoding": "utf-8"}},
+     {"name": "src", "op": "call_method", "target": "fh", "method": "read"},
+     {"name": "bye", "op": "call_method", "target": "fh", "method": "close"}
+   ],
+   "asserts": [
+     {"path": "src/$", "type": "contains", "value": "_MAX_OUTPUT_CHARS = 16000"}
+   ]}
+]

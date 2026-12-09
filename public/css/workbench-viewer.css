@@ -78,3 +78,49 @@
 .wfv-markdown tr:nth-child(2n) td { background: rgba(255,255,255,.02); }
 .wfv-markdown img { max-width: 100%; border-radius: 6px; }
 .wfv-markdown hr { border: none; border-top: 1px solid #333; margin: 18px 0; }
+/* ===== diff 视图（2026-12-02 用户令：自验收表格点文件名 → 只看不同） ===== */
+.wfv-diff-head {
+    padding: 8px 14px; font: 12px Consolas, Monaco, monospace; color: #9cdcfe;
+    background: #23272e; border-bottom: 1px solid #333;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.wfv-diff { padding: 0 !important; overflow: auto; }
+.wfv-diff-line {
+    font: 12px/1.55 Consolas, Monaco, 'Courier New', monospace;
+    white-space: pre; padding: 0 14px; min-height: 19px;
+}
+.wfv-diff-line.d-add { background: rgba(46, 160, 67, .16); color: #4ec9b0; }
+.wfv-diff-line.d-del { background: rgba(248, 81, 73, .14); color: #f48771; }
+.wfv-diff-line.d-hunk { background: rgba(56, 139, 253, .14); color: #79b8ff; padding: 2px 14px; }
+.wfv-diff-line.d-file { color: #dcdcaa; font-weight: 600; }
+
+/* ===== v2.1 标签打开动画（2026-12-05 alpha·纯 CSS 入场，不锁交互） ===== */
+/* 新标签：宽度自展开（flex-none 内 max-width 过渡）+ 底部高亮条扫入 */
+@keyframes wfvTabIn {
+    from { max-width: 0; opacity: 0; }
+    to   { max-width: 200px; opacity: 1; }
+}
+@keyframes wfvTabGlow {
+    0%   { box-shadow: inset 0 -2px 0 0 rgba(14, 99, 156, 0); }
+    35%  { box-shadow: inset 0 -2px 0 0 rgba(14, 99, 156, .95); }
+    100% { box-shadow: inset 0 -2px 0 0 rgba(14, 99, 156, 0); }
+}
+.wfv-tab.wfv-tab-enter {
+    animation: wfvTabIn .26s cubic-bezier(.22, .9, .36, 1) both,
+               wfvTabGlow .9s ease-out both;
+    overflow: hidden;
+}
+/* 内容面板：淡入+轻微上移入场（keyframes 带 transform，兼容 reduced-motion 直接关） */
+@keyframes wfvBodyIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+.wfv-body.wfv-body-enter { animation: wfvBodyIn .24s ease-out both; }
+/* diff 视图同款入场动画 */
+.wfv-diff.wfv-body-enter { animation: wfvBodyIn .24s ease-out both; }
+/* 无障碍：用户偏好减少动效时全部动画直关（bravo 断言 B2） */
+@media (prefers-reduced-motion: reduce) {
+    .wfv-tab.wfv-tab-enter,
+    .wfv-body.wfv-body-enter,
+    .wfv-diff.wfv-body-enter { animation: none; }
+}

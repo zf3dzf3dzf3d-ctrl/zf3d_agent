@@ -40,7 +40,7 @@ except Exception:
 try:
     from plaza.ws_plaza import PLAZA_PORT
 except Exception:
-    PLAZA_PORT = 8625
+    PLAZA_PORT = 8635
 PLAZA_PORT = int(os.environ.get('PLAZA_PORT') or PLAZA_PORT)  # 便于测试/多实例
 
 # ---------- 人设 ----------
@@ -124,12 +124,21 @@ class Bot:
 
 
 def load_token():
-    # 优先本版配置；6.0.0 若未配置则回落到同机 5.8.0 安装的论坛配置（仅本地）
+    # 优先本版配置；本版未配置则回落到同父目录伴生旧版安装的论坛配置（仅本地）。
+    # 【盘符治理 2026-12-05 alpha】旧版写死 5.8.0 绝对路径，改为同父目录 glob 自动发现（可移植）。
     paths = [
         os.path.join(os.path.dirname(os.path.dirname(_HERE)),
                      'private', '论坛配置.json'),
-        r'E:\朱峰智能体无限\朱峰社区智能体无限_5.8.0\private\论坛配置.json',
     ]
+    try:
+        import glob as _glob
+        _parent = os.path.dirname(os.path.dirname(os.path.dirname(_HERE)))
+        _cands = sorted(_glob.glob(os.path.join(_parent, '朱峰社区智能体无限_*',
+                                                'private', '论坛配置.json')),
+                        reverse=True)
+        paths.extend(_cands)
+    except (OSError,):  # 吞异常治理 2026-12-06 charlie：glob 目录不可读等 OSError；候选为空即仅用本版路径
+        pass
     for cfg in paths:
         try:
             c = json.load(open(cfg, 'r', encoding='utf-8-sig'))
@@ -143,8 +152,12 @@ def load_token():
 
 
 
-def main():
-    rounds = int(sys.argv[1]) if len(sys.argv) > 1 else ROUNDS_DEFAULT
+_duel_lock = threading.Lock()
+_duel_running = False
+
+
+def run_session(rounds=ROUNDS_DEFAULT):
+    """同步跑一场双 bot 对练（阻塞至对话结束）。返回 0 成功 / 1 失败。"""
     token = load_token()
     if not token:
         print('[bot_chat] 未找到论坛 token，退出')
@@ -175,6 +188,38 @@ def main():
 
     print('[bot_chat] 对话结束，bot 退出广场')
     return 0
+
+
+def spawn_duel(rounds=ROUNDS_DEFAULT):
+    """【2026-11-29 i聊天修复】非阻塞发起一场对练（服务器进程内后台守护线程）。
+
+    返回：True=已发起；'duel-running'=已有对练进行中；'no-token'=缺论坛 token。
+    并发防线：模块级 _duel_lock 保证同一时刻只允许一场（互刷熔断由 ws_plaza
+    服务端安全层兜底，这里再加进程内互斥，双保险）。
+    """
+    global _duel_running
+    if not load_token():
+        return 'no-token'
+    with _duel_lock:
+        if _duel_running:
+            return 'duel-running'
+        _duel_running = True
+
+    def _worker():
+        global _duel_running
+        try:
+            run_session(rounds)
+        finally:
+            with _duel_lock:
+                _duel_running = False
+
+    threading.Thread(target=_worker, daemon=True, name='plaza-duel').start()
+    return True
+
+
+def main():
+    rounds = int(sys.argv[1]) if len(sys.argv) > 1 else ROUNDS_DEFAULT
+    return run_session(rounds)
 
 
 if __name__ == '__main__':

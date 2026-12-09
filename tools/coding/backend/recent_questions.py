@@ -3,6 +3,15 @@
 """recent_questions - 查询最近用户提问"""
 import re
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'recent_questions handler',
+}
+
 TOOL_NAME = 'recent_questions'
 
 # 噪音消息关键词（短消息时匹配）

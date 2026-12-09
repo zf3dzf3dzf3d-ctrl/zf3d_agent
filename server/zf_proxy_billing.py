@@ -4,7 +4,7 @@ zf_proxy_billing.py — 朱峰通道代理计费网关（2026-09-20 落地）
 
 背景：此前 /api/proxy 与 /api/proxy_stream 转发朱峰通道（本机 8574 /v1 等）
 完全不鉴权、不扣费（模型 keyRef=user、noKeyRequired=true），任何智能体可
-免费白嫖 GLM 通道。本模块在代理入口补上「身份识别 + 余额预检 + 按用量扣费」。
+免费占用 GLM 通道。本模块在代理入口补上「身份识别 + 余额预检 + 按用量扣费」。
 
 计费方式：
   - 朱峰通道文本对话按上游 usage（prompt+completion tokens）折算会员余额扣减，
@@ -84,7 +84,7 @@ def _proxy_port():
             from config import get_ai_proxy_port
             return get_ai_proxy_port()
         except Exception:
-            return 8624
+            return 8634
 
 
 def _gateway(path, payload, timeout=8):
@@ -92,6 +92,14 @@ def _gateway(path, payload, timeout=8):
         import zf_billing
         return zf_billing._gateway(path, payload, timeout)
     except ImportError:
+        # 【fix2#11d P0#11 2026-12-04】计费兜底通道同接急停：KILL_SWITCH 在位时中止代理计费上报
+        try:
+            from kill_switch import is_on as _ks_on
+            if _ks_on():
+                raise RuntimeError('[kill_switch] 急停开关在位，代理计费请求已中止')
+        except ImportError as _e:
+            # 【v52 收敛】import 失败降级放行 → fail-closed（红线2a）
+            raise RuntimeError('[kill_switch] 急停模块不可用，fail-closed 拒绝代理计费出网: %r' % (_e,))
         req = urllib.request.Request(
             'http://127.0.0.1:%d%s' % (_proxy_port(), path),
             data=json.dumps(payload).encode('utf-8'), method='POST')

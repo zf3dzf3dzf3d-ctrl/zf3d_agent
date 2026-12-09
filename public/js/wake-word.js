@@ -130,6 +130,7 @@
         rec.maxAlternatives = 1;
 
         rec.onresult = function (e) {
+            WW_lastResultAt = Date.now(); // 【6.3】任何识别活动都刷新活跃时间戳
             var text = '';
             for (var i = e.resultIndex; i < e.results.length; i++) {
                 text += e.results[i][0].transcript;
@@ -160,6 +161,23 @@
         listening = false;
         if (rec) { try { rec.onend = null; rec.stop(); } catch (e) {} }
     }
+
+    // 【6.3 修复·长期不动自动停止】待机监听无限期常开：用户离开后麦克风一直开着（隐私+耗电），
+    // 且久置后 SR 引擎易失联（表现为"在听"却收不到语音，用户实录）。
+    // 对策：连续 10 分钟无任何识别活动 → 自动停止待机监听并关开关；用户回来点开关即可重新拉起。
+    var WW_lastResultAt = Date.now();
+    setInterval(function () {
+        if (!enabled || !listening) return;
+        if (Date.now() - WW_lastResultAt < 600000) return; // 10 分钟内有活动则不动
+        try {
+            enabled = false;
+            saveEnabled();
+            updateBtn();
+            stopListen();
+            toast('[唤醒词] 待机超 10 分钟无语音活动，已自动停止监听（可手动重新开启）');
+        } catch (eWW) {}
+        WW_lastResultAt = Date.now();
+    }, 60000);
 
     // ===== 开关按钮 =====
     function saveEnabled() {

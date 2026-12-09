@@ -4,6 +4,15 @@
 import sys
 import os
 
+
+TOOL_META = {
+    'capability': ['collab'],
+    'risk': 'medium',
+    'rw': 'rw',
+    'idempotent': False,
+    'scope': 'private/群聊/groupchat.jsonl 群聊房间读写',
+}
+
 TOOL_NAME = 'groupchat'
 CATEGORY = 'collaboration'
 
@@ -77,10 +86,16 @@ def _do_send(ctx, body):
     if not content:
         ctx.send_error('需要提供 content')
         return
-    sender = str(body.get('sender') or '').strip()
-    sender_id = str(body.get('sender_id') or '').strip()
-    if not sender:
-        sender, sender_id = _resolve_role(ctx)
+    # 【修复 2026-12-04·foxtrot车道 #99】sender 伪造收口：body 传入的 sender/sender_id 不再
+    # 直接信人——身份一律以会话 _resolve_role 推断为准；自报名与身份不符时保留为「自报」标注
+    # （防冒充他人在群聊发言；兼容合法用例：自报名与身份一致时不加注）
+    _claimed = str(body.get('sender') or '').strip()
+    _claimed_id = str(body.get('sender_id') or '').strip()
+    sender, sender_id = _resolve_role(ctx)
+    if _claimed and _claimed != sender:
+        sender = sender + '*（自报:' + _claimed[:20] + '）'
+    if _claimed_id and _claimed_id != sender_id:
+        sender_id = sender_id or ('claimed:' + _claimed_id[:32])
     msgs = _load_msgs()
     seq = (msgs[-1].get('seq', 0) + 1) if msgs else 1
     msg = {

@@ -1,18 +1,37 @@
 {
- "id": "route.dispatch-core",
- "name": "蜂群/存档/埋点域路由（T2 尾巴）",
- "version": "1.0.0",
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "provides": "route_dispatch_core",
- "depends": [],
- "zfVersion": ">=6.0.0",
- "description": "T2 尾巴（策划案v4）：蜂群/存档/埋点域逐字节插件化，源=domain_dispatch_core.py；禁用经注册栈回栈恢复静态接线"
+  "id": "route.dispatch-core",
+  "name": "蜂群/存档/埋点域路由（T2 尾巴）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "route_dispatch_core",
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "description": "T2 尾巴（策划案v4）：蜂群/存档/埋点域逐字节插件化，源=domain_dispatch_core.py；禁用经注册栈回栈恢复静态接线",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:9502acecbfbe6ceae5c98b065df2b3408bd06ed5f11b5a7c84b33ae6d63ae262",
+    "sig": "JGEHcWVa2gSMTMBcbozGhQlTUcqKOqF/fZSxHKcK9U8yaOwILqu5ORABvIw67luzV8SGLAuIFxOkRUuh9FcvCw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

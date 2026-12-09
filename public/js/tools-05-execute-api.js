@@ -129,7 +129,11 @@ Object.assign(Tools, {
                             zkHtml += '<div class="zk-proc-img" style="margin:6px 0;" data-zpath="' + encodeURIComponent(zPath) + '"><img src="' + zUrl + '" style="max-width:100%;max-height:260px;border-radius:8px;border:1px solid rgba(255,255,255,.15);cursor:zoom-in;" title=""><div class="zk-err" style="display:none;opacity:.6;font-size:12px"></div></div>';
                         }
                         if (zkHtml) {
-                            html = zkHtml + '<div style="opacity:.75;font-size:12px;margin-top:4px;">🖼 ' + (data.message || data.status || '工具已执行') + '</div>'; data.html = html;
+                            // 【S-05 审计第⑤处修复 2026-12-03】data.message 由上游工具拼装、可能含外部可控内容，
+                            // 此前未转义直插卡片 html（XSS 入口）。现统一 escapeHtml 后再拼入。
+                            var _zkMsg = self.escapeHtml(String(data.message || data.status || '工具已执行'));
+                            var html = zkHtml + '<div style="opacity:.75;font-size:12px;margin-top:4px;">🖼 ' + _zkMsg + '</div>';
+                            data.html = html;
                             // DOM 插入后回填 title / 点击放大 / 加载失败处理（动态值全部走 textContent / encodeURIComponent）
                             setTimeout(function() {
                                 var nodes = document.querySelectorAll('.zk-proc-img[data-zpath]');
@@ -191,6 +195,12 @@ Object.assign(Tools, {
                             msg = '已写入 ' + data.path + '（' + data.size + ' 字节）' + (data.backup ? '，已备份原文件' : '');
                         }
                     } else if (tool === 'run') {
+                        // 【2026-12-02 bravo#2 语义结构化】run_code 渲染去情感化（课题池 bravo#2/锐评P0表#2）：
+                        // ① 删除「✅运行成功/❌运行失败」形容词——外层 success:true 表示「执行层成功」（命令
+                        //    已执行完、结果已回传），与命令业务退出码无必然联系（findstr 无命中 exit 1 属正常
+                        //    业务结果），旧版「success:true + ❌运行失败」同框自相矛盾；成功与否由 exit_code 说话。
+                        // ② 失败分支不再只渲染 stderr 丢 stdout：stdout 与 stderr 同为命令产物（如 LOCK_EXISTS
+                        //    检查 stdout 有证据、exit 1，旧渲染把证据整段吞掉），两者按有则输出。
                         if (data.multi && data.runs) {
                             // 多段运行
                             var rlines = [];
@@ -199,11 +209,11 @@ Object.assign(Tools, {
                                 var rOut = (rr.stdout || '').trim();
                                 var rErr = (rr.stderr || '').trim();
                                 if (rr.timeout) {
-                                    rlines.push('⏱️ 第' + (ri + 1) + '段：' + rErr);
-                                } else if (rr.exit_code === 0) {
-                                    rlines.push('✅ 第' + (ri + 1) + '段成功（退出码 0）' + (rOut ? '\n' + rOut : ''));
+                                    rlines.push('⏱️ 第' + (ri + 1) + '段超时' + (rErr ? '\n错误：\n' + rErr : ''));
                                 } else {
-                                    rlines.push('❌ 第' + (ri + 1) + '段失败（退出码 ' + rr.exit_code + '）' + (rErr ? '\n' + rErr : ''));
+                                    rlines.push('第' + (ri + 1) + '段（exit_code=' + rr.exit_code + '）'
+                                        + (rOut ? '\nstdout：\n' + rOut : '')
+                                        + (rErr ? '\nstderr：\n' + rErr : ''));
                                 }
                             }
                             msg = '已运行 ' + data.runs.length + ' 段代码：\n\n' + rlines.join('\n\n---\n\n');
@@ -211,11 +221,11 @@ Object.assign(Tools, {
                             var out = (data.stdout || '').trim();
                             var err = (data.stderr || '').trim();
                             if (data.timeout) {
-                                msg = '⏱️ ' + err;
-                            } else if (data.exit_code === 0) {
-                                msg = '✅ 运行成功（退出码 0）' + (out ? '\n输出：\n' + out : '');
+                                msg = '⏱️ 超时' + (err ? '\n错误：\n' + err : '');
                             } else {
-                                msg = '❌ 运行失败（退出码 ' + data.exit_code + '）' + (err ? '\n错误：\n' + err : '');
+                                msg = '（exit_code=' + data.exit_code + '）'
+                                    + (out ? '\nstdout：\n' + out : '')
+                                    + (err ? '\nstderr：\n' + err : '');
                             }
                         }
                     } else if (tool === 'read_lines') {
@@ -704,6 +714,7 @@ Object.assign(Tools, {
             'move_file': '移动文件',
                         'send_email': '发送邮件',
             'regex_search': '正则搜索',
+            'code_search': '代码检索',
             'work_order': '工单清单',
             'switch_port': '切换端口',
             'switch_tool_category': '切换分类',

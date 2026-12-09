@@ -8,6 +8,16 @@ POST /api/games/list     -> {action:'add'|'remove'|'status', appid, status} 我�
 存储：server/data/games_mylist.json；缓存：server/data/games_cache/*.json
 红线：只做官方 API 聚合展示 + 官方商店导流，不抓非公开资源、不提供下载。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import threading
@@ -15,6 +25,9 @@ import time
 import urllib.parse
 import urllib.request
 
+from util_log import get_logger
+
+log = get_logger('games')
 _games_lock = threading.Lock()
 _ua = {'User-Agent': 'ZF-Agent-iGame/1.0'}
 
@@ -45,8 +58,8 @@ class MixinGames:
                 if stale or time.time() - os.path.getmtime(path) < ttl:
                     with open(path, 'r', encoding='utf-8') as f:
                         return json.load(f)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_games.py:L48", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return None
 
     def _cache_put(self, key, data):
@@ -56,8 +69,8 @@ class MixinGames:
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False)
             os.replace(tmp, path)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_games.py:L59", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _fetch_json(self, url, timeout=10, retries=2):
         """带重试的上游拉取：Steam/Epic 偶发超时是常态，重试 2 次显著提高成功率"""
@@ -65,7 +78,10 @@ class MixinGames:
         for i in range(retries + 1):
             try:
                 req = urllib.request.Request(url, headers=_ua)
-                with urllib.request.urlopen(req, timeout=timeout) as r:
+                # 【出域代理 Phase 2.5 2026-12-05】换唯一推荐入口：闸（急停/策略/敏感扫描）
+                # + ZF_EGRESS_BROKER 开启时出网走独立 broker 进程；URLError 异常族不变
+                from util_net_guard import gated_urlopen
+                with gated_urlopen(req, timeout=timeout, actor='mixin_games') as r:
                     return json.loads(r.read().decode('utf-8', 'replace'))
             except Exception as e:
                 last = e
@@ -294,8 +310,8 @@ class MixinGames:
                     old = f.read()
                 with open(path + '.bak', 'w', encoding='utf-8') as f:
                     f.write(old)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_games.py:L297", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(lst, f, ensure_ascii=False, indent=1)
 

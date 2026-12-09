@@ -108,6 +108,31 @@ def _validate(p):
         raise ValueError('url 必须以 http(s):// 开头')
     if len(url) > 1024:
         raise ValueError('url 过长')
+    # 【fix3#147】pin URL 内网拦截：优先复用 routes/_shared._ssrf_check_url，
+    # 闸门不可用时用内置同款 DNS 解析判定兜底（防 pin 被用于 SSRF 探测内网/云元数据）
+    try:
+        from routes._shared import _ssrf_check_url as _ssrf_check
+    except Exception:
+        _ssrf_check = None
+    if _ssrf_check is not None:
+        if not _ssrf_check(url):
+            raise ValueError('url 指向内网/保留地址，已拒绝（SSRF 防护）')
+    else:
+        import socket as _s, ipaddress as _ipa
+        from urllib.parse import urlparse as _upa
+        _h = _upa(url).hostname or ''
+        try:
+            _infos = _s.getaddrinfo(_h, None)
+        except Exception:
+            raise ValueError('url 域名解析失败，已拒绝（SSRF 防护）')
+        for _i in _infos:
+            try:
+                _ip = _ipa.ip_address(_i[4][0])
+            except ValueError:
+                continue
+            if (_ip.is_private or _ip.is_loopback or _ip.is_link_local
+                    or _ip.is_reserved or _ip.is_multicast):
+                raise ValueError('url 指向内网/保留地址，已拒绝（SSRF 防护）')
     selector = str(p.get('selector') or '').strip()[:500]
     if not selector:
         raise ValueError('selector 必填（CSS 选择器）')
@@ -253,6 +278,9 @@ def extract(url, selector, attr='text'):
     # 进程内把 TEMP/TMP 指到项目内 temp 目录（2026-10-27 实测有效）
     _srv = os.path.dirname(os.path.abspath(__file__))
     _ptemp = os.path.join(_srv, 'temp', 'pw_tmp')
+    # 【fix3#147】先捕获进程原 TEMP/TMP，extract 结束后 finally 恢复，
+    # 不再把整个服务进程的临时目录永久指向 pw_tmp（全局环境污染）
+    _old_temp, _old_tmp = os.environ.get('TEMP'), os.environ.get('TMP')
     try:
         os.makedirs(_ptemp, exist_ok=True)
         os.environ['TEMP'] = _ptemp
@@ -363,6 +391,15 @@ def extract(url, selector, attr='text'):
         for closer in (lambda: ctx and ctx.close(), lambda: pw and pw.stop()):
             try:
                 closer()
+            except Exception:
+                pass
+        # 【fix3#147】恢复进程原 TEMP/TMP（改写只在本函数生命周期内生效）
+        for _k, _v in (('TEMP', _old_temp), ('TMP', _old_tmp)):
+            try:
+                if _v is None:
+                    os.environ.pop(_k, None)
+                else:
+                    os.environ[_k] = _v
             except Exception:
                 pass
         if acquired:

@@ -2,6 +2,15 @@
 # -*- coding: utf-8 -*-
 """ask_user - 向用户提问"""
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'ask_user handler',
+}
+
 TOOL_NAME = 'ask_user'
 
 

@@ -1,9 +1,22 @@
 # -*- coding: utf-8 -*-
 """Mixin: 健康守护/循环模式/工具结果限额（由 mixin_settings.py 拆出，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
 
+from util_log import get_logger
+
+log = get_logger('settings_health')
 class MixinSettingsHealth(MixinBase):
     def _handle_key_audit(self):
         """【P2.2 密钥体检上墙】GET /api/keys/audit：复用 key_audit.audit_keys()，
@@ -68,8 +81,8 @@ class MixinSettingsHealth(MixinBase):
                             loaded = json.load(f)
                         if isinstance(loaded, dict):
                             existing.update({k: loaded[k] for k in defaults if k in loaded})
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_settings_health.py:L71", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 for key in defaults:
                     if key in data:
                         value = int(data[key])
@@ -133,7 +146,15 @@ class MixinSettingsHealth(MixinBase):
             self._send_json({'ok': False, 'acquired': True, '_error': str(e)}, 200)
 
     # ===== 健康守护数据库持久化（2026-09-23 新增） =====
+    _HEALTH_TABLES_READY = False  # 【性能修复 2026-12-02】进程级一次性建表标志（类属性，全 handler 实例共享）
+
     def _health_ensure_tables(self, conn):
+        # 【性能修复 2026-12-02】原实现在每次心跳(约9s)内都执行 4 条 CREATE TABLE/INDEX DDL，
+        # 与聊天写入(/api/db/chat INSERT sessions)在 _db_lock 内互相排队，zf-server.log 实录
+        # DB-SLOW 200+ 次、每次持锁 8.8s，全站写接口被拖慢。改为进程级一次性建表：
+        # 首个心跳建完即置位，后续心跳零 DDL（不再做 schema 锁升级）。表不会被运行时删除，安全。
+        if self._HEALTH_TABLES_READY:
+            return
         conn.execute('''CREATE TABLE IF NOT EXISTS health_state (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             active_seconds REAL DEFAULT 0,
@@ -152,6 +173,7 @@ class MixinSettingsHealth(MixinBase):
             day TEXT PRIMARY KEY,
             active_seconds REAL DEFAULT 0
         )''')
+        type(self)._HEALTH_TABLES_READY = True
 
     def _handle_health_heartbeat(self):
         """前端定期上报当前活跃工作秒数：单行状态表存进度，跨刷新累计到日汇总。"""
@@ -191,8 +213,8 @@ class MixinSettingsHealth(MixinBase):
         except Exception as e:
             try:
                 conn.rollback()  # 【Issue#35 修复 2026-11-06】失败时回滚，避免残留事务占库锁
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_health.py:L203", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self._send_json({'ok': False, 'error': '心跳写库失败: ' + str(e)}, 500)
 
     def _handle_health_event(self):
@@ -218,8 +240,8 @@ class MixinSettingsHealth(MixinBase):
         except Exception as e:
             try:
                 conn.rollback()  # 【Issue#35 修复 2026-11-06】失败时回滚，避免残留事务占库锁
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_settings_health.py:L230", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self._send_json({'ok': False, 'error': '事件写库失败: ' + str(e)}, 500)
 
     def _handle_health_state_get(self):

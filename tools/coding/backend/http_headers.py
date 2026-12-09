@@ -5,6 +5,15 @@
 import urllib.request
 import urllib.error
 
+
+TOOL_META = {
+    'capability': ['network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': True,
+    'scope': 'http_headers handler',
+}
+
 TOOL_NAME = 'http_headers'
 
 # 建议配置的安全响应头
@@ -26,6 +35,17 @@ def handle(body, ctx):
         return
     if not url.startswith(('http://', 'https://')):
         url = 'https://' + url
+    # 【修复 2026-12-04·foxtrot车道 #116c】出域闸门接线（#116a 同范式：fail-open 留痕）
+    try:
+        from tools.coding.backend import _egress as _eg
+        if _eg is not None and hasattr(_eg, 'check'):
+            _dec, _reason = _eg.check('net', url, text=url, actor='http_headers')
+            if _dec == 'block':
+                ctx.send_json({'ok': False, 'url': url,
+                               'error': '[出域闸门] 审计请求被拦截: %s' % _reason})
+                return
+    except Exception:
+        pass
     try:
         req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'http_headers/1.0'})
         with urllib.request.urlopen(req, timeout=10) as resp:

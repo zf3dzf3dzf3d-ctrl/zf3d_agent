@@ -302,17 +302,38 @@
         var p = instances[i];
         var src = findChat(p.srcId), dst = findChat(p.dstId);
         if (!p.el || !p.el.isConnected || !src || !dst) {
-          /* 熔断：对端已删 → 移除箭头 + 通知壳清档（杜绝无限恢复循环） */
-          if (p.el) p.el.remove();
-          if (p.cfg && p.cfg.onGone) { try { p.cfg.onGone(p); } catch (e) {} }
+          /* 【v1.4 宽限熔断 2026-11-28 alpha】落空不再立即熔断——哨兵重建协作窗时序为
+             「旧窗真删 → createChatBox 换新 id → mapId(旧,新) 登记」（app-monitor L102/L338），
+             重建窗口期内 findChat(旧id) 必然落空，v1.3 的立即清档会删掉存档记录，
+             mapId 登记后 restore 无档可复 = 箭头永久消失（换个马甲重现「重启后子箭头没了」）。
+             改为 10s 宽限钟：落空只隐藏（onMissing(true) 只隐藏不删，thinker/verify/collab 壳语义已核），
+             两端任一恢复 → 清钟复活；超过 10s（600 帧）仍落空 → 真熔断清档（v1.3 僵尸清理语义保留）。 */
+          if (p.el && !p.el.isConnected) {
+            /* 元素被外力拔除（壳 dispose/真删）→ 无宽限直接熔断，防僵尸 DOM */
+            if (p.onGone) { try { p.onGone(p); } catch (e) {} }
+            instances.splice(i, 1);
+            if (p.persistKey && p.persist) { try { p.persist(); } catch (e) {} }
+            continue;
+          }
+          var _nowMiss = Date.now();
+          if (!p._fuseAt) p._fuseAt = _nowMiss;
+          if (_nowMiss - p._fuseAt < 10000) {
+            /* 宽限期内：只隐藏保活（激活原死代码 onMissing(true) 语义），不定位不熔断 */
+            if (p.onMissing) { try { p.onMissing(p, true); } catch (e) {} }
+            continue;
+          }
+          /* 宽限期已过仍落空 → 真熔断清档 */
+          if (p.onGone) { try { p.onGone(p); } catch (e) {} }
           instances.splice(i, 1);
-          if (p.cfg && p.cfg.persistKey && p.cfg.persist) { try { p.cfg.persist(); } catch (e) {} }
+          if (p.persistKey && p.persist) { try { p.persist(); } catch (e) {} }
           continue;
         }
+        /* 两端都在 → 清宽限钟 + 复活（原重查死代码删除：src/dst 已非空，重查恒非空恒 missing=false） */
+        if (p._fuseAt) {
+          p._fuseAt = 0;
+          if (p.onMissing) { try { p.onMissing(p, false); } catch (e) {} }
+        }
         if (p.detect) { try { p.detect(p); } catch (e) {} }
-        /* 隐藏保活：两端 findChat 落空 → onMissing(true) 只隐藏不删（撤销保箭头） */
-        var _mSrc = findChat(p.srcId), _mDst = findChat(p.dstId);
-        if (p.onMissing) { try { p.onMissing(p, !_mSrc || !_mDst); } catch (e) {} }
         var a = centerOf(src), b = p.getDst ? p.getDst(p) : centerOf(dst);
         if (!a || !b) {
           /* 任一端坐标无效（隐藏/0尺寸）→ 隐藏箭头并跳过本帧定位，防止钉在左上角 (0,0) */
@@ -404,7 +425,7 @@
       try { inst = opts.rebuild(d); } catch (e) { inst = null; }
       if (inst && inst.el && inst.el.isConnected) {
         restored++;
-        if (d && typeof d === 'object') delete d._missAt; /* 复活成功清宽限戳 */
+        if (d && typeof d === 'object') { delete d._missAt; delete d._fuseAt; /* 复活清宽限戳（_fuseAt=v1.4 tick 侧宽限钟） */ }
         kept.push(d);
         return;
       }

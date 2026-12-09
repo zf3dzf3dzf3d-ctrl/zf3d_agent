@@ -1,0 +1,119 @@
+/* ============================================================
+   button-fancy.css — 全系统按钮统一动画基座 v1.0（bravo 2026-12-06）
+   任务：最小化/最大化/关闭/进行 等全部按钮统一并动画化，线性简约+高科技高级感
+   ------------------------------------------------------------
+   四条安全设计（修改前必读）：
+   1) :where() 零特异性基座 —— 特异性为 0，任何现有样式都能无缝覆盖本基座，
+      绝不破坏既有布局/皮肤/主题（chatbox-skins 8 套皮肤、hd-btn 定宽等全部不受影响）。
+   2) 独立合成属性 translate/scale —— 与存量 transform:translateY(-50%) 等定位
+      属性正交（全仓 grep 已确认无按钮使用独立属性），互不覆盖、共存叠加；
+      老内核不认识这两个属性时自动忽略 = 安全降级。
+   3) 全局基座不占用任何伪元素、不改 position —— 伪元素/position 属侵入性改动，
+      一律不放基座层；高级效果（波纹/语义光晕）由 button-fancy.js 用
+      fixed 定位浮层 + 类标记实现，零布局侵入。
+   4) prefers-reduced-motion 全线降级 —— 系统减弱动效时只留瞬时状态变化。
+   窗口三键边界：#topbarMinBtn/#topbarMaxBtn/#topbarCloseBtn 归 win-controls 线
+   （alpha），本基座 :where() 特异性为 0 不会压过其样式，语义增强 JS 已排除三者。
+   ============================================================ */
+
+/* ---------- L1 全局基座：所有按钮的统一动效语言 ---------- */
+:where(button, [role="button"]) {
+    /* 统一缓动：快速出场 + 柔和收尾（线性简约的核心曲线） */
+    --zf-btn-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --zf-btn-t: 160ms;
+    transition:
+        translate var(--zf-btn-t) var(--zf-btn-ease),
+        scale var(--zf-btn-t) var(--zf-btn-ease),
+        box-shadow var(--zf-btn-t) var(--zf-btn-ease),
+        filter var(--zf-btn-t) var(--zf-btn-ease);
+    /* 提示浏览器将变化属性提升合成层，动效零重排（高科技流畅感的技术底座） */
+    will-change: translate, scale;
+}
+:where(button, [role="button"]):hover {
+    /* 悬浮微升 1px + 科技感光晕（rgba 亮色 additive，深浅主题通吃） */
+    translate: 0 -1px;
+    box-shadow: 0 3px 12px rgba(120, 160, 255, 0.22), 0 0 0 1px rgba(140, 170, 255, 0.10);
+}
+:where(button, [role="button"]):active {
+    /* 按压回弹：瞬间缩到 96%，松手由基座 transition 弹回（动感核心） */
+    scale: 0.96;
+    translate: 0 0;
+    box-shadow: 0 1px 4px rgba(120, 160, 255, 0.15);
+    filter: brightness(1.08);
+}
+:where(button, [role="button"]):focus-visible {
+    /* 键盘可达性：增强式光环（不 outline:none，保留无障碍焦点） */
+    outline: 2px solid rgba(120, 160, 255, 0.55);
+    outline-offset: 2px;
+}
+
+/* 图标随按钮起舞：仅直接子代 svg 微缩放（深层嵌套不动，保守正确）。
+   注：svg 若自带 transition 会被此处覆盖，实测仓内 svg 无自有 transition，损失面≈0 */
+:where(button, [role="button"]) > svg {
+    transition: scale var(--zf-btn-t, 160ms) var(--zf-btn-ease, cubic-bezier(0.22, 0.61, 0.36, 1));
+}
+:where(button, [role="button"]):hover > svg {
+    scale: 1.08;
+}
+:where(button, [role="button"]):active > svg {
+    scale: 0.92;
+}
+
+/* ---------- L2 波纹光环浮层（由 button-fancy.js 动态创建于 body）----------
+   fixed 定位 + pointer-events:none + 自动移除，不进任何按钮内部 → 零布局侵入；
+   造型为「声呐 ping」扩散圆环，比传统水波纹更科技感 */
+.zf-ripple {
+    position: fixed;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0.45;
+    transform: translate(-50%, -50%) scale(0.3);
+    animation: zfRippleOut 0.42s var(--zf-btn-ease, cubic-bezier(0.22, 0.61, 0.36, 1)) forwards;
+    z-index: 2147482000; /* 低于 win-controls 热区(2147482500)，顶层浮层之下 */
+}
+@keyframes zfRippleOut {
+    0%   { transform: translate(-50%, -50%) scale(0.3); opacity: 0.45; }
+    70%  { opacity: 0.18; }
+    100% { transform: translate(-50%, -50%) scale(4.2); opacity: 0; }
+}
+
+/* ---------- L3 语义光晕（js 标记 .zf-b-*，hover 时点亮）---------- */
+:where(button, [role="button"]).zf-b-danger:hover {
+    box-shadow: 0 3px 14px rgba(231, 76, 60, 0.38), 0 0 0 1px rgba(231, 76, 60, 0.35);
+}
+:where(button, [role="button"]).zf-b-primary:hover {
+    box-shadow: 0 3px 16px rgba(90, 140, 255, 0.40), 0 0 0 1px rgba(120, 160, 255, 0.30);
+}
+/* primary 按压时短暂高亮脉冲（js 加 zf-b-pulse，300ms 后移除） */
+:where(button, [role="button"]).zf-b-pulse {
+    animation: zfPulse 0.3s ease-out 1;
+}
+@keyframes zfPulse {
+    0%   { filter: brightness(1.25); }
+    100% { filter: brightness(1); }
+}
+
+/* ---------- 逃生口：不想被基座接管的按钮加此类即可静音 ---------- */
+.no-zf-fx,
+.no-zf-fx > svg {
+    transition: none !important;
+    animation: none !important;
+}
+.no-zf-fx:hover, .no-zf-fx:active { translate: none; scale: none; box-shadow: none; filter: none; }
+.no-zf-fx:hover > svg { scale: none; }
+
+/* ---------- 无障碍：系统减弱动效 → 全部瞬时化 ---------- */
+@media (prefers-reduced-motion: reduce) {
+    :where(button, [role="button"]),
+    :where(button, [role="button"]) > svg {
+        transition: none !important;
+        animation: none !important;
+        will-change: auto;
+    }
+    :where(button, [role="button"]):hover { translate: none; }
+    :where(button, [role="button"]):active { scale: none; }
+    :where(button, [role="button"]):hover > svg { scale: none; }
+    .zf-ripple { display: none; }
+    :where(button, [role="button"]).zf-b-pulse { animation: none; }
+}

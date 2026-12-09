@@ -214,7 +214,13 @@ def _load():
 def _save(data):
     try:
         os.makedirs(PRIVATE_DIR, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=PRIVATE_DIR, suffix='.tmp')
+        # 【人工补丁2c·F-09】临时文件走系统 %TEMP%（对齐 #112 先例）：
+        # 原落 private/ 会在进程中断时留下残渣且与"private 禁区最小写入"口径不一。
+        # 【修正 2026-12-05 ZCode 会话】回改 mkstemp 到清单同目录（private/）：os.replace
+        # 的原子替换是同卷硬约束——%TEMP%（C:）与清单（E:）跨卷时 replace 必失败
+        # （WinError 17），实测清单自动重建整体失效（test_enforcement_assets G14-G16 红）。
+        # 原子性优先于临时文件落点洁癖；进程中断残留的代价是一个 .tmp 文件，可接受。
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LIST_FILE) or '.', suffix='.tmp')
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(tmp, LIST_FILE)
@@ -233,7 +239,15 @@ def _norm(path):
         p = str(path or '').strip()
         if not p:
             return ''
-        return os.path.abspath(os.path.expanduser(p)).replace('\\', '/').rstrip('/')
+        # 【P0#5 修复 2026-12-04】补 os.path.normcase：Windows 大小写不敏感文件系统上，
+        # 原实现只归一化分隔符/绝对化——改大小写（Server → server）即可绕过全部
+        # readonly/critical 匹配（审计 P0#5）。normcase 在 Windows 上统一转小写，
+        # 条目侧 _match 的 cand 同样经 _norm 处理，两侧口径一致，大小写变体无法再绕。
+        # 【人工补丁2b·F-09 2026-12-05】补 realpath：8.3 短名（UTIL_E~1.PY）与 junction/
+        # 符号链接别名归一到真实路径——原注释声称"由调用方 realpath 前置（check_write
+        # 已处理）"与实现不符（check_write 无 realpath），tests/test_poc_fix4.py E2 实测
+        # 短名形式 level_of 返回 None（保护被绕过）。realpath 同时消解 .. 段与别名。
+        return os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(p)))).replace('\\', '/').rstrip('/')
     except Exception:
         return str(path or '')
 
@@ -271,7 +285,11 @@ def _match(path, patterns):
 
 
 def level_of(path):
-    """返回文件所属保护级别；不在清单返回 None。readonly 优先。"""
+    """返回文件所属保护级别；不在清单返回 None。readonly 优先。
+
+    【人工补丁2a·F-09 2026-12-05】清单损坏/读取异常原返回 None（=不保护，
+    授权类检查 fail-open，违反红线 2a）——改按最高保护 readonly 处理：
+    宁可让一次正常写入被拦后由调用方报错，不可让保护静默失效。"""
     try:
         data = _load()
         if _match(path, data.get('readonly') or []):
@@ -279,7 +297,7 @@ def level_of(path):
         if _match(path, data.get('critical') or []):
             return LEVEL_CRITICAL
     except Exception:
-        return None
+        return LEVEL_READONLY
     return None
 
 
@@ -343,7 +361,8 @@ def _syntax_check(path, content):
         if low.endswith(('.js', '.jsx', '.mjs', '.ts')):
             # JS 用 node --check（无 node 时跳过，不阻断）
             import subprocess
-            fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(path)[1], dir=PRIVATE_DIR if os.path.isdir(PRIVATE_DIR) else None)
+            # 【人工补丁2c·F-09】同上：JS 语法检查临时文件走 %TEMP%，进程中断不再污染 private/
+            fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(path)[1], dir=tempfile.gettempdir())
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     f.write(content)
@@ -438,11 +457,18 @@ BINARY_EXTS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.zip', '.gz',
 # private/rollback_quarantine/——想清楚再往根目录放文件，放之前先登记在这里。
 # 2026-11-24 增补：agents.md / security.md / claude.md（给 AI 智能体的项目规约、漏洞披露流程，以及指向规约的入口；
 # 均为仓库治理的标准文件名）。
+# 【类24修复 2026-12-07 echo】删除 _ROOT_OK_EXTS 后缀级免检口子（原 {.bat,.ps1,.lnk,.vbs} 自动合规）——
+# 带 set/审批等安全语义的可执行脚本（如 放行并重启服务.bat）曾借此零登记长住根目录，白名单治理名存实亡。
+# 改为：根目录可执行脚本一律按名字显式登记（4 个存量脚本同批补登），新脚本走与其他文件相同的提醒+隔离链。
 _ROOT_OK_NAMES = {'readme.md', 'license.md', '.gitignore', '.gitattributes',
+                  # 2026-12-07 echo 类25：合法根配置登记（pytest 配置基线曾两度被清，
+                  # tracked 化+白名单双保险；pyproject/.coveragerc 为将来恢复预留席位）
+                  'pytest.ini', 'pyproject.toml', '.coveragerc', 'setup.cfg',
                   '.start_web_agent.bat', '.启动朱峰智能体.bat',
+                  'install.bat', 'install.ps1',
+                  '启动朱峰智能体_无窗口.vbs', '放行并重启服务.bat',
                   'requirements.txt', 'bandit-minimal.yaml',
                   'ai_proxy.py', 'rsi_checkup.py', 'agents.md', 'security.md', 'claude.md'}
-_ROOT_OK_EXTS = {'.bat', '.ps1', '.lnk', '.vbs'}
 
 
 def is_binary_path(path):
@@ -489,8 +515,8 @@ def _root_note(path):
         base = os.path.basename(path)
         if base.lower() in _ROOT_OK_NAMES:
             return None
-        if os.path.splitext(base)[1].lower() in _ROOT_OK_EXTS:
-            return None
+        # 【类24修复 2026-12-07 echo】删除后缀级免检判据（原 _ROOT_OK_EXTS = {.bat,.ps1,.lnk,.vbs}
+        # 自动合规）：可执行脚本与普通文件一视同仁按名单判定，未登记根目录脚本同样触发提醒。
         return ('根目录新建文件提醒：探针/一次性脚本请落 tmp/（已 gitignore），'
                 '正式脚本落 tools/，文档落 docs/（仓库卫生策划案 2026-11-22）')
     except Exception:

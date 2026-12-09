@@ -33,8 +33,14 @@ var reloc = fs.readFileSync(RELOC, 'utf8');
 assert('同层守卫函数已定义', /function _sameLayerHasWbBtn\(box\)/.test(drawer));
 assert('守卫只遍历直属 children', /for \(var k = 0; k < ch\.length; k\+\+\)/.test(drawer));
 
-// 断言2：注入入口改用同层守卫，旧的深搜守卫写法必须消失
-assert('注入入口用同层守卫', /if \(!box \|\| _sameLayerHasWbBtn\(box\)\) return;/.test(drawer));
+// 断言2：注入路径必须用同层守卫（【alpha 三轮 2026-12-06】原正则锁死旧入口形态
+// `if (!box || _sameLayerHasWbBtn(box)) return;`，现实现升级为 injectToggleInto(box,skipMarked)
+// 守卫+zfWbDone 标记幂等模式（L2807-2808），语义等价且更强。改为语义级断言：
+// a) injectToggleInto 函数体内调用 _sameLayerHasWbBtn；b) 旧深搜守卫写法已消失。
+assert('注入入口用同层守卫',
+    /function injectToggleInto\(/.test(drawer)
+    && drawer.indexOf('if (_sameLayerHasWbBtn(box))') > drawer.indexOf('function injectToggleInto(')
+    && drawer.indexOf('_sameLayerHasWbBtn(host)') > -1);
 assert('深搜守卫写法已消失', !/if \(!box \|\| box\.querySelector\('\.wb-toggle-btn'\)\) return;/.test(drawer),
     '仍存在 if (!box || box.querySelector(\'.wb-toggle-btn\')) return;');
 

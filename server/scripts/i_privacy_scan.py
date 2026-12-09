@@ -94,7 +94,7 @@ def git_tracked_set():
     """git ls-files 相对路径集合（无 git 或失败返回空集）"""
     try:
         out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True,
-                             text=True, timeout=30, encoding="utf-8", errors="replace")
+                             text=True, timeout=30, encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
         if out.returncode != 0:
             return set()
         return set(l.strip().replace("/", os.sep) for l in out.stdout.splitlines() if l.strip())

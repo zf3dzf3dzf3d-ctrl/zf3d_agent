@@ -295,6 +295,14 @@
         window.__VOICE_INPUT_ACTIVE__ = false; // 通知语音唤醒模块：听写结束，可恢复待机
         state.rec = null;
         setBtnState(false);
+        // 【6.3 修复】双保险清徽标：引擎假死/框体被替换时 setBtnState 可能清不到，
+        // 全页扫一遍残留的听写标记，杜绝「对话已停、徽标还在转」的假在听（用户实录：徽标在听但根本听不到）
+        try {
+            var _rb = document.querySelectorAll('.voice-btn.voice-btn--rec');
+            for (var _i = 0; _i < _rb.length; _i++) _rb[_i].classList.remove('voice-btn--rec');
+            var _rx = document.querySelectorAll('.voice-listening');
+            for (var _j = 0; _j < _rx.length; _j++) _rx[_j].classList.remove('voice-listening');
+        } catch (_e) {}
         // 只保留最终识别文本，清除中间态；若输入框已被清空（如刚发送），不回填旧文字
         if (box) {
             var input = getInput(box);
@@ -351,6 +359,35 @@
         // 点击仍在当前录音的对话内（含麦克风按钮）则不处理，交给原逻辑
         if (e.target.closest && (e.target.closest('.chatbox') === state.box || e.target.closest('[data-voice-box]') === state.box || e.target.closest('.dog-guard-chat') === state.box || e.target.closest('#qcQuickBar') === state.box || e.target.closest('.brain-panel') === state.box)) return;
         stop(true);
+    }, true);
+
+    // 【6.3 修复】UI 看门狗：引擎假死/页面层状态失联时，只信 state.active 真源，
+    // 强制清掉全页残留的听写徽标（.voice-btn--rec / .voice-listening），
+    // 杜绝「对话已停、徽标还在转」的假在听（用户实录：徽标在听但根本听不到）
+    setInterval(function () {
+        if (state.active) return;
+        try {
+            var _rb = document.querySelectorAll('.voice-btn.voice-btn--rec');
+            for (var _i = 0; _i < _rb.length; _i++) _rb[_i].classList.remove('voice-btn--rec');
+            var _rx = document.querySelectorAll('.voice-listening');
+            for (var _j = 0; _j < _rx.length; _j++) _rx[_j].classList.remove('voice-listening');
+        } catch (_e) {}
+    }, 5000);
+
+    // 【6.3 修复】录音目标框被移除（窗口关闭/重渲染）时立即收尾，防止僵尸录音占用麦克风
+    setInterval(function () {
+        if (!state.active || !state.box) return;
+        if (!document.contains(state.box)) { stop(true); }
+    }, 2000);
+
+    // 【6.3 修复】停止当前对话时同步收掉听写：发送按钮点击（含「点击停止当前对话」）触发
+    document.addEventListener('click', function (e) {
+        try {
+            var btn = e.target.closest && e.target.closest('.send-btn.sending');
+            if (!btn) return;
+            var box = btn.closest('.chatbox, [data-voice-box], .dog-guard-chat, .mc-agent-window, #qcQuickBar, .brain-panel');
+            if (state.active && state.box && box && state.box.contains(btn)) stop(true);
+        } catch (_e2) {}
     }, true);
 
     // 暴露接口（调试/扩展用）

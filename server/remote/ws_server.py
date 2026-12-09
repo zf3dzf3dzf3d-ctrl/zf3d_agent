@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 远程控制系统 · 信令与中转服务（独立线程 WebSocket，纯标准库实现）
-监听端口: 默认 8623（private/port.json 的 remote_ws_port 可覆盖）
+监听端口: 默认 8633（private/port.json 的 remote_ws_port 可覆盖）
 
 职责:
   - 设备注册表: device_id_hash -> 连接句柄（服务器永远拿不到原始密钥）
@@ -50,10 +50,10 @@ sys.path.insert(0, os.path.dirname(_HERE))  # server/ 目录，供 config 导入
 
 from config import HOST
 
-# 端口真源 private/port.json 的 remote_ws_port；兜底默认与 6.2.0 端口段一致（8623）。
+# 端口真源 private/port.json 的 remote_ws_port；兜底默认与 6.3.0 端口段一致（8633）。
 # 【20261123 收口】删掉对 config.REMOTE_PORT 的导入（config.py 从未定义过该常量，
 # 此分支永远走 except 落到旧 5.x 段 8521）。
-REMOTE_PORT = 8623
+REMOTE_PORT = 8633
 # private/port.json 覆盖（_HERE 在 server\remote 下，须上溯两级到项目根，否则指向不存在的 server\private\）
 try:
     _pj = os.path.join(os.path.dirname(os.path.dirname(_HERE)), 'private', 'port.json')
@@ -80,9 +80,26 @@ CMD_OUTPUT_MAX = 60000   # 输出回传上限（字符）
 def _load_cmd_cfg():
     try:
         with open(_CMD_CFG_PATH, 'r', encoding='utf-8-sig') as f:
-            return json.load(f)
+            cfg = json.load(f)
     except Exception:
         return {'enabled': False, 'token': '', 'allow': []}
+    # 【P1#30 修复 2026-12-04】令牌不再明文落盘：读到旧版明文 token 时就地迁移为
+    # sha256 存储比对（文件改写为 token_sha256，明文字段清除）；此后泄露配置文件
+    # 也不再直接泄露可用令牌（需在线穷举）。比较统一走 sha256+常量时间比较。
+    try:
+        tk = str(cfg.get('token') or '')
+        sha = str(cfg.get('token_sha256') or '')
+        if tk and not sha:
+            sha = hashlib.sha256(tk.encode('utf-8')).hexdigest()
+            cfg.pop('token', None)
+            cfg['token_sha256'] = sha
+            with open(_CMD_CFG_PATH, 'w', encoding='utf-8') as f:
+                json.dump(cfg, f, ensure_ascii=False, indent=2)
+        elif tk and sha:
+            cfg.pop('token', None)
+    except Exception:
+        pass
+    return cfg
 
 
 # 默认白名单（可被配置文件的 allow 覆盖）：只读类命令为主
@@ -256,6 +273,20 @@ class RemoteWSServer:
         key = headers.get('sec-websocket-key')
         if not key:
             return False
+        # 【渗透修复 2026-12-01 bravo·V4】握手 Origin 校验（CSRF-WS 防御）：
+        # 浏览器发起的 WebSocket 握手必带 Origin 头（W3C 规范），
+        # 非本机源（恶意页面跨站连 WS）一律拒绝握手；
+        # 本机工具/curl 等非浏览器客户端可不带 Origin，不受影响。
+        origin = (headers.get('origin') or '').strip()
+        if origin:
+            oh = origin.split('://', 1)[-1]
+            if oh.startswith('['):
+                oh = oh.split(']')[0].lstrip('[') if ']' in oh else oh
+            else:
+                oh = oh.rsplit(':', 1)[0]
+            oh = oh.strip().lower()
+            if oh not in ('localhost', '127.0.0.1', '::1'):
+                return False
         accept = base64.b64encode(
             hashlib.sha1(key.encode() + MAGIC).digest()).decode()
         resp = ('HTTP/1.1 101 Switching Protocols\r\n'
@@ -584,8 +615,12 @@ class RemoteWSServer:
                 self._send_frame(cli, {'t': 'pc_cmd_result',
                                        'ok': False, 'error': 'PC 端未开启命令通道'})
                 return
-            if not _hmac.compare_digest(str(msg.get('token') or ''), str(cfg.get('token') or '')) \
-                    or not cfg.get('token'):
+            # 【验证#新3 2026-12-04】P1#30 令牌 sha256 迁移后本校验点仍拿明文字段比对：
+            # 迁移后 cfg 无 token 键 → str(None) 恒不等 → 合法远控命令全部被拒（远控损坏）。
+            # 改为：对消息 token 求 sha256 与 token_sha256 常量时间比对。
+            _sha_cfg = str(cfg.get('token_sha256') or '')
+            _sha_msg = hashlib.sha256(str(msg.get('token') or '').encode('utf-8')).hexdigest()
+            if not _sha_cfg or not _hmac.compare_digest(_sha_msg, _sha_cfg):
                 self._send_frame(cli, {'t': 'pc_cmd_result',
                                        'ok': False, 'error': 'token 校验失败'})
                 return
@@ -610,10 +645,23 @@ class RemoteWSServer:
         """【P1 修复 2026-11-23】bind+listen 提到调用线程：构造监听 socket 并立即
         绑定，端口被占等 OSError 直接抛给调用方。此前 bind 藏在 daemon 线程里，
         失败只打在线程日志里，调用方毫不知情且 _instance 已被占用 → 此后永远
-        不再重试（"启动失败却假装成功"）。"""
+        不再重试（"启动失败却假装成功"）。
+        【P1#30 修复 2026-12-04】远控 WS 强制回环绑定：手机远控通道的鉴权面
+        （配对码+白名单）按本机暴露设计，绑 0.0.0.0 会把整条通道暴露到局域网。
+        非回环 host 一律 clamp 回 127.0.0.1；确需外露须显式设 ZF_REMOTE_BIND=<host>。"""
+        if str(HOST or '') not in ('127.0.0.1', 'localhost', '::1') \
+                and os.environ.get('ZF_REMOTE_BIND', '') != str(HOST or ''):
+            try:
+                log.warning('[RemoteWS] 非回环绑定请求 HOST=%s 已强制回环（确需外露：设 ZF_REMOTE_BIND=%s）'
+                            % (HOST, HOST))
+            except Exception:
+                pass
+            bind_host = '127.0.0.1'
+        else:
+            bind_host = HOST
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind((HOST, REMOTE_PORT))
+        srv.bind((bind_host, REMOTE_PORT))
         srv.listen(64)
         return srv
 

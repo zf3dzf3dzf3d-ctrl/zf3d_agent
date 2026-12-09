@@ -69,6 +69,10 @@ class MemoryCore:
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_rows_table ON _rows(table_name)")
+            # 【fix2#138 2026-12-04】data 全表扫描补索引：query 里 data 等值/前缀过滤
+            # 与 stats 全表 COUNT 走 idx_rows_data_created，千行级表不再 O(n) 扫
+            c.execute("CREATE INDEX IF NOT EXISTS idx_rows_data ON _rows(data)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_rows_created ON _rows(created_at)")
 
     def _check_table(self, c, table):
         row = c.execute("SELECT 1 FROM _tables WHERE name=?", (table,)).fetchone()
@@ -155,14 +159,51 @@ class MemoryCore:
             return {"ok": True}
 
     def count(self, table: str, where: dict = None) -> int:
-        return len(self.query(table, where=where, limit=None))
+        # 【fix2#138 2026-12-04】原实现 query(limit=None) 全表拉行数 len()——表大
+        # 全部行进 Python 内存。无过滤时直接 SQL COUNT(*)；带过滤沿用原路径（保守）。
+        if not where:
+            with self._conn() as c:
+                self._check_table(c, table)
+                return c.execute("SELECT COUNT(*) FROM _rows WHERE table_name=?",
+                                 (table,)).fetchone()[0]
+        # 【fix3#139 2026-12-05】带过滤也走 SQL COUNT（复用 query() 的 where 构造：
+        # id/created_at 直列 + 其余 json_extract 参数化），不再
+        # len(query(limit=None)) 全表拉回 Python 数数。
+        sql = "SELECT COUNT(*) FROM _rows WHERE table_name=?"
+        params = [table]
+        for k, v in where.items():
+            if k in ("id", "created_at"):
+                sql += f" AND {k}=?"
+                params.append(v)
+            else:
+                sql += " AND json_extract(data, ?)=?"
+                params.append(f"$.{k}")
+                params.append(v if isinstance(v, (int, float)) else str(v))
+        with self._conn() as c:
+            self._check_table(c, table)
+            return c.execute(sql, params).fetchone()[0]
 
     # ---------- 通用统计（不知道字段含义也能算） ----------
     def stats(self, table: str, field: str, where: dict = None) -> dict:
         """对 data 中某数值字段做自动统计：条数/均值/最大/最小/最近趋势。"""
-        rows = self.query(table, where=where, order="id ASC")
-        values = [r["data"].get(field) for r in rows
-                  if isinstance(r["data"].get(field), (int, float))]
+        # 【fix3#139 2026-12-05】数值行筛选+裁列下推 SQL：typeof(json_extract)
+        # 是 SQLite 标准数值判定，只拉「该字段值为数值」的行的单列值，
+        # 不再整表 SELECT * 进 Python 后再筛；trend/first/last 语义不变（Python 侧）。
+        _sql = ("SELECT json_extract(data, ?) FROM _rows WHERE table_name=? "
+                "AND typeof(json_extract(data, ?)) IN ('integer','real')")
+        _params = [f"$.{field}", table, f"$.{field}"]
+        for k, v in (where or {}).items():
+            if k in ("id", "created_at"):
+                _sql += f" AND {k}=?"
+                _params.append(v)
+            else:
+                _sql += " AND json_extract(data, ?)=?"
+                _params.append(f"$.{k}")
+                _params.append(v if isinstance(v, (int, float)) else str(v))
+        with self._conn() as c:
+            self._check_table(c, table)
+            values = [r[0] for r in c.execute(_sql, _params).fetchall()
+                      if isinstance(r[0], (int, float))]
         if not values:
             return {"ok": False, "error": f"字段 {field} 无数值数据"}
         n = len(values)

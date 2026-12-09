@@ -643,6 +643,8 @@ var Background = {
         var cbr = bar.querySelector('#bgChatboxBgRange');
         if (cbr) { cbr.value = Math.round((typeof this.chatboxOpacity === 'number' ? this.chatboxOpacity : CHATBOX_OPACITY_DEFAULT) * 100); var cvv = bar.querySelector('#bgChatboxBgVal'); if (cvv) cvv.textContent = cbr.value === '0' ? '关闭' : cbr.value + '%'; }
         this._renderPickRow(bar);
+        // 【2026-12-17】锁定角标随状态条刷新（锁定/解锁/关闭/启动加载全走这里）
+        this._updateLockBadge();
     },
 
     // v32 S2/S3: 素材点选条渲染（点击缩略图=锁定该素材，再次点击=解锁恢复轮播）
@@ -677,7 +679,7 @@ var Background = {
                 tag.textContent = '播放中';
             }
             if (tag) {
-                tag.style.cssText = 'position:absolute;bottom:0;left:0;right:0;font-size:9px;text-align:center;background:' + (locked ? 'rgba(74,158,255,.85)' : 'rgba(74,158,255,.55)') + ';color:#fff;padding:1px 0';
+                tag.style.cssText = 'position:absolute;bottom:0;left:0;right:0;font-size:10px;text-align:center;background:' + (locked ? 'rgba(74,158,255,.85)' : 'rgba(74,158,255,.55)') + ';color:#fff;padding:1px 0';
                 item.appendChild(tag);
             }
             item.title = (locked ? '点击解锁恢复轮播' : '点击锁定为当前背景') + '（' + (i + 1) + '）' + (isCurrent && !locked ? '｜当前正在播放' : '');
@@ -686,6 +688,25 @@ var Background = {
             });
             row.appendChild(item);
         });
+    },
+
+    // 【2026-12-17 修"轮动没第一时间动"】锁定态全局角标：此前"已锁定"只标在设置面板的缩略图上，
+    // 面板一关用户毫无感知，误以为轮动坏了（本次故障根因即误触锁定 bgAssetLocked=0）。
+    // 新增右下角常驻角标，点击即解锁恢复轮动；解锁/关闭素材模式后自动消失。
+    // 由 _updateAssetBar 统一驱动（启动加载/锁定/解锁/关闭全路径覆盖）。
+    _updateLockBadge: function () {
+        var self = this;
+        var old = document.getElementById('bgLockBadge');
+        var locked = (typeof this.bgAssetLocked === 'number') && this.bgAssets && this.bgAssets.length && this.bgAssetMode;
+        if (!locked) { if (old && old.parentNode) old.parentNode.removeChild(old); return; }
+        if (old) return; // 已存在不重建
+        var b = document.createElement('div');
+        b.id = 'bgLockBadge';
+        b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:99999;background:rgba(74,158,255,.92);color:#fff;font-size:12px;line-height:1;padding:7px 12px;border-radius:16px;cursor:pointer;user-select:none;box-shadow:0 2px 10px rgba(0,0,0,.35)';
+        b.textContent = '🔒 背景已锁定（点击解锁恢复轮动）';
+        b.title = '背景素材被锁定在第 ' + (this.bgAssetLocked + 1) + ' 张，点击解除锁定恢复自动轮动';
+        b.addEventListener('click', function () { self.setAssetBg('unlock'); });
+        document.body.appendChild(b);
     },
 
     // v32 S5: 对话框背景（CSS 变量 --chatboxBg 驱动，等比 cover，零 JS 耦合【突破④】）

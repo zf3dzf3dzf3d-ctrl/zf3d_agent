@@ -131,8 +131,19 @@ try:
     check('K4b', '行为回归：文件引用外传被拦', _res.get('decision') == 'block', _res.get('reason'))
 except ImportError as e:
     check('K4b', 'egress 导入失败（环境异常）', False, str(e))
-check('K5', 'K5 DPAPI 回退明文：已知延后（secure_store 文档保留声明）',
-      '回退' in src('server/secure_store.py') or '降级' in src('server/secure_store.py'))
+# K5 修复（2026-11-26 issue#83①）：加密失败必须 fail-closed，不再静默降级明文
+_ss_src = src('server/secure_store.py')
+check('K5a', 'K5 DPAPI 加密失败不再降级明文（encrypt_value fail-closed）',
+      'return plain' not in _ss_src.split('def decrypt_value')[0]
+      and 'SecureStoreError' in _ss_src)
+check('K5b', 'K5 调用方拒写盘（model_config 无明文 fallback）',
+      '拒绝写入密钥' in src('server/model_config.py')
+      and 'def _save_keys_map' in src('server/model_config.py'))
+check('HB1', '心跳独立开关 heartbeat_enabled 存在且默认关',
+      'def is_heartbeat_enabled' in src('server/zf3d_heartbeat.py')
+      and "heartbeat_enabled" in src('server/zf3d_heartbeat.py'))
+check('HB2', '未登录时不再调用 _sync_local_chats（issue#83③）',
+      'issue#83③' in src('server/zf3d_commands.py'))
 
 # =====================================================================
 # 4.4 前端安全
@@ -187,10 +198,10 @@ print('--- 已知延后（不在断言内，防"以为修了"）---')
 for item in ('CSP 收紧（Report-Only 采集后收敛，M2）',
              'Permissions-Policy（需先盘点麦克风等权限使用）',
              '手写 WebSocket 帧解析换库（M3.3）',
-             'DPAPI 回退明文（K5，需密钥代理深化）',
              'MCP 跨进程策略闸门（独立进程）',
              'M1.5 不可信内容标记（下一步实现）'):
     print('   [延后]', item)
+# K5（DPAPI 回退明文）已于 2026-11-26 修复并移出延后清单（issue#83①，见 K5a/K5b 断言）
 
 print('== M1.8 安全不变量总套: %d fail ==' % len(_fail))
 sys.exit(1 if _fail else 0)

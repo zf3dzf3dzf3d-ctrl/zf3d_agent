@@ -134,7 +134,7 @@ Object.assign(App, {
             });
         },
 
-        // ===== 更新对话框项目按钮显示（5.0.4 重写：只读 App.activeProject 单一状态） =====
+        // ===== 【圣旨令 2026-12-05】按钮只显示对话自身绑定（用户📁显式选择=圣旨） =====
         _updateProjectBtn: function(chat) {
             if (!chat || !chat.el) return;
             var btn = chat.el.querySelector('[data-act="project"]');
@@ -159,42 +159,33 @@ Object.assign(App, {
                 return null;
             }
 
-            // 唯一状态源：App.activeProject（兜底：启动竞态/未广播时从 localStorage 恢复）
-            var ap = App.activeProject;
-            if ((!ap || (!ap.id && !ap.name))) {
-                try {
-                    var _spid = localStorage.getItem('active_project_id');
-                    if (_spid) {
-                        ap = { id: _spid, name: localStorage.getItem('active_project_name') || '' };
-                        if (!ap.name && typeof self._lookupProjectName === 'function') ap.name = self._lookupProjectName(_spid);
-                    }
-                } catch (e) {}
-            }
-            if (!ap) ap = { id: null, name: '' };
-            var activePid = ap.id || null;
-            var activeName = ap.name || '';
-
-            // 【5.1.0 修复】显示逻辑与 📁 点击逻辑完全一致：chat.projectId（本对话自己选的）优先，
-            // 仅当本对话未关联项目时才显示全局活动项目（此时点击也恰好打开活动项目，显示与行为一致）。
-            var dispPid = pid || activePid;
+            // 【2026-12-05 修复·每对话项目独立（用户报障：选一个→全部变）】
+            // 按钮常显文字只看对话自身绑定 chat.projectId（圣旨令 2026-12-05），
+            // 不再回退全局活动项目——此前在任一对话📁选项目会同步改写全局活动项目并广播，
+            // 所有未绑定对话框经旧兜底全部显示成那个项目，视觉上"所有对话框变成同一个项目"。
+            // 历史注记：12-02 ca92a52e/950b670e 的兜底针对"悬停不显示任何项目名"，
+            // 现未绑定统一显示「未关联」（信息量足且不跨对话泄漏）；悬停 title 同步注明。
+            var ap = App.activeProject || { id: null, name: '' };
+            var dispPid = pid || null;
             var dispName = '';
-            if (pid) {
-                var _dp = _findProj(pid);
-                dispName = _dp ? (_dp.name || pid) : pid;
-            } else if (activePid) {
-                dispName = activeName || activePid;
+            if (dispPid) {
+                var _dp = _findProj(dispPid);
+                var _dn = (_dp && _dp.name) ? _dp.name : '';
+                // 项目列表未加载时的名称兜底：仅当该 pid 恰为活动项目时才借 ap.name（同源不泄漏）
+                if (!_dn && ap && String(ap.id || '') === String(dispPid)) _dn = ap.name || '';
+                dispName = _dn || dispPid;
             }
             if (dispName) {
                 btn.title = '当前项目: ' + dispName + '（点击切换）';
                 if (labelEl) labelEl.textContent = _projNameOf(dispName);
                 btn.classList.remove('no-project');
             } else {
-                btn.title = '切换项目';
-                if (labelEl) labelEl.textContent = '切换项目';
+                btn.title = '未关联项目（点击选择）';
+                if (labelEl) labelEl.textContent = '未关联';
                 btn.classList.add('no-project');
             }
-            // 对话归属与显示项目一致时高亮按钮
-            if (dispPid && String(pid || '') === String(dispPid)) {
+            // 绑定了项目即高亮（用户显式选择的圣旨状态）
+            if (pid) {
                 btn.classList.add('proj-pinned');
             } else {
                 btn.classList.remove('proj-pinned');

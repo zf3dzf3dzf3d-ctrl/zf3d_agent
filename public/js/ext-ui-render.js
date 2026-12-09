@@ -205,7 +205,7 @@
             fetch('/api/ext/skills/ui?text=' + encodeURIComponent(text))
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
-                    if (!d || !d.ok || !d.panels || !d.panels.length) { host.innerHTML = ''; host.style.display = 'none'; return; }
+                    if (!d || !d.ok || !d.panels || !d.panels.length) { host.innerHTML = ''; /* 【innerHTML豁免】fix4评审 2026-12-05：置空串清容器，无数据注入 */ host.style.display = 'none'; return; }
                     host.style.display = 'block';
                     host.innerHTML = d.panels.map(function (p) {
                         var el = ExtUI.render(p.ui, '');

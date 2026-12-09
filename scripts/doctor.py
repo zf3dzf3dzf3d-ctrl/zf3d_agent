@@ -86,7 +86,7 @@ def check_git():
     try:
         r = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT,
                            capture_output=True, timeout=30,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
         lines = [l for l in (r.stdout or "").splitlines() if l.strip()]
         n = len(lines)
         if n == 0:
@@ -170,13 +170,30 @@ def check_public_sync():
         issues.append(("FAIL", "双副本同步", f"检测脚本缺失: {script}"))
         return
     r = subprocess.run([sys.executable, "-X", "utf8", script],
-                       capture_output=True, text=True, cwd=ROOT)
+                       capture_output=True, text=True, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
     out = (r.stdout or "") + (r.stderr or "")
     n_fail = out.count("[FAIL]")
     if r.returncode == 0:
         issues.append(("PASS", "双副本同步", f"check_public_sync 通过（详见 {script} 输出）"))
     else:
         issues.append(("FAIL", "双副本同步", f"check_public_sync 发现 {n_fail} 处漂移/缺失，退出码 {r.returncode}"))
+
+def check_tool_meta():
+    """检查N：工具元数据棘轮（alpha 2026-12-06）——TOOL_META 显式声明回退检测+声明率报告"""
+    script = os.path.join(ROOT, "tools", "quality", "tool_meta_gate.py")
+    if not os.path.exists(script):
+        issues.append(("FAIL", "工具元数据", f"门禁脚本缺失: {script}"))
+        return
+    r = subprocess.run([sys.executable, "-X", "utf8", script],
+                       capture_output=True, text=True, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
+    out = (r.stdout or "") + (r.stderr or "")
+    rate = next((l.strip() for l in out.splitlines() if l.startswith("[i]")), "")
+    if r.returncode == 0:
+        issues.append(("PASS", "工具元数据", f"棘轮无回退{('；' + rate) if rate else ''}"))
+    else:
+        first = out.splitlines()[0] if out.splitlines() else "无输出"
+        issues.append(("FAIL", "工具元数据", f"声明回退/门禁失败（退出码 {r.returncode}）：{first}"))
+
 
 def main():
     check_paths()
@@ -185,6 +202,7 @@ def main():
     check_topic_pool()
     check_memory()
     check_public_sync()
+    check_tool_meta()
     path = write_report()
     fails = [i for i in issues if i[0] == "FAIL"]
     for lv, item, desc in issues:

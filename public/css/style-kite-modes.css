@@ -754,7 +754,7 @@ html.turbo .zfm-fk-fish .zfm-fk-tail, html.turbo .zfm-fk-bubble { animation: non
 /* 洒ˮ */
 .zfm-fm-water{position:absolute;inset:0;pointer-events:none;z-index:6}
 .zfm-fm-water:before{content:"💧";position:absolute;left:50%;top:-14px;font-size:11px;animation:zfm-fm-drip .9s ease-in forwards}
-.zfm-fm-water:after{content:"💧";position:absolute;left:32%;top:-12px;font-size:8px;animation:zfm-fm-drip .8s .15s ease-in forwards}
+.zfm-fm-water:after{content:"💧";position:absolute;left:32%;top:-12px;font-size:10px;animation:zfm-fm-drip .8s .15s ease-in forwards}
 @keyframes zfm-fm-drip{from{opacity:0;transform:translateY(-4px)}30%{opacity:1}to{opacity:0;transform:translateY(26px)}}
 /* 收获弹出 */
 .zfm-fm-pop{position:absolute;left:50%;top:-22px;transform:translateX(-50%);white-space:nowrap;background:rgba(40,26,10,.92);color:#ffe9a0;font-size:12px;padding:3px 8px;border-radius:10px;z-index:9;animation:zfm-fm-rise 1.4s ease-out forwards;pointer-events:none}

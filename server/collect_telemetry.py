@@ -21,8 +21,18 @@ SNAP = """() => {
   } catch(e) { return {error: String(e)}; }
 }"""
 
+def _api_port():
+    """【fix4 F-23 2026-12-05】端口从 private/port.json 读（对齐 evolution_watchdog._get_port）：
+    原硬编码 8555 为已废弃端口，服务迁移后采集永远打不开页面、静默产空（审计#84）。"""
+    try:
+        with open(os.path.join(ROOT, 'private', 'port.json'), 'r', encoding='utf-8') as f:
+            return int((json.load(f) or {}).get('api_port') or 8555)
+    except Exception:
+        return 8555
+
+
 def play_round(pw, name, secs):
-    url = f"http://127.0.0.1:8555/engine2d/games/{name}/index.html"
+    url = f"http://127.0.0.1:{_api_port()}/engine2d/games/{name}/index.html"
     errs = []
     b = pw.chromium.launch(headless=True)
     page = b.new_page()

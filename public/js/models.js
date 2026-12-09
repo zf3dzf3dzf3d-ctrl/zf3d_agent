@@ -316,16 +316,20 @@
   }
 
   // 【官方身份判定】官网下发/朱峰通道模型（zf_model_sync 同步来的），与 agent-02-loop-core 的 _isZfM 口径一致
+  // 【fix2#180】端口识别正则提为单一正源（原 5 处散落：api-key-quick-dialog / chatbox-00-toast / models /
+  // agent-02-loop-core×2 各自硬编码，端口表变更时曾需 5 点同步，漏改即判定漂移）。统一经 Models.ZF_ENDPOINT_RE 引用。
+  var ZF_ENDPOINT_RE = /127\.0\.0\.1:(8527|8559|8554|8787|8788)/;
   function isZfOfficial(m) {
     return !!(m && (m.zfLine || m.zfManaged || m.zfPinned ||
       m.keyRef === 'zf_token' || m.keyRef === 'server' ||
-      /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(m.endpoint || '') + String(m.baseUrl || ''))));
+      ZF_ENDPOINT_RE.test(String(m.endpoint || '') + String(m.baseUrl || ''))));
   }
 
-  // 【默认模型统一解析】三级优先级：① 官网下发该类型的 isDefault → ② 本地该类型的 isDefault → ③ null（空白）。
-  // 绝不"取列表第一个"瞎给模型；官方没有推荐、本地也没设默认时，就返回 null 让上层保持原线路/留空。
-  // 【识图特例】识图(vision)类型强制优先朱峰官方推荐识图模型（zf-glm-vision 等），
-  // 即使本地用户曾把其他识图模型设为默认，官方推荐仍排第一（站长要求：默认必须走朱峰官方推荐识图）。
+  // 【默认模型统一解析】优先级：① 本地该类型的 isDefault（用户明确设置）→ ② 官方推荐 → ③ null（空白）。
+  // 绝不"取列表第一个"瞎给语言模型；官方没有推荐、本地也没设默认时，返回 null 让上层保持原线路/留空。
+  // 【识图改版 2026-12-02·用户令】识图默认不再强制走朱峰官网模型（zf-glm-vision 经 www.zf3d.com 中转、
+  // 实测比直连慢）：① 用户设置的本地识图默认优先；② 无本地默认时取第一个用户自建（非朱峰官方通道）识图；
+  // ③ 才回落朱峰官方推荐识图。与 zf_model_sync 的"用户默认优先"口径对齐。
   function resolveDefault(type) {
     var _norm = function (t) { return (t === 'types_vision') ? 'vision' : t; };
     var t = _norm(type);
@@ -334,12 +338,14 @@
     });
     var off = null; // 官方推荐候选（此前未声明，会在运行时抛 ReferenceError 使选路崩溃，2026-11-07 修复）
     var loc = cands.find(function (x) { return x.isDefault; });
+    off = off
+      || cands.find(function (x) { return isZfOfficial(x) && (x.zfPinned || x.isOfficial); })
+      || cands.find(function (x) { return isZfOfficial(x); });
     if (t === 'vision') {
-      if (loc) return loc;       // ① 本地默认识图优先（sanitizeDefaults 已保证同类型唯一）
-      off = off
-        || cands.find(function (x) { return isZfOfficial(x) && (x.zfPinned || x.isOfficial); })
-        || cands.find(function (x) { return isZfOfficial(x); });
-      if (off) return off;       // ② 本地无默认 → 朱峰官方推荐
+      if (loc) return loc;       // ① 用户设置的识图默认优先
+      var own = cands.find(function (x) { return !isZfOfficial(x); }); // ② 第一个用户自建识图
+      if (own) return own;
+      if (off) return off;       // ③ 兜底：朱峰官方推荐识图
       return null;
     }
     if (off) return off;
@@ -552,6 +558,7 @@
     save: save,
     load: load,
     isZfOfficial: isZfOfficial,
+    ZF_ENDPOINT_RE: ZF_ENDPOINT_RE,
     exportJSON: exportJSON,
     importJSON: importJSON
   };

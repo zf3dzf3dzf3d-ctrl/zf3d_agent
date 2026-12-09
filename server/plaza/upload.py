@@ -57,6 +57,9 @@ def handle_plaza_upload(handler):
     """
     try:
         body = handler._read_json() or {}
+        _jchk = handler._require_json()  # fix4 F-16: JSON解析失败直接400，杜绝空参走默认动作
+        if _jchk:
+            return
     except Exception:
         handler._send_json({'ok': False, 'error': 'invalid JSON body'}, 400)
         return

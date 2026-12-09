@@ -87,6 +87,29 @@ def parse_approve_reply(text):
     return None
 
 
+def consume_pending(tool, code):
+    """【P0#10 配套 2026-12-04】供 syscall.approve 的审批码对账（不销单）：
+    码匹配返回工具名；syscall.approve 放行成功后由 confirm_consumed 真正销单
+    （一次性防重放的销单时点移到放行成功之后，对账与销单分离）。
+    缺单/缺码/错码/过期 → None。"""
+    code = str(code or '').strip().upper()
+    with _LOCK:
+        _gc_pending_locked()
+        ent = _PENDING.get(str(tool or ''))
+        if not ent or not code:
+            return None
+        if not hmac.compare_digest(code.encode('utf-8'),
+                                   str(ent['code']).encode('utf-8')):
+            return None
+        return str(tool)
+
+
+def confirm_consumed(tool):
+    """放行成功后销单（一次性防重放）。"""
+    with _LOCK:
+        _PENDING.pop(str(tool or ''), None)
+
+
 # ---------------------------------------------------------------- 推送
 
 def _push_telegram(cfg, text):

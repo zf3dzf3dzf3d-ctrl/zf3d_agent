@@ -194,11 +194,32 @@ Object.assign(App, {
             var box = document.createElement('div');
             box.className = 'chatbox' + (node.collapsed ? ' collapsed' : '');
             box.id = this.nextBoxId();
-            box.style.left = (node.x || 100) + 'px';
-            box.style.top = (node.y || 100) + 'px';
+            /* 【启动重叠修复 2026-12-05】历史节点恢复落点：无效坐标（null/NaN）回退网格错位位；
+               x=0/y=0 是合法画布坐标不得误判（旧代码 node.x||100 会把 0 误当缺省塌到 100,100）；
+               与现存窗近重叠（<40px 双轴，同 agent-01b 总结师口径）时右下级联 +50/+50 防叠 */
+            var _bx = parseFloat(node.x), _by = parseFloat(node.y);
+            if (typeof _bx !== 'number' || isNaN(_bx) || !isFinite(_bx) || Math.abs(_bx) > 200000) _bx = 100 + (this.chatBoxes.length % 20) * 50;
+            if (typeof _by !== 'number' || isNaN(_by) || !isFinite(_by) || Math.abs(_by) > 200000) _by = 100 + (this.chatBoxes.length % 20) * 50;
+            try {
+                var _cd = 0;
+                var _hit = function () {
+                    var boxes = (window.App && App.chatBoxes) || self.chatBoxes || [];
+                    for (var i = 0; i < boxes.length; i++) {
+                        var b = boxes[i];
+                        if (!b || !b.el || !document.body.contains(b.el)) continue;
+                        var bl = parseFloat(b.el.style.left), bt = parseFloat(b.el.style.top);
+                        if (Math.abs(bl - _bx) < 40 && Math.abs(bt - _by) < 40) return true;
+                    }
+                    return false;
+                };
+                while (_hit() && _cd < 200) { _bx += 50; _by += 50; _cd++; }
+            } catch (eCd) {}
+            box.style.left = Math.round(_bx) + 'px';
+            box.style.top = Math.round(_by) + 'px';
             box.style.width = (node.w || 360) + 'px';
             box.style.height = (node.h || 480) + 'px';
-            box.style.zIndex = ++this.zCounter;
+            /* 【z序规则 2026-12-01】协作窗恢复 z 不得高于顶栏时间天气弹层(1000)，超带则钳回 900~939 */
+            box.style.zIndex = (window.App && App.clampCollabZ) ? App.clampCollabZ(box, ++this.zCounter) : (++this.zCounter);
 
             var modelId = node.modelId || node.model_id || '';
             var model = modelId ? Models.get(modelId) : null;
@@ -238,6 +259,10 @@ Object.assign(App, {
                 _historyMode: (function(){ try { return (window.UserSettings && UserSettings.getChatCompressionModes(box.id).historyAnswers) || 'minimal'; } catch(e) { return 'minimal'; } })()
             };
             this.chatBoxes.push(chat);
+            // 【2026-12-06 用户令·修「未知项目/切换后不更新」】本路径创建/恢复对话后漏刷📁按钮
+            // （chatbox-06 恢复路径 L780 有此调用，此处补齐）：按钮立即反映 node.projectId 绑定，
+            // 不再停留模板初始文案；项目列表未就绪时 _updateProjectBtn 内部有名称兜底。
+            try { if (typeof App._updateProjectBtn === 'function') App._updateProjectBtn(chat); } catch (ePB2) {}
 
             // 加载历史消息（本地优先，服务端兜底）—— 懒渲染（模块缺失降级为原逐条渲染）
             var body = box.querySelector('.chatbox-body');

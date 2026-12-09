@@ -11,6 +11,16 @@
   GET  /api/browser?action=...
 特殊：action=shot 直接回 PNG（画布节点 <img> 用）
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import re
 import sys
@@ -70,8 +80,8 @@ def _shot_dir_of(name):
     if s is not None:
         try:
             return s.shot_dir
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_browser.py:L73", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     _base = os.path.join(engine._PLUGIN_DIR, 'data', 'shots')
     _d = os.path.join(_base, _mapped_session(name))
     if os.path.isdir(_d):
@@ -146,8 +156,8 @@ class MixinBrowser:
                 # 看起来像「画面不跟随」，排障极难定位
                 try:
                     log.error(f'[browser] screencast 启动失败 session={session_id}: {e}')
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_browser.py:L149", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self.send_response(200)
             self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=%s' % boundary)
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
@@ -199,16 +209,16 @@ class MixinBrowser:
                     _MJPEG_SESSIONS.pop(session_id, None)
                     try:
                         _browser_action('stream_stop', {'session': session_id})
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_browser.py:L202", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 else:
                     _MJPEG_SESSIONS[session_id] = n
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_browser.py:L206", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 self.close_connection = True
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_browser.py:L210", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # ===== GET /api/browser?action=... =====
     def _handle_browser_get(self, query):
@@ -241,8 +251,8 @@ class MixinBrowser:
                 except Exception as e:
                     try:
                         log.error(f'[browser] shot 兜底现拍失败 session={session_id}: {e}')
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_browser.py:L244", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             if not os.path.exists(p) and fname == 'stream.jpg':
                 # 流帧尚未生成（screencast 未推帧/引擎未就绪）时回退到最近截图，避免画布黑屏
                 p2 = os.path.join(os.path.dirname(p), 'latest.jpg')

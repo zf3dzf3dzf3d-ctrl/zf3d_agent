@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <link rel="icon" href="/assets/favicon.png?v=2">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>峰控媒体中心 - 播放器与下载器</title>
+
 <style>
   :root{--bg:#0f1117;--card:#1a1e2a;--line:#2a3040;--txt:#e8ecf4;--sub:#8b93a8;--acc:#4f8cff;--ok:#3fbf7f;--warn:#e8a33d;}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -31,6 +33,9 @@
   .hidden{display:none}
   a{color:var(--acc);text-decoration:none}
 </style>
+
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
 </head>
 <body>
 
@@ -136,14 +141,24 @@ function renderList(){
 function play(i){
   cur=i;const it=items[i];const k=kind(it.name);
   const p=$('#player');
-  p.outerHTML=k==='video'
-    ?'<video id="player" controls playsinline autoplay src="/api/fengkong/download?p='+encodeURIComponent(it.path)+'"></video>'
-    :'<video id="player" controls playsinline autoplay style="height:64px" src="/api/fengkong/download?p='+encodeURIComponent(it.path)+'"></video>';
-  $('#nowName').textContent='正在播放：'+it.name+'（'+fmtSize(it.size)+'）';
+  /* 播放节点全程复用：只换 src，不再 outerHTML 重建同 id 节点（修复重复 id 与旧引用失效/ended 监听丢失） */
+  p.style.height=k==='video'?'':'64px';
+  $('#nowName').textContent='加载中：'+it.name+'（'+fmtSize(it.size)+'）';
   $('#idxInfo').textContent=(i+1)+' / '+items.length;
+  p.src='/api/fengkong/download?p='+encodeURIComponent(it.path);
+  p.play().catch(()=>{});
 }
 function step(d){if(!items.length)return;play(((cur<0?0:cur+d)+items.length)%items.length);}
 $('#player')?.addEventListener('ended',()=>step(1));
+/* 播放状态提示：复用的同一节点上监听一次即可全程生效 */
+$('#player')?.addEventListener('playing',()=>{
+  const it=items[cur];
+  if(it)$('#nowName').textContent='正在播放：'+it.name+'（'+fmtSize(it.size)+'）';
+});
+$('#player')?.addEventListener('error',()=>{
+  const it=items[cur];
+  if(it)$('#nowName').textContent='播放失败：'+it.name+'（媒体无法加载）';
+});
 
 /* ============ 下载器 ============ */
 let dlTimer=null;

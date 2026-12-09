@@ -96,6 +96,33 @@ def main():
             code, msg = git('log', '-1', '--format=%s')
             check('HEAD漂移放弃amend返回原hash', ret == h6, 'ret=%s h6=%s' % (ret, h6))
             check('他人message未被改写', '并发他人提交' in msg, msg.strip())
+
+        # 用例7【echo 2026-12-03】：orig_msg 含过期预拼清单「（修改 X 等5个）」时，
+        # amend 后双清单矛盾消除——旧「（修改」消失、仅保留 1 个「（实际改动:」。
+        # 实锤背景 cbf5ace8：message 前半列 5 个 temp/_tmp_*/debug_*（被 gitignore 挡掉），
+        # 实际入库 0 个（只收编 india 台账 1 文件），双清单互相矛盾误导审计。
+        wf('tmp/h.txt', 'h\n')
+        m7 = ('[自动快照] chore: 会话结束快照（修改 temp/_tmp_foxtrot_inspect.py, '
+              '_tmp_foxtrot_readcode.py, debug_foxtrot_segs.py 等5个） @ 2026-01-01 00:00:00')
+        h7 = sc._commit_with_heal(repo, m7)
+        if h7:
+            sc._amend_msg_to_actual(repo, h7, m7)
+            code, msg = git('log', '-1', '--format=%s')
+            check('过期预拼清单被剥离', '（修改' not in msg, msg.strip())
+            check('实际清单唯一', msg.count('实际改动') == 1, msg.strip())
+            check('真实入库文件在列', 'tmp/h.txt' in msg, msg.strip())
+            check('临时件不再误导', '_tmp_foxtrot' not in msg, msg.strip())
+            check('时间戳仍仅1个', msg.count(' @ ') == 1, msg.strip())
+
+        # 用例8【echo 2026-12-03】：自然语句尾括注（非清单形）不被误伤
+        wf('tmp/i.txt', 'i\n')
+        m8 = '[自动快照] [答] 修复完成（详见修改日志） @ 2026-01-01 00:00:00'
+        h8 = sc._commit_with_heal(repo, m8)
+        if h8:
+            sc._amend_msg_to_actual(repo, h8, m8)
+            code, msg = git('log', '-1', '--format=%s')
+            check('自然语句括注保留', '（详见修改日志）' in msg, msg.strip())
+            check('用例8实际清单在列', 'tmp/i.txt' in msg, msg.strip())
     finally:
         shutil.rmtree(repo, ignore_errors=True)
 

@@ -42,6 +42,15 @@ def handle(body, ctx):
 import os as _os
 import math as _math
 
+
+TOOL_META = {
+    'capability': ['fs'],
+    'risk': 'medium',
+    'rw': 'w',
+    'idempotent': True,
+    'scope': 'long_term_memory handler',
+}
+
 _MAX_STRENGTH = 10.0
 
 # ⑤参数化（续班4，2026-11-24）：衰减/巩固节奏提为常量，调参改这里即可，不动公式本体

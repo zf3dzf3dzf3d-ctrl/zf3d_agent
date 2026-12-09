@@ -5,6 +5,15 @@ import os
 import fnmatch
 from tools.coding.backend import _private_guard as _pg
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'find_files handler',
+}
+
 TOOL_NAME = 'find_files'
 
 _SKIP_DIRS = {'.git', 'node_modules', '__pycache__', '.venv', 'venv'}

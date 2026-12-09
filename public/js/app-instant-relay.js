@@ -111,12 +111,14 @@
                 }
             } else if (act === 'inject') {
                 // ⚡ 直接插入当前对话：复用 InjectBus 通道，不打断运行，AI 下一轮收到
+                // 【插话支持粘贴图片 2026-12-03·delta】忙碌弹窗带来的图片随插话入队（旧版被丢弃），消费点以 image_url 分节注入
                 try {
                     if (typeof InjectBus === 'undefined' || !InjectBus.enqueue) { toast('插话组件未加载，消息已放回输入框'); restoreInput(); return; }
-                    InjectBus.enqueue(srcChat, origText);
-                    try { App.addMsg(srcBox, '⚡ ' + _esc(origText), 'user', srcChat.modelId); } catch (e) {}
-                    try { Store.addLog('info', srcChat.id, 'inject', '忙碌弹窗：用户选择直接插入当前对话: ' + origText.substring(0, 80)); } catch (e) {}
-                    toast('⚡ 已插入当前对话，AI 将在下一轮收到');
+                    var _injImgs = (extra && extra.images && extra.images.length) ? extra.images.slice() : [];
+                    InjectBus.enqueue(srcChat, origText, { images: _injImgs });
+                    try { App.addMsg(srcBox, '⚡ ' + _esc(origText || ('[图片 x' + _injImgs.length + ']')), 'user', srcChat.modelId); } catch (e) {}
+                    try { Store.addLog('info', srcChat.id, 'inject', '忙碌弹窗：用户选择直接插入当前对话' + (_injImgs.length ? ('(含图片x' + _injImgs.length + ')') : '') + ': ' + origText.substring(0, 80)); } catch (e) {}
+                    toast('⚡ 已插入当前对话，AI 将在下一轮收到' + (_injImgs.length ? '（含图片x' + _injImgs.length + '）' : ''));
                 } catch (e) { console.error('[BusyChoice]', e); toast('插入失败，消息已放回输入框'); restoreInput(); }
             } else if (act === 'queue') {
                 try {
@@ -149,7 +151,7 @@
             var srcReasoningEffort = srcChat._reasoningEffort || '';
 
             var r = srcBox.getBoundingClientRect();
-            var newBox = App.createChatBox(Math.round(r.left + 46), Math.round(r.top + 46), srcModelId);
+            var newBox = App.createChatBox(Math.round(r.right + 50), Math.round(r.top + 50), srcModelId); /* 【2026-11-30 用户令「并排至少50px」原重叠+46 → 源窗右缘外50px */
             if (!newBox) { toast('新建对话失败（可能达到画布上限）'); return true; }
             try { _zfMarkMaster(newBox, '对话接力大师'); } catch (e) {}
             try {

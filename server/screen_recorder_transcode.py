@@ -1,7 +1,14 @@
 """
 录屏转码后处理 Mixin — 从 screen_recorder.py 拆出（方法体一字未改）
 依赖 screen_recorder 模块级: _录屏状态, _写日志, _ffmpeg, subprocess, os, time
+
+【F821 治理 2026-12-06 alpha】本文件按拆分誓言「方法体一字未改」切出，运行时由
+screen_recorder.py 末尾依赖注入段（_transcode_mod._录屏状态 = ... 等四行）注入
+模块级名字——静态检查报 F821 属注入模式固有现象（运行时经 screen_recorder 访问
+名字必然已注入，直接 import 本文件才会 NameError，属契约内行为）。文件级豁免
+F821，注入契约见宿主 screen_recorder.py 「依赖注入」段。
 """
+# ruff: noqa: F821
 import os
 import subprocess
 
@@ -67,7 +74,7 @@ class 录屏转码Mixin:
             stderr = r.stderr.decode("utf-8", errors="replace") if r.stderr else ""
             if r.returncode == 0:
                 _写日志(f"转码:{步骤名}", "成功",
-                        f"returncode=0", stderr[-1500:])
+                        "returncode=0", stderr[-1500:])
             else:
                 _写日志(f"转码:{步骤名}", "失败",
                         f"returncode={r.returncode}", stderr[-1500:])

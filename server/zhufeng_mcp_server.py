@@ -10,9 +10,9 @@
 - record_search(keyword)  搜索项目记忆
 - record_append(name,..)  追加记忆（写入仅限追加，不可覆盖删除）
 
-运行：C:\\...\\Python311\\python.exe server/zhufeng_mcp_server.py   （stdio 传输）
+运行：<项目>\python\python.exe server\zhufeng_mcp_server.py   （stdio 传输）
 接入（外部 Agent 的 mcp 配置）：
-  {"mcpServers": {"zhufeng": {"command": "<python311>", "args": ["<项目>/server/zhufeng_mcp_server.py"]}}}
+  {"mcpServers": {"zhufeng": {"command": "<项目>\\python\\python.exe", "args": ["<项目>\\server\\zhufeng_mcp_server.py"]}}}
 """
 import os
 import re
@@ -75,8 +75,8 @@ def _safe_path(name):
 
 
 def _zf_port():
-    """统一端口逻辑：读 private/port.json，默认 8620（6.2.0 端口段；此前 zf_review_pairs/zf_agents 硬编码，已统一）。"""
-    port = 8620
+    """统一端口逻辑：读 private/port.json，默认 8630（6.3.0 端口段；此前 zf_review_pairs/zf_agents 硬编码，已统一）。"""
+    port = 8630
     try:
         pj = os.path.join(ROOT, 'private', 'port.json')
         if os.path.isfile(pj):
@@ -93,7 +93,7 @@ def _zf_get(path):
     try:
         with urllib.request.urlopen('http://127.0.0.1:%d%s' % (port, path), timeout=10) as r:
             return r.read(16000).decode('utf-8', 'replace')
-    except Exception as e:
+    except (OSError, ValueError) as e:  # 吞异常治理 2026-12-06 charlie：URLError 继承 OSError；端口/URL 构造 ValueError
         return ('朱峰本地服务未启动或不可达(127.0.0.1:%d)：%s\n'
                 '请先启动朱峰智能体（server/server.py 或托盘程序）后重试。' % (port, e))
 
@@ -211,6 +211,12 @@ def record_search(keyword: str) -> str:
     import glob
     hits = []
     for fp in glob.glob(os.path.join(_MEM_ROOT, '**', '*.md'), recursive=True):
+        # 【fix3#56】搜索路径同样过 ZF_BLOCKED 黑名单（与 _safe_path 写入口径对齐），
+        # 文件名含敏感关键词的记忆不得经 MCP 通道外泄（堵只读旁路）。
+        try:
+            _safe_path(os.path.relpath(fp, _MEM_ROOT))
+        except ValueError:
+            continue  # 命中黑名单的文件整个跳过，不返回任何行
         try:
             with open(fp, encoding='utf-8') as f:
                 for i, line in enumerate(f, 1):
@@ -284,6 +290,199 @@ def zf_review_pairs() -> str:
 def zf_agents() -> str:
     """列出朱峰智能体实例（智能体互见/发现，/api/agents），供外部 Agent 感知朱峰生态。"""
     return _zf_get('/api/agents')
+
+
+# ============================ 蜂群派单（fix4 生态互操作：朱峰独有能力对外输出） ============================
+# 生态位补全（对比 ZCode 评审 P3-1 胜负手）：此前 MCP 面只有记忆/简报/桌面——
+# 朱峰真正的差异化能力（蜂群并发执行）外部 Agent 调不到。本组工具经本地 HTTP API
+# （/api/swarm/*，受保护前缀防劫持；零出站流量，仅 127.0.0.1）包装：
+# 外部 Agent 一句话即可把一批子任务派给朱峰蜂群并发执行并收回结果。
+
+def _zf_post(path, payload, timeout=30):
+    """本地服务 POST JSON（零出站流量，仅 127.0.0.1），失败给友好启动指引。"""
+    import urllib.request
+    port = _zf_port()
+    data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+    req = urllib.request.Request('http://127.0.0.1:%d%s' % (port, path), data=data,
+                                 headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read(65536).decode('utf-8', 'replace')
+    except Exception as e:
+        return ('朱峰本地服务未启动或不可达(127.0.0.1:%d)：%s\n'
+                '请先启动朱峰智能体（server/server.py 或托盘程序）后重试。' % (port, e))
+
+
+@mcp.tool
+def swarm_dispatch(tasks: list, model: str = '', context: str = '') -> str:
+    """向朱峰蜂群派单（并发子任务，交给朱峰本地大模型执行）。
+
+    tasks: 列表，每项为一个自包含子任务——字符串（"做什么、产出什么"）
+           或 {"goal": "...", "context": "..."} 对象；子任务之间无依赖时收益最大
+           （蜂群多路并发）。model: 可选模型名（空=默认线路）。
+    context: 可选共享背景（所有子任务可见）。
+    返回 batch_id——异步执行：可先 swarm_collect(wait=false) 查进度，
+    收尾用 swarm_collect(wait=true) 等待并收取全部产出。
+    """
+    if not isinstance(tasks, list) or not tasks:
+        return json.dumps({'ok': False, 'err': 'tasks 必须为非空列表'}, ensure_ascii=False)
+    _ts = []
+    for t in tasks[:20]:
+        if isinstance(t, dict) and str(t.get('goal') or '').strip():
+            _it = {'goal': str(t['goal'])[:4000]}
+            if t.get('context'):
+                _it['context'] = str(t['context'])[:4000]
+            _ts.append(_it)
+        elif isinstance(t, str) and t.strip():
+            _ts.append({'goal': t.strip()[:4000]})
+    if not _ts:
+        return json.dumps({'ok': False, 'err': 'tasks 须为非空字符串列表或 {goal,...} 对象列表（≤20 个）'},
+                          ensure_ascii=False)
+    payload = {'tasks': _ts}
+    if str(model or '').strip():
+        payload['model_name'] = str(model).strip()
+    if str(context or '').strip():
+        payload['context'] = str(context)[:4000]
+    return _zf_post('/api/swarm/submit', payload)
+
+
+@mcp.tool
+def swarm_status(batch_id: str) -> str:
+    """查询蜂群批次进度（不等待）：各子任务状态与完成数。batch_id 来自 swarm_dispatch。"""
+    bid = str(batch_id or '').strip()[:120]
+    if not bid:
+        return json.dumps({'ok': False, 'err': 'batch_id 必填'}, ensure_ascii=False)
+    return _zf_post('/api/swarm/status', {'batch_id': bid})
+
+
+@mcp.tool
+def swarm_collect(batch_id: str, wait: bool = True, timeout: int = 600) -> str:
+    """收取蜂群批次结果。wait=true 等待完成（最长 timeout 秒，默认 600、上限 1800）；
+    wait=false 等价查进度不阻塞。返回各子任务产出与状态。"""
+    bid = str(batch_id or '').strip()[:120]
+    if not bid:
+        return json.dumps({'ok': False, 'err': 'batch_id 必填'}, ensure_ascii=False)
+    try:
+        timeout = max(5, min(int(timeout), 1800))
+    except (TypeError, ValueError):
+        timeout = 600
+    # urlopen 超时须大于服务端等待时长，否则本地先断
+    return _zf_post('/api/swarm/collect', {'batch_id': bid, 'wait': bool(wait), 'timeout': timeout},
+                    timeout=timeout + 15)
+
+
+# ==================== 扩展总线工具（2026-12-05 alpha·扩展生态攻坚） ====================
+# 入向「双向」升级：外部 MCP 客户端（Claude/ZCode 等）由此读全系统扩展面、调总线工具、
+# 建议新技能。只读为主，写仅限白名单目录（private/记忆/技能包建议/、tmp/），零出站流量。
+
+_EXT_ROOT = os.path.normpath(os.path.join(ROOT, 'extensions'))
+_SANDBOX_ROOTS = [
+    os.path.normpath(os.path.join(ROOT, 'private', '记忆')),
+    os.path.normpath(os.path.join(ROOT, 'tmp')),
+]
+
+
+def _sandbox_path(rel, must_exist=False):
+    """文件工具沙箱：仅限白名单根内；读可全白名单，写建议走 record_append/zf_ext_register。"""
+    rel = (rel or '').strip().strip('/\\')
+    if not rel or any(seg in rel for seg in ('..', '*', '?')):
+        raise ValueError('非法路径: %r' % rel)
+    fp = os.path.abspath(os.path.join(ROOT, rel))
+    if not any(fp.startswith(r + os.sep) or fp == r for r in _SANDBOX_ROOTS):
+        raise ValueError('越界：MCP 文件工具仅允许 private/记忆/ 与 tmp/ 白名单内')
+    if must_exist and not os.path.isfile(fp):
+        raise ValueError('文件不存在: %s' % rel)
+    return fp
+
+
+@mcp.tool
+def zf_ext_overview() -> str:
+    """扩展总线全景：内核插件工具 + MCP 外部工具 + 技能包 + 动态注册，一次看清全部扩展面与健康度。"""
+    return _zf_get('/api/ext/bus/overview')
+
+
+@mcp.tool
+def zf_ext_health() -> str:
+    """扩展生态健康度：插件 error 明细、MCP server 连通台账、技能禁用数、工具总数。"""
+    return _zf_get('/api/ext/bus/health')
+
+
+@mcp.tool
+def zf_ext_call(name: str, arguments: str = '{}') -> str:
+    """调总线统一执行入口执行一个已注册工具（内核插件工具或动态注册工具，非 mcp_* 工具）。
+    arguments 为 JSON 对象字符串。返回工具执行结果（截 16000 字符）。"""
+    try:
+        args = json.loads(arguments or '{}')
+        if not isinstance(args, dict):
+            raise ValueError('arguments 必须是 JSON 对象')
+    except ValueError as e:
+        return json.dumps({'ok': False, 'err': str(e)}, ensure_ascii=False)
+    import urllib.request
+    port = _zf_port()
+    try:
+        req = urllib.request.Request(
+            'http://127.0.0.1:%d/api/ext/bus/call' % port,
+            data=json.dumps({'name': name, 'arguments': args}).encode('utf-8'),
+            headers={'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read(16000).decode('utf-8', 'replace')
+    except Exception as e:
+        return json.dumps({'ok': False, 'err': str(e)}, ensure_ascii=False)
+
+
+@mcp.tool
+def zf_files_list(rel_dir: str = '') -> str:
+    """列白名单目录（private/记忆/ 或 tmp/）下的文件。返回相对路径+大小。防穿越，越界拒绝。"""
+    fp = _sandbox_path(rel_dir or 'private/记忆')
+    if os.path.isfile(fp):
+        fp = os.path.dirname(fp)
+    out = []
+    for n in sorted(os.listdir(fp))[:200]:
+        p = os.path.join(fp, n)
+        if os.path.isfile(p):
+            out.append({'file': n, 'bytes': os.path.getsize(p)})
+        else:
+            out.append({'dir': n})
+    return json.dumps({'ok': True, 'dir': rel_dir, 'count': len(out), 'items': out},
+                      ensure_ascii=False)
+
+
+@mcp.tool
+def zf_files_read(rel_path: str, max_chars: int = 8000) -> str:
+    """读白名单目录（private/记忆/ 或 tmp/）内的文本文件（前 max_chars 字符，上限 30000）。防穿越。"""
+    fp = _sandbox_path(rel_path, must_exist=True)
+    mc = max(200, min(int(max_chars or 8000), 30000))
+    try:
+        with open(fp, 'r', encoding='utf-8-sig', errors='replace') as f:
+            return f.read(mc)
+    except OSError as e:
+        return json.dumps({'ok': False, 'err': str(e)}, ensure_ascii=False)
+
+
+@mcp.tool
+def zf_ext_register(name: str, description: str = '', spec: str = '') -> str:
+    """提交「新技能包建议」：落盘 private/记忆/技能包建议/<安全名>.md（不自动生效，仅提案留痕，
+    供维护者审阅后手动转正）。name 仅字母数字中文下划线连字符；spec 为建议的工具/流程描述。"""
+    safe = re.sub(r'[^A-Za-z0-9_\-\u4e00-\u9fff]', '_', (name or '').strip())[:40]
+    if not safe:
+        return json.dumps({'ok': False, 'err': 'name 必填'}, ensure_ascii=False)
+    d = os.path.join(ROOT, 'private', '记忆', '技能包建议')
+    os.makedirs(d, exist_ok=True)
+    fp = os.path.join(d, safe + '.md')
+    if os.path.exists(fp):
+        return json.dumps({'ok': False, 'err': '同名建议已存在: ' + safe}, ensure_ascii=False)
+    body = '# 技能包建议：%s\n\n- 提案时间: %s\n- 描述: %s\n- 工具/流程建议: %s\n- 状态: 待人工审阅（MCP 提案通道，未自动生效）\n' % (
+        safe, __import__('time').strftime('%Y-%m-%d %H:%M:%S'), (description or '')[:300], (spec or '')[:3000])
+    with open(fp, 'w', encoding='utf-8') as f:
+        f.write(body)
+    return json.dumps({'ok': True, 'file': os.path.relpath(fp, ROOT), 'status': 'proposal_saved'},
+                      ensure_ascii=False)
+
+
+@mcp.tool
+def zf_plugins() -> str:
+    """列内核插件清单（id/名称/状态/版本/error）。走扩展总线只读路由（不经管理 token 闸门）。"""
+    return _zf_get('/api/ext/bus/plugins')
 
 
 if __name__ == '__main__':

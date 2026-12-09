@@ -10,6 +10,16 @@
 实现：HTTP Range 分段并发（默认 8 线程），预分配文件，各线程写自己的段，
 断点续传：.zfpart 状态文件保存各段已下字节，重试 start 相同 url 自动续传。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import json
 import time
@@ -28,8 +38,31 @@ except ImportError:
     _DL_SSL_CTX = None
 
 
+def _dl_egress_check(url):
+    """【fix3#P0-11-03 2026-12-04 bravo】下载器出域闸（P0#11 闸③）。
+    kill_switch 开 / 策略 deny / 敏感扫描命中 → 抛 URLError 拦截。
+    闸 import 失败降级放行；闸调用异常 fail-closed（与闸①②同策略）。"""
+    try:
+        from egress_gate import check as _eg_check
+    except Exception:
+        return
+    try:
+        _eg = _eg_check('download', 'outbound', url, actor='mixin_download')
+        if _eg.get('decision') == 'block':
+            # 【2026-12-05 透传】同 update_checker：改透传闸门 reason+hits，区分真实拦截原因
+            raise urllib.error.URLError('egress blocked: %s (hits=%s)' % (
+                _eg.get('reason') or 'unknown', ','.join(_eg.get('hits') or []) or '-'))
+    except urllib.error.URLError:
+        raise
+    except Exception:
+        raise urllib.error.URLError('egress blocked: gate check failed (fail-closed)')
+
+
 def _dl_urlopen(req, timeout):
-    """带 certifi CA 的 urlopen（修复 CERTIFICATE_VERIFY_FAILED：本机 Python 无系统 CA）"""
+    """带 certifi CA 的 urlopen（修复 CERTIFICATE_VERIFY_FAILED：本机 Python 无系统 CA）。
+    【fix3#P0-11-03】接出域闸：下载器是用户任意 URL 直连面，在唯一出口函数拦。
+    """
+    _dl_egress_check(getattr(req, 'full_url', ''))
     if _DL_SSL_CTX is not None and (req.full_url or '').startswith('https'):
         return urllib.request.urlopen(req, timeout=timeout, context=_DL_SSL_CTX)
     return urllib.request.urlopen(req, timeout=timeout)
@@ -150,8 +183,8 @@ class _DlTask:
             with open(self.part + '.json', 'w', encoding='utf-8') as f:
                 json.dump({'url': self.url, 'total': self.total,
                            'segs': self._segs}, f)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_download.py:L153", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _load_state(self):
         try:
@@ -159,8 +192,8 @@ class _DlTask:
                 st = json.load(f)
             if st.get('url') == self.url and st.get('total'):
                 return st
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_download.py:L162", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         return None
 
     # ---------- 速度统计 ----------
@@ -236,8 +269,8 @@ class _DlTask:
             for ext in ('.json',):
                 try:
                     os.remove(self.part + ext)
-                except OSError:
-                    pass
+                except OSError as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_download.py:L239", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             self.status = 'done'
             self.finished = time.time()
             self.speed = 0
@@ -293,8 +326,8 @@ class _DlTask:
             finally:
                 try:
                     resp.close()
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_download.py:L296", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
 class MixinDownload(MixinBase):

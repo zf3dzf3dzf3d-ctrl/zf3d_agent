@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: DELETE 分发（自动拆分自 mixin_dispatch.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 import time
 from routes.mixin_base import MixinBase
@@ -23,6 +33,13 @@ class MixinDispatchDelete(MixinBase):
             return
         parsed = urlparse(self.path)
         path = parsed.path
+        # 【架构攻坚 2026-12-07 alpha】接通注册表分发（与 do_POST/do_GET 侧同款契约）：
+        # 安全序言（_drain_body/_check_origin/token）之后、巨链之前先查注册表，
+        # 命中即消费；未命中回落残留 if-elif 链，行为零变化。
+        from routes.dispatcher import dispatch_delete, ensure_loaded
+        ensure_loaded()
+        if dispatch_delete(self, path, parsed):
+            return
 
         # ===== 备份管理：删除快照 =====
         if path.startswith('/api/backup/delete/'):
@@ -31,10 +48,6 @@ class MixinDispatchDelete(MixinBase):
             return
 
         # ===== 工作区 JSON：删除 =====
-        if path == '/api/workspace/delete':
-            self._handle_workspace_delete()
-            return
-
         # ===== 监控队列删除（标记已处理锛?=====
         if path.startswith('/api/monitor/poll/'):
             chat_id = parse_qs(parsed.query).get('chat_id', [''])[0]
@@ -92,8 +105,8 @@ class MixinDispatchDelete(MixinBase):
                     try:
                         cur.execute('INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
                                     ('node_tombstone:' + node_id, str(now_ms), now_ms))
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/api_dispatch_delete.py:L95", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     conn.commit()
                     result = {'ok': True, 'deleted': cur.rowcount}
 

@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """
 朱峰智能体无限 - SQLite 数据服务（引导入口，瘦身后 ≤300 行）
-纯 Python 标准库实现,无第三方依赖。
+核心以 Python 标准库实现；第三方依赖清单见 requirements.txt（新机部署先
+pip install -r requirements.txt，2026-11-23 起含 flask/psutil/fastmcp 等）。
 
 端口: 默认 8558(private/port.json 可覆盖)
 数据: private/db/zf3d_canvas.db
@@ -69,7 +70,7 @@ if __name__ == '__main__':
         # 崩溃取证：traceback 同时落盘到 server/crash.log（控制台窗口可能被随手关掉，
         # 用户贴报错时也常漏掉上方的 traceback，落盘后任何崩溃原因都可追溯）
         try:
-            _crash_log = os.path.join(BASE_DIR, 'server', 'crash.log')
+            _crash_log = os.path.join(BASE_DIR, 'server', 'logs', 'crash.log')  # 治理20261206：日志统一入 logs/
             with open(_crash_log, 'a', encoding='utf-8') as _f:
                 _f.write('\n==== %s (PID %s) ====\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), os.getpid()))
                 traceback.print_exc(file=_f)

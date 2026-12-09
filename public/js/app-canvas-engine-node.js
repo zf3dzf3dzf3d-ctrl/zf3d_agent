@@ -131,8 +131,8 @@
       '<span style="flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:.9">游戏引擎 · engine2d</span>' +
       '<button data-act="reload" title="刷新" style="_btn">↻</button>' +
       '<button data-act="pop"   title="新窗口打开" style="_btn">↗</button>' +
-      '<button data-act="max"   title="最大化（双击标题栏同样生效）" style="_btn">□</button>' +
-      '<button data-act="close" title="关闭" style="_btn">✕</button>';
+      '<button data-act="max"   title="最大化（双击标题栏同样生效）" style="_btn"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" style="display:block;margin:auto"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg></button>' +
+      '<button data-act="close" title="关闭" style="_btn"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" style="display:block;margin:auto"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>';
     bar.innerHTML = bar.innerHTML.replace(/_btn/g,
       'height:22px;min-width:22px;padding:0 4px;border:1px solid #3a4150;background:transparent;' +
       'color:#c8ceda;border-radius:5px;cursor:pointer;font-size:12px;line-height:1;');
@@ -359,6 +359,7 @@
    * 这里关闭对应的引擎节点（按事件源 iframe 匹配）。 */
   window.addEventListener('message', function (ev) {
     try {
+      if (ev.origin !== location.origin) return; // 【P0安全】仅接受同源消息，防跨源伪造关闭指令
       var d = ev.data;
       if (!d || d.type !== 'engine-node:close') return;
       for (var i = _nodes.length - 1; i >= 0; i--) {

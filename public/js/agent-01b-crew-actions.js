@@ -282,7 +282,7 @@
            style.left 由拖拽模块直接写入，最可靠。两源相差 >1500 时以 style.left 为准 */
         var _stL = parseFloat(chat.el && chat.el.style.left), _stT = parseFloat(chat.el && chat.el.style.top);
         if (isFinite(_stL) && isFinite(_stT) && (isNaN(_srcL) || isNaN(_srcT) || Math.abs(_srcL - _stL) + Math.abs(_srcT - _stT) > 1500)) {
-            console.log('[定位交叉校验] rect反算(', _srcL, _srcT, ') 与 style.left(', _stL, _stT, ') 不符，采用 style.left');
+            console.info('[定位交叉校验] rect反算与 style.left 偏差>1500px，采用 style.left');
             _srcL = _stL; _srcT = _stT;
         }
         if (isNaN(_srcL) || isNaN(_srcT)) {
@@ -310,10 +310,10 @@
         /* 【定位统一·右下角10,10】弃用习惯记忆（脏数据会致飞窗）：新窗固定在源窗右下角外10px */
         var _smOffW = Math.round((chat.el && chat.el.offsetWidth || 420) / _smScW);
         var _smOffH = Math.round((chat.el && chat.el.offsetHeight || 300) / _smScW);
-        var _tX = _srcL + _smOffW + 10;
-        var _tY = _srcT + _smOffH + 10;
+        var _tX = _srcL + _smOffW + 50;
+        var _tY = _srcT + _smOffH + 50;
         /* 【重叠修复】连续快速创建多个总结师时，同源同偏移会算出完全相同坐标导致两窗完全重叠。
-           落点已被占用则向右下级联 +48/+48，直到找到空位（最多级联 20 次） */
+           落点已被占用则向右下级联 +50/+50【2026-11-30 用户令「并排至少50px」原48改50】，直到找到空位（最多级联 20 次） */
         try {
             var _occupied = function (x, y) {
                 var boxes = (window.App && App.chatBoxes) || [];
@@ -325,7 +325,7 @@
                 return false;
             };
             var _cascade = 0;
-            while (_occupied(_tX, _tY) && _cascade < 20) { _tX += 48; _tY += 48; _cascade++; }
+            while (_occupied(_tX, _tY) && _cascade < 20) { _tX += 50; _tY += 50; _cascade++; }
         } catch (eCascade) {}
         if (typeof _tX !== 'number' || isNaN(_tX)) _tX = 120;
         if (typeof _tY !== 'number' || isNaN(_tY)) _tY = 120;
@@ -539,7 +539,7 @@
             }, 200);
         } catch (e) {}
         // 继承项目
-        var _inheritPid = chat.projectId || (typeof App !== 'undefined' && App._activeProjectId) || (typeof Store !== 'undefined' && Store.data && Store.data.activeProjectId) || '';
+        var _inheritPid = chat.projectId || null; /* 【圣旨令 2026-12-05】删除活动项目兜底：新窗归属只继承源对话自身绑定 */
         if (_inheritPid) {
             newChat.projectId = _inheritPid;
             for (var i = 0; i < Store.data.chatBoxes.length; i++) { if (Store.data.chatBoxes[i].id === newChat.id) { Store.data.chatBoxes[i].projectId = _inheritPid; break; } }
@@ -660,7 +660,7 @@
             xhr.timeout = 30000;
             xhr.onload = function() {
                 var res = {};
-                try { res = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+                try { res = JSON.parse(xhr.responseText || '{}'); } catch (e) { console.warn('[客观复核] 响应非 JSON status=' + xhr.status); } // 【fix2#234】空 catch 收敛：解析失败有迹可循
                 self._objectiveVerifySend(box, chat, {
                     projPath: _projPath, userQ: _lastRealUserQ, aiReply: _lastAssistant,
                     recentQs: _recentQs, recentAs: _recentAs,
@@ -752,7 +752,7 @@
         var cx = canvasArea ? canvasArea.clientWidth / 2 : window.innerWidth / 2;
         var cy = canvasArea ? canvasArea.clientHeight / 2 : window.innerHeight / 2;
         /* 【定位简化·v4】审核员新窗固定出现在源对话右下 90px（相对策划师再错开 30px），
-           同批多窗依次 +42px 阶梯错开；不再扇形/位置记忆/拖拽继承，位置永远跟随源对话 */
+           同批多窗依次 +50px 阶梯错开【2026-11-30 用户令「并排至少50px」原42改50】；不再扇形/位置记忆/拖拽继承，位置永远跟随源对话 */
         var _qIdx = 0;
         try { _qIdx = Math.max(0, ((window.ZFSwarm && window.ZFSwarm.nextIdxFor) ? window.ZFSwarm.nextIdxFor(chat.id, 'qc') : 1) - 1); } catch (eQIdx) {}
         // 【2026 修复】_srcL/_srcT 未定义导致 ReferenceError：与 1830 行同口径，从源对话画布位置解析
@@ -781,7 +781,7 @@
            style.left 由拖拽模块直接写入，最可靠。两源相差 >1500 时以 style.left 为准 */
         var _stL = parseFloat(chat.el && chat.el.style.left), _stT = parseFloat(chat.el && chat.el.style.top);
         if (isFinite(_stL) && isFinite(_stT) && (isNaN(_srcL) || isNaN(_srcT) || Math.abs(_srcL - _stL) + Math.abs(_srcT - _stT) > 1500)) {
-            console.log('[定位交叉校验] rect反算(', _srcL, _srcT, ') 与 style.left(', _stL, _stT, ') 不符，采用 style.left');
+            console.info('[定位交叉校验] rect反算与 style.left 偏差>1500px，采用 style.left');
             _srcL = _stL; _srcT = _stT;
         }
         if (isNaN(_srcL) || isNaN(_srcT)) {
@@ -804,14 +804,14 @@
         if (isNaN(_srcL)) _srcL = 0;
         if (isNaN(_srcT)) _srcT = 0;
         /* 【定位·习惯优先】审核员新窗优先放回用户上次拖拽到的位置（SpawnHabit 习惯记忆），
-           无习惯记录才用源窗右下 90px 默认，同批多窗依次 +42px 阶梯错开 */
+           无习惯记录才用源窗右下 50px 默认，同批多窗依次 +50px 阶梯错开【2026-11-30 用户令「并排至少50px」原90px/+42改50px/+50】 */
         var _qcX, _qcY;
         /* 【定位统一·右下角10,10】弃用习惯记忆（脏数据会致飞窗）：新窗固定在源窗右下角外10px，同批+42级联 */
         var _qcOffW = Math.round((chat.el && chat.el.offsetWidth || 420) / _sc0);
         var _qcOffH = Math.round((chat.el && chat.el.offsetHeight || 300) / _sc0);
         try { if (window._zfFocusActive && window.zfFocusMode && zfFocusMode.realPos) { var _frq = zfFocusMode.realPos(chat.id); var _scq = (window.App && typeof App.canvasScale === 'function') ? (App.canvasScale() || 1) : 1; if (_frq && _frq.w > 0) _qcOffW = Math.round(_frq.w / _scq); if (_frq && _frq.h > 0) _qcOffH = Math.round(_frq.h / _scq); } } catch (eFSq) {}
-        var _qcX = _srcL + _qcOffW + 10 + _qIdx * 20;
-        var _qcY = _srcT + _qcOffH + 10 + _qIdx * 20;
+        var _qcX = _srcL + _qcOffW + 50 + _qIdx * 50;
+        var _qcY = _srcT + _qcOffH + 50 + _qIdx * 50;
         if (typeof _qcX !== 'number' || isNaN(_qcX)) _qcX = 160;
         if (typeof _qcY !== 'number' || isNaN(_qcY)) _qcY = 160;
         if (!isFinite(_qcX)) _qcX = 160;
@@ -923,10 +923,7 @@
         } catch (e) {}
 
         // 2) 项目继承（原对话项目优先，其次当前活动项目；内存 + Store + DB 三处同步）
-        var _inheritPid = chat.projectId
-            || (typeof App !== 'undefined' && App._activeProjectId)
-            || (typeof Store !== 'undefined' && Store.data && Store.data.activeProjectId)
-            || '';
+        var _inheritPid = chat.projectId || null; /* 【圣旨令 2026-12-05】删除活动项目兜底：新窗归属只继承源对话自身绑定 */
         if (_inheritPid) {
             newChat.projectId = _inheritPid;
             for (var i = 0; i < Store.data.chatBoxes.length; i++) {
@@ -940,14 +937,18 @@
         // 3) 引擎 / 模型线路 / 模型ID覆盖 / 思考强度 / 压缩档位 / 工具分类 继承
         try {
             if (chat._engine) newChat._engine = String(chat._engine);
-            // 【模型继承】原对话的模型线路优先：createChatBox 可能因线路无效回退到习惯/默认模型，
-            // 这里强制对齐回原对话的线路，保证审核员用「上一个对话的模型」发起
-            if (chat.modelId && typeof Models !== 'undefined' && Models.get && Models.get(chat.modelId)) {
+            // 【模型继承·强制】审核员等子对话必须与原对话同引擎同模型 [审计修复·5-3]
+            // 原对话未选模型时：createChatBox 回退链=习惯→全局默认 → 允许（与用户全局设置一致）
+            if (!chat.modelId) {
+                Store.addLog('info', newChat.id, 'obj-verify',
+                    '子对话模型继承：原对话未选模型，保持默认回退链（习惯→全局默认）');
+            } else {
                 newChat.modelId = chat.modelId;
-            }
-            // 模型ID覆盖（模型强度对应的具体模型 ID）：无条件继承，与原对话保持一致
-            if (chat._modelIdOverride) {
-                newChat._modelIdOverride = String(chat._modelIdOverride);
+                // 模型ID覆盖（模型强度对应的具体模型 ID）一并强制对齐，防闸后模型不一致
+                if (chat._modelIdOverride) newChat._modelIdOverride = String(chat._modelIdOverride);
+                Store.addLog('info', newChat.id, 'obj-verify',
+                    '子对话模型继承：强制对齐原对话 线路=' + chat.modelId +
+                    (chat._modelIdOverride ? '，模型ID=' + String(chat._modelIdOverride) : ''));
             }
             // 思考强度（模型强度）：无条件继承（含空值=跟随线路默认，与原对话行为一致），
             // 避免 createChatBox 写入的初始档位与原对话不同

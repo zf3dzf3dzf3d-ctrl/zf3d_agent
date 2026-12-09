@@ -18,6 +18,9 @@ from util_log import get_logger
 log = get_logger('model_config')
 MODELS_FILE = os.path.join(BASE_DIR, 'public', 'config', 'models.json')
 API_KEYS_FILE = os.path.join(BASE_DIR, 'private', 'api_keys.json')
+# 【S-03 修复 2026-12-03】密钥—端点绑定私域影子：public models.json 可被 HTTP 直读改写，
+# 不再作为唯一绑定信任源；权威绑定存 private/model_bindings.json（HTTP 不可达）。
+BINDINGS_FILE = os.path.join(BASE_DIR, 'private', 'model_bindings.json')
 # 滚动备份目录收进私有区：public/ 是静态服务目录，backups 放公开区会随快照一起对外可达。
 # （2026-11-23 key审计Y1：历史备份虽经查无 key，但防复发统一收 private，旧目录已迁空并 404）
 MODELS_BACKUP_DIR = os.path.join(BASE_DIR, 'private', 'config_backups')
@@ -160,15 +163,27 @@ def hosts_for_names(names):
     """线路名集合 → 这些线路 baseUrl/endpoint 的主机集合（小写）。
 
     供代理的密钥—端点绑定：真实密钥只发给该线路自己配置的端点主机。
-    返回空集 = 绑定信息不存在，调用方按“不可绑定”处理（不还原密钥）。"""
+    返回空集 = 绑定信息不存在，调用方按“不可绑定”处理（不还原密钥）。
+
+    【S-03 修复 2026-12-03 charlie·私域影子绑定】原实现只读 public/config/models.json
+    ——该文件在静态服务目录，可被 HTTP 直读改写（审计 S-03：信任源可被推翻）。
+    修复=绑定锚点移入私域：save_models_config 每次保存时把 {name: [hosts]} 影子
+    写进 private/model_bindings.json（HTTP 不可达）；本函数改为「public 侧候选主机
+    必须命中私域影子」才入集合——被篡改的 public 条目引入的新主机不命中影子，
+    绑定失败=不还原密钥，方向安全（空集语义不变）。影子文件缺失时（老版本首次保存前）
+    回退纯 public 读法，保持向后兼容，首次保存后即受保护。
+    """
     hosts = set()
+    import urllib.parse
     data = _load_json(MODELS_FILE, {'models': []})
     models = data.get('models') if isinstance(data, dict) else None
     want = {str(n or '') for n in (names or ())}
+    bindings = _load_json(BINDINGS_FILE, {})
     if isinstance(models, list):
-        import urllib.parse
         for m in models:
             if isinstance(m, dict) and str(m.get('name') or '') in want:
+                nm = str(m.get('name') or '')
+                shadow = set(str(h).lower() for h in (bindings.get(nm) or []))
                 for f in ('baseUrl', 'endpoint', 'base_url', 'url'):
                     u = str(m.get(f) or '')
                     if u:
@@ -177,7 +192,13 @@ def hosts_for_names(names):
                         except ValueError:
                             h = None
                         if h:
-                            hosts.add(str(h).lower())
+                            h = str(h).lower()
+                            # 私域影子存在且非空 → 必须命中才收；影子缺失/为空 → 回退旧语义
+                            if shadow:
+                                if h in shadow:
+                                    hosts.add(h)
+                            else:
+                                hosts.add(h)
     return hosts
 
 
@@ -195,18 +216,16 @@ def find_key_by_tail(tail):
 
 
 def _save_keys_map(keys_map):
-    """写入 key 映射表（secure_store DPAPI 加密落盘，兼容降级）。"""
+    """写入 key 映射表（secure_store DPAPI 加密落盘）。
+    K5 修复（2026-11-26）：加密失败（非 Windows/DPAPI 异常）时【拒绝写盘】，
+    绝不回退为明文 JSON 落盘——原 fallback 是明文外泄窗口，已删除。"""
     try:
         import secure_store
         return secure_store.save_keys(API_KEYS_FILE, keys_map, _save_json, VERSION)
-    except Exception:
-        return _save_json(API_KEYS_FILE, {
-            '_meta': {
-                'version': VERSION,
-                'updated_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
-            },
-            'keys': keys_map,
-        })
+    except Exception as e:
+        # fail-closed：不写盘、不降级。密钥仍在内存，用户下次保存可重试。
+        log.warning('[model_config] DPAPI 加密失败，拒绝写入密钥（不降级明文）: %s', e)
+        return False
 
 
 def _normalize_model(m):
@@ -576,6 +595,33 @@ def save_models_config(payload):
     # 写入私有区
     if not _save_keys_map(keys_map):
         return False
+    # 【S-03 修复 2026-12-03 charlie】刷新密钥—端点绑定私域影子：{name: [host,...]}。
+    # 影子=当前公开区各线路真实端点主机的快照，hosts_for_names 用它校验 public 绑定。
+    # 影子写失败不阻断主流程（下一轮保存会补），只告警。
+    try:
+        _shadow = {}
+        for nm in public_models:
+            if not (isinstance(nm, dict) and nm.get('name')):
+                continue
+            _hs = set()
+            for f in ('baseUrl', 'endpoint', 'base_url', 'url'):
+                u = str(nm.get(f) or '')
+                if u:
+                    try:
+                        import urllib.parse as _up
+                        h = _up.urlparse(u).hostname
+                    except ValueError:
+                        h = None
+                    if h:
+                        _hs.add(str(h).lower())
+            if _hs:
+                _shadow[str(nm['name'])] = sorted(_hs)
+        _save_json(BINDINGS_FILE, _shadow)
+    except Exception as e:
+        try:
+            log.warning('[model_config][WARN] 绑定影子写盘失败（不影响主流程）: %r' % e)
+        except Exception:
+            pass
     return True
 
 

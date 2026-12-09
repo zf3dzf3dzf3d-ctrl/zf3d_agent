@@ -46,15 +46,15 @@ def _perf_log(tag, t0, ttfb=None):
             try:
                 if os.path.getsize(_PERF_LOG_PATH) > 5 * 1024 * 1024:
                     os.replace(_PERF_LOG_PATH, _PERF_LOG_PATH + '.1')
-            except Exception:
+            except OSError:
                 pass
             try:
                 with open(_PERF_LOG_PATH, 'a', encoding='utf-8') as f:
                     f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + line + '\n')
-            except Exception:
+            except OSError:
                 pass
         print(line)
-    except Exception:
+    except OSError:
         pass
 
 # ---------- 令 5.4.5 的 zf_identity / zf_channel_config 可导入（HMAC 身份票依赖） ----------
@@ -65,7 +65,8 @@ if _SERVER_DIR not in sys.path:
 # ---------- 识图/生图/视频 独立通道与费率（唯一配置点 zf_channel_config.py） ----------
 try:
     import zf_channel_config as ZFC
-except Exception:
+except ImportError:
+    # 配置模块缺失才降级 None（识图/生图/视频通道停用）；模块内部错误不再吞，启动期 fail-fast（delta 20261203 除Exception化）
     ZFC = None
 
 # 四级兜底：1) 环境变量 2) 程序根目录 private\zf3d.db（可写时） 3) %LOCALAPPDATA%（Program Files 无写权限时） 4) 站方服务器路径
@@ -78,7 +79,7 @@ def _resolve_db_path():
                 f.write('1')
             os.remove(probe)
             return True
-        except Exception:
+        except OSError:
             return False
 
     env = os.environ.get('AI_DB')
@@ -90,14 +91,15 @@ def _resolve_db_path():
         # 已存在则直接用（老数据优先）；不存在时须目录可写（Program Files 里非管理员不可写）
         if os.path.isfile(local) or _writable(os.path.dirname(local)):
             return local
-    except Exception:
+    except OSError:
         pass
     try:
         lad = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), '朱峰智能体无限', 'private')
         return os.path.join(lad, 'zf3d.db')
-    except Exception:
+    except OSError:
         pass
-    return r'E:\work\web\private\zf3d.db'
+    # 【D8 盘符债】末级兜底改仓库相对（原硬编码 E:\work\web，跨盘符迁移即断）
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'private', 'zf3d.db')
 
 DB_PATH = _resolve_db_path()
 # 主站库（充值余额唯一来源：users.token_balance）
@@ -120,8 +122,9 @@ def _dpapi_protect(plain: str) -> str:
         out = 'dpapi:' + base64.b64encode(ctypes.string_at(dout.pbData, dout.cbData)).decode('ascii')
         ctypes.windll.kernel32.LocalFree(dout.pbData)
         return out
-    except Exception:
-        return plain  # 非 Windows 等环境降级存明文（与旧行为一致）
+    except (OSError, ImportError, AttributeError, ValueError):
+        # 非 Windows（windll/wintypes 缺失=AttributeError/ValueError）或 DPAPI 失败 → 降级存明文（与旧行为一致）（delta 20261203 除Exception化）
+        return plain
 
 def _dpapi_unwrap(stored: str) -> str:
     if not stored or not stored.startswith('dpapi:'):
@@ -139,9 +142,10 @@ def _dpapi_unwrap(stored: str) -> str:
         out = ctypes.string_at(dout.pbData, dout.cbData).decode('utf-8')
         ctypes.windll.kernel32.LocalFree(dout.pbData)
         return out
-    except Exception:
-        return ''  # 解密失败（跨机器/换用户）→ 调用方走重发流程
-MAIN_DB = os.environ.get('AI_MAIN_DB', r'E:\work\web\private\zf3d.db')
+    except (OSError, ImportError, AttributeError, ValueError):
+        # 解密失败（跨机器/换用户/非 Windows）→ 调用方走重发流程（delta 20261203 除Exception化）
+        return ''
+MAIN_DB = os.environ.get('AI_MAIN_DB', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'private', 'zf3d.db'))  # 【D8 盘符债】默认兜底改仓库相对（原 E:\work\web）
 
 def _init_ai_tables(conn):
     """确保 AI 相关表存在（首次运行/新库自动建表，避免 OperationalError 导致统计全空）"""
@@ -191,9 +195,9 @@ CREATE INDEX IF NOT EXISTS idx_ai_usage_user_time ON ai_usage(user_id, created_a
             conn.execute('''DELETE FROM ai_accounts WHERE id NOT IN
                             (SELECT MIN(id) FROM ai_accounts GROUP BY user_id)''')
             conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_accounts_user ON ai_accounts(user_id)')
-        except Exception as _e:
+        except sqlite3.Error as _e:
             print(f'[ai_proxy] migrate unique(user_id): {_e}')
-    except Exception as e:
+    except sqlite3.Error as e:
         print(f'[ai_proxy] migrate ai_accounts: {e}')
     conn.commit()
 
@@ -220,7 +224,7 @@ _KEY_PATHS = [
 _KEY_FILE = next((p for p in _KEY_PATHS if os.path.exists(p)), _KEY_PATHS[0])
 try:
     _KEYS = json.load(open(_KEY_FILE, encoding='utf-8')) if os.path.exists(_KEY_FILE) else {}
-except Exception:
+except (OSError, ValueError):  # JSON 解析错（JSONDecodeError⊂ValueError）或文件读取失败 → 视为无密钥文件，走环境变量（delta 20261203 除Exception化）
     _KEYS = {}
 def _key(name):
     v = os.environ.get(name, '')
@@ -265,7 +269,7 @@ def _load_upstreams():
             if chs and mds:
                 c.update(mtime=mt, channels=chs, models=mds, loaded=now)
                 return c['channels'], c['models']
-    except Exception as e:
+    except (OSError, ValueError) as e:
         print('[ai_proxy] ai_upstreams.json 加载失败，用内置兜底:', e)
     return dict(_FALLBACK_CHANNELS), dict(_FALLBACK_MODELS)
 
@@ -297,7 +301,7 @@ def _zf_relay_auth():
         uid = str((st[2] if len(st) > 2 else '') or '')
         if not uid.isdigit():
             uid = ''
-    except Exception:
+    except Exception:  # 宽捕理由：登录态读取任何异常都不阻断鉴权兜底（治理v2措施3登记）
         pass
     _zf_relay_cache.update(t=now, key=key, uid=uid)
     return key, uid
@@ -369,7 +373,7 @@ _db_lock = threading.Lock()
 # ---------- 【安全加固 2026-11-23】跨站浏览器请求检测（与 server/security.py 同款逻辑） ----------
 # 场景：本机浏览器里恶意网页向本网关发起跨站请求（CSRF）。fetch 可用
 # Content-Type: text/plain 携带 JSON body 绕过 CORS 预检直打 /v1/chat/completions，
-# 而免令牌模式对回环来源直接放行（remote_addr=127.0.0.1），等于本地免费白嫖上游额度。
+# 而免令牌模式对回环来源直接放行（remote_addr=127.0.0.1），等于本地免费占用上游额度。
 # 浏览器跨站请求必带 Origin（fetch/XHR/表单），纯服务端/工具调用（requests/curl）
 # 两者皆无，据此拦截；主站服务端互调（无这些头）与 UI 本机页面（回环 Origin）
 # 均不受影响。
@@ -399,11 +403,21 @@ def db():
 # 启动时确保 AI 表存在
 try:
     _c = db(); _init_ai_tables(_c); _c.close()
-except Exception as _e:
+except sqlite3.Error as _e:
     print('[ai_proxy] init tables warn:', _e)
+
+def _FALLBACK_PRICING(model):
+    """【v41 修复】fresh install 计费库为空（ai_proxy.db 不随包）时 get_pricing 全 miss
+    → L580 直接 400「模型未开放」→ 前端映射 502（用户服务器 502 实锤根因）。
+    本地部署为免计费模式（L582 注释佐证），miss 时回退内置默认价目，不再 400。"""
+    return {'model': model, 'price_prompt': 0.0, 'price_completion': 0.0,
+            'enabled': 1, '_fallback': True}
 
 def get_pricing(conn, model):
     r = conn.execute('SELECT * FROM ai_pricing WHERE model=? AND enabled=1', (model,)).fetchone()
+    if r is None:
+        print(f'[ai_proxy] pricing miss for {model} -> builtin fallback (v41)')
+        return _FALLBACK_PRICING(model)
     return r
 
 def auth_token(token, ip):
@@ -437,6 +451,7 @@ def _charge(user, model, cost, pt, ct, ip):
     """按次扣费：生图/视频/识图等定额计费，不走 token 公式"""
     # 【免令牌模式】本地免费用户不扣费：跳过主站 users 表 UPDATE（防 user_id=0 误扣/崩 500），仅记 usage 统计
     if user.get('free'):
+        _free_daily_add(ip, cost)  # 【P0#26】按次计费同样计入免费配额点数
         conn = db()
         try:
             conn.execute('INSERT INTO ai_usage(user_id,model,prompt_tokens,completion_tokens,cost,balance_after,source_ip) VALUES(?,?,?,?,?,?,?)',
@@ -452,7 +467,7 @@ def _charge(user, model, cost, pt, ct, ip):
             mconn.execute('UPDATE users SET token_balance = token_balance - ? WHERE user_id=?', (cost, user['user_id']))
             bal = mconn.execute('SELECT token_balance FROM users WHERE user_id=?', (user['user_id'],)).fetchone()['token_balance']
             mconn.execute('COMMIT')
-        except Exception:
+        except sqlite3.Error:
             mconn.execute('ROLLBACK')
             mconn.close()
             raise
@@ -467,6 +482,31 @@ def _charge(user, model, cost, pt, ct, ip):
     return bal
 
 
+# ---------- 【P0#26】本地免费用户每日用量上限（防回环免令牌无限量消耗上游配额） ----------
+# 免令牌放行不等于无限量：本地免费流量按「点数」计（chat 按 pt+ct，按次计费另加定额 cost），
+# 超 ZF_FREE_DAILY_TOKENS（默认 20 万点/日/IP）即拒绝，次日自动重置。内存态即可：
+# proxy 重启清零属可接受语义（防的是日常滥用，不是记账）。
+_FREE_DAILY_LIMIT = int(os.environ.get('ZF_FREE_DAILY_TOKENS', '200000') or 200000)
+_free_daily_lock = threading.Lock()
+_free_daily = {}  # (date_str, ip) -> used_points
+
+def _free_daily_add(ip, points):
+    if points <= 0:
+        return
+    k = (time.strftime('%Y-%m-%d'), ip or '')
+    with _free_daily_lock:
+        if len(_free_daily) > 512:  # 日期翻转清理，防 dict 无限膨胀
+            today = k[0]
+            for kk in [x for x in _free_daily if x[0] != today]:
+                _free_daily.pop(kk, None)
+        _free_daily[k] = _free_daily.get(k, 0) + points
+
+def _free_daily_exceeded(ip):
+    k = (time.strftime('%Y-%m-%d'), ip or '')
+    with _free_daily_lock:
+        return _free_daily.get(k, 0) >= _FREE_DAILY_LIMIT
+
+
 def _trusted_ip():
     """仅当请求来自本机回环（可信代理）时才采纳 X-Real-IP，否则用 remote_addr，防外网伪造。"""
     ra = request.remote_addr or ''
@@ -476,9 +516,12 @@ def _trusted_ip():
 
 def _local_free_user():
     """【免令牌模式】本地/回环请求不再需要 zfai_ 令牌与余额，直接放行为本地免费用户。
-    朱峰大模型的计费与管理由外网（云端）负责，本地不做令牌签发与余额校验。"""
+    朱峰大模型的计费与管理由外网（云端）负责，本地不做令牌签发与余额校验。
+    【P0#26】免令牌≠无限量：本地免费流量受每日点数上限约束（防回环被脚本刷爆上游配额）。"""
     ra = request.remote_addr or ''
     if ra in ('127.0.0.1', '::1', 'localhost'):
+        if _free_daily_exceeded(ra):
+            return None  # 超限：拒绝免费放行（带令牌的正常用户不受影响）
         return {'user_id': 0, 'username': 'local_free', 'balance': 1, 'free': True}
     return None
 
@@ -497,7 +540,8 @@ def _require_user():
 
 # 健康探活：返回版本标记，供 server.py 识别 8787 端口上的进程
 # 是否为本项目 ai_proxy（区分旧版本/陌生进程抢占端口的情况）
-ZF_PROXY_HEALTH = {'ok': True, 'service': 'zf-ai-proxy', 'ver': 3}
+ZF_PROXY_HEALTH = {'ok': True, 'service': 'zf-ai-proxy', 'ver': 3,
+                'root': __file__}  # v39: root=本网关文件绝对路径，归属指纹
 
 @app.route('/health')
 @app.route('/v1/health')
@@ -529,7 +573,7 @@ def chat():
                 _uid = _res[0] if isinstance(_res, tuple) else _res
                 if _uid:
                     user = {'user_id': int(_uid), 'username': f'zf_idt_{_uid}', 'balance': 1}
-        except Exception:
+        except Exception:  # 宽捕理由：令牌校验失败按未登录兜底（治理v2措施3登记）
             pass
     if not user:
         return jsonify({'error': {'message': 'API Key 不对：本机请求可免令牌直连；外网请求请使用云端签发的令牌', 'type': 'auth_error'}}), 401
@@ -585,7 +629,7 @@ def chat():
                 _rk2, _ru2 = _zf_relay_auth()
                 if _ru2:
                     headers['X-ZF-User'] = str(_ru2)
-            except Exception:
+            except Exception:  # 宽捕理由：鉴权头注入不阻断代理主链（治理v2措施3登记）
                 pass
         acquired = _sem.acquire(timeout=20)
         if not acquired:
@@ -603,14 +647,14 @@ def chat():
                     _t_up = time.time()
                     resp = _http.post(ch['url'], json=p_body, headers=headers, timeout=(10, 180))
                     _perf_log(f'chat.sync {ch_name}', t0, time.time())
-            except Exception as e:
+            except http.RequestException as e:
                 last_err = f'{ch_name}: {e}'
                 tried.append(last_err)
                 _mark_fail(ch_name)
                 try:
                     if resp is not None:
                         resp.close()
-                except Exception:
+                except Exception:  # 宽捕理由：resp 清理兜底不掩盖原始错误（治理v2措施3登记）
                     pass
                 resp = None
                 continue
@@ -622,7 +666,7 @@ def chat():
                 try:
                     if resp is not None:
                         resp.close()
-                except Exception:
+                except Exception:  # 宽捕理由：resp 清理兜底不掩盖原始错误（治理v2措施3登记）
                     pass
                 resp = None
                 continue
@@ -651,10 +695,12 @@ def chat():
             conn.execute('INSERT INTO ai_usage(user_id,model,prompt_tokens,completion_tokens,cost,balance_after,source_ip) VALUES(?,?,?,?,?,?,?)',
                          (user['user_id'], model, pt, ct, cost, 0, ip))
             conn.execute('COMMIT')
-        except Exception:
+        except sqlite3.Error:
             conn.execute('ROLLBACK')
         finally:
             conn.close()
+    if user.get('free'):
+        _free_daily_add(ip, int(pt or 0) + int(ct or 0))  # 【P0#26】免费流量计点
     return jsonify(data)
 
 def _proxy_stream(user, model, resp, ip, t0):
@@ -677,13 +723,13 @@ def _proxy_stream(user, model, resp, ip, t0):
                         u = d.get('usage')
                         if u:
                             pt, ct = u.get('prompt_tokens', 0), u.get('completion_tokens', 0)
-                    except Exception:
+                    except Exception:  # 宽捕理由：流式 usage 统计失败不影响转发（治理v2措施3登记）
                         pass
                 yield (line + '\n\n').encode('utf-8')
         finally:
             try:
                 resp.close()
-            except Exception:
+            except Exception:  # 宽捕理由：resp 清理兜底不掩盖原始错误（治理v2措施3登记）
                 pass
             conn = db()
             cost = calc_cost(conn, model, pt, ct) or 0
@@ -694,10 +740,12 @@ def _proxy_stream(user, model, resp, ip, t0):
                     conn.execute('INSERT INTO ai_usage(user_id,model,prompt_tokens,completion_tokens,cost,balance_after,source_ip) VALUES(?,?,?,?,?,?,?)',
                                  (user['user_id'], model, pt, ct, cost, 0, ip))
                     conn.execute('COMMIT')
-                except Exception:
+                except sqlite3.Error:
                     conn.execute('ROLLBACK')
                 finally:
                     conn.close()
+            if user.get('free'):
+                _free_daily_add(ip, int(pt or 0) + int(ct or 0))  # 【P0#26】流式免费流量计点
 
     return app.response_class(gen(), 200, {
         'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
@@ -725,7 +773,7 @@ def image_gen():
     try:
         resp = http.post(ch['baseUrl'].rstrip('/') + ch['createUrl'], json=p_body,
                          headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}, timeout=300)
-    except Exception as e:
+    except http.RequestException as e:
         return jsonify({'error': {'message': f'生图渠道连接失败: {e}', 'type': 'upstream_error'}}), 502
     if resp.status_code != 200:
         return app.response_class(resp.content, resp.status_code, {'Content-Type': 'application/json'})
@@ -757,7 +805,7 @@ def video_create():
     try:
         resp = http.post(ch['baseUrl'].rstrip('/') + ch['createUrl'], json=p_body,
                          headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}, timeout=120)
-    except Exception as e:
+    except http.RequestException as e:
         return jsonify({'error': {'message': f'视频渠道连接失败: {e}', 'type': 'upstream_error'}}), 502
     return app.response_class(resp.content, resp.status_code, {'Content-Type': 'application/json'})
 
@@ -780,7 +828,7 @@ def _charged_tasks_add(task_id):
                     cur = json.load(f)
                 if not isinstance(cur, list):
                     cur = []
-            except Exception:
+            except (OSError, ValueError):
                 cur = []
             if str(task_id) not in cur:
                 cur.append(str(task_id))
@@ -789,7 +837,7 @@ def _charged_tasks_add(task_id):
                 with open(_tmp, 'w', encoding='utf-8') as f:
                     json.dump(cur, f)
                 os.replace(_tmp, _charged_tasks_file)
-        except Exception:
+        except (OSError, ValueError):
             pass
 
 
@@ -798,7 +846,7 @@ def _charged_tasks_has(task_id):
         with open(_charged_tasks_file, 'r', encoding='utf-8') as f:
             cur = json.load(f)
         return isinstance(cur, list) and str(task_id) in cur
-    except Exception:
+    except (OSError, ValueError):
         return False
 
 
@@ -813,7 +861,7 @@ def video_query(task_id):
     try:
         resp = http.get(ch['baseUrl'].rstrip('/') + ch['queryUrl'].replace('{task_id}', task_id),
                         headers={'Authorization': f'Bearer {api_key}'}, timeout=60)
-    except Exception as e:
+    except http.RequestException as e:
         return jsonify({'error': {'message': f'视频渠道连接失败: {e}', 'type': 'upstream_error'}}), 502
     if resp.status_code == 200:
         data = resp.json()
@@ -827,7 +875,7 @@ def video_query(task_id):
                 import re as _re
                 m = _re.search(r'(\d+)s', c)
                 if m: dur = int(m.group(1))
-            except Exception:
+            except Exception:  # 宽捕理由：时长解析失败走默认时长（治理v2措施3登记）
                 pass
             dur = min(max(dur, 1), ch.get('max_duration_seconds', 10))
             rate = ZFC.calc_cost('video', dur)[0]
@@ -850,7 +898,7 @@ def _issue_identity():
         return jsonify({'error': 'forbidden'}), 403
     try:
         import zf_identity as _zfi
-    except Exception:
+    except ImportError:
         _zfi = None
     if _zfi is None:
         return jsonify({'error': 'zf_identity missing'}), 500
@@ -860,7 +908,7 @@ def _issue_identity():
     data = request.get_json(silent=True) or {}
     try:
         uid = int(data.get('user_id') or 0)
-    except Exception:
+    except (TypeError, ValueError):
         uid = 0
     if uid <= 0:
         return jsonify({'error': 'user_id required'}), 400
@@ -876,24 +924,24 @@ def _issue_identity():
             try:
                 trow = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users') LIMIT 1").fetchone()
                 has_users = bool(trow)
-            except Exception:
+            except sqlite3.Error:
                 has_users = False
             if has_users:
                 try:
                     row = conn.execute('SELECT id FROM users WHERE id=? LIMIT 1', (uid,)).fetchone()
-                except Exception:
+                except sqlite3.Error:
                     row = None
                 if not row:
                     try:
                         row = conn.execute('SELECT user_id FROM users WHERE user_id=? LIMIT 1', (uid,)).fetchone()
-                    except Exception:
+                    except sqlite3.Error:
                         row = None
                 if not row:
                     _zfi.audit('issue_identity_reject', uid=uid, reason='user_not_in_local_db')
                     return jsonify({'error': 'unknown user'}), 404
         finally:
             conn.close()
-    except Exception as e:
+    except sqlite3.Error as e:
         return jsonify({'error': 'db check failed: %s' % e}), 500
     ticket = _zfi.sign_identity(uid)
     if not ticket:
@@ -914,7 +962,7 @@ def issue_ticket_public():
         return jsonify({'error': 'forbidden'}), 403
     try:
         import zf_identity as _zfi
-    except Exception:
+    except Exception:  # 宽捕理由：身份模块缺失按校验失败返回（治理v2措施3登记）
         return jsonify({'ok': False, 'error': 'zf_identity missing'}), 500
     try:
         import sqlite3 as _sq
@@ -926,14 +974,14 @@ def issue_ticket_public():
         finally:
             conn.close()
         login = json.loads(row[0]) if row and row[0] else None
-    except Exception:
+    except (sqlite3.Error, OSError):
         return jsonify({'ok': False, 'error': 'db_error'}), 500
     if not login or not login.get('success'):
         return jsonify({'ok': False, 'error': 'not_login'}), 401
     uid = login.get('user_id') or (login.get('data') or {}).get('user_id')
     try:
         uid = int(uid or 0)
-    except Exception:
+    except (TypeError, ValueError):
         uid = 0
     if uid <= 0:
         return jsonify({'ok': False, 'error': 'not_login'}), 401
@@ -948,15 +996,8 @@ def issue_ticket_public():
 
 @app.route('/internal/issue_token', methods=['POST'])
 def issue_token():
-    if request.remote_addr not in ('127.0.0.1', '::1'):
+    if not _internal_auth():
         return jsonify({'error': 'forbidden'}), 403
-    try:
-        import zf_identity as _zfi
-    except Exception:
-        _zfi = None
-    if _zfi is not None and not _zfi.internal_auth_ok(request.headers):
-        _zfi.audit('internal_unauth', path=request.path, ip=request.remote_addr or '')
-        return jsonify({'error': 'forbidden: missing X-ZF-Internal'}), 403
     d = request.get_json(force=True)
     uid = int(d['user_id'])
     token = 'zfai_' + secrets.token_urlsafe(32)
@@ -974,15 +1015,8 @@ def issue_token():
 @app.route('/internal/get_token', methods=['POST'])
 def get_token():
     """幂等取令牌：已有则直接返回明文，没有才新发。供网站登录即用免粘贴。"""
-    if request.remote_addr not in ('127.0.0.1', '::1'):
+    if not _internal_auth():
         return jsonify({'error': 'forbidden'}), 403
-    try:
-        import zf_identity as _zfi
-    except Exception:
-        _zfi = None
-    if _zfi is not None and not _zfi.internal_auth_ok(request.headers):
-        _zfi.audit('internal_unauth', path=request.path, ip=request.remote_addr or '')
-        return jsonify({'error': 'forbidden: missing X-ZF-Internal'}), 403
     d = request.get_json(force=True)
     uid = int(d['user_id'])
     conn = db()
@@ -1004,27 +1038,30 @@ def stats():
         return jsonify({'error': 'forbidden'}), 403
     try:
         import zf_identity as _zfi
-    except Exception:
-        _zfi = None
-    if _zfi is not None and not _zfi.internal_auth_ok(request.headers):
+    except ImportError:
+        # 【P1#17 补 2026-12-04 alpha车道】/internal/stats 与 get_token/issue_token 同口径
+        # fail-closed：身份模块缺失时拒绝（原 _zfi=None 跳过鉴权=任何本机进程可查任意
+        # 用户用量/余额统计）。
+        return jsonify({'error': 'zf_identity missing'}), 500
+    if not _zfi.internal_auth_ok(request.headers):
         _zfi.audit('internal_unauth', path=request.path, ip=request.remote_addr or '')
         return jsonify({'error': 'forbidden: missing X-ZF-Internal'}), 403
     d = request.get_json(force=True, silent=True) or {}
     try:
         uid = int(d.get('user_id', 0))
-    except Exception:
+    except (TypeError, ValueError):
         uid = 0
     diag = ''
     try:
         conn = db()
-    except Exception as e:
+    except sqlite3.Error as e:
         return jsonify({'balance': 0, 'total': {'calls': 0, 'cost': 0.0},
                         'today': {'calls': 0, 'cost': 0.0}, 'daily': [], 'models': [],
                         'usage': [], 'diag': 'db-open:' + type(e).__name__})
     if uid <= 0:
         try:
             conn.close()
-        except Exception:
+        except Exception:  # 宽捕理由：conn 关闭兜底不影响响应（治理v2措施3登记）
             pass
         return jsonify({'balance': 0, 'total': {'calls': 0, 'cost': 0.0},
                         'today': {'calls': 0, 'cost': 0.0}, 'daily': [], 'models': [],
@@ -1037,7 +1074,7 @@ def stats():
             balance = round(macc['token_balance'], 2) if macc and macc['token_balance'] is not None else 0
         finally:
             mc.close()
-    except Exception as e:
+    except sqlite3.Error as e:
         balance = 0
         diag = 'maindb:' + type(e).__name__
     total = {'calls': 0, 'cost': 0.0}
@@ -1075,18 +1112,18 @@ def stats():
                                FROM ai_usage WHERE user_id=? AND created_at >= datetime('now','localtime','-30 days')
                                GROUP BY model ORDER BY cost DESC""", (uid,)).fetchall()
         models = [dict(m) for m in models]
-    except Exception:
+    except sqlite3.Error:
         pass
     hourly = []
     try:
         hrs = conn.execute("SELECT substr(created_at,12,2) h, COUNT(*) c, ROUND(SUM(cost),2) s FROM ai_usage WHERE user_id=? AND date(created_at)=date('now','localtime') GROUP BY h", (uid,)).fetchall()
         hmap = {int(x['h']): x for x in hrs}
         hourly = [{'h': i, 'calls': (hmap[i]['c'] if i in hmap else 0), 'cost': ((hmap[i]['s'] or 0) if i in hmap else 0)} for i in range(24)]
-    except Exception:
+    except sqlite3.Error:
         pass
     try:
         conn.close()
-    except Exception:
+    except Exception:  # 宽捕理由：conn 关闭兜底不影响响应（治理v2措施3登记）
         pass
     return jsonify({'balance': balance, 'total': total, 'today': today, 'daily': daily, 'hourly': hourly, 'models': models, 'usage': [dict(r) for r in usage], 'diag': diag or None})
 
@@ -1094,13 +1131,10 @@ def stats():
 def recharge():
     if request.remote_addr not in ('127.0.0.1', '::1'):
         return jsonify({'error': 'forbidden'}), 403
-    try:
-        import zf_identity as _zfi
-    except Exception:
-        _zfi = None
-    if _zfi is not None and not _zfi.internal_auth_ok(request.headers):
-        _zfi.audit('internal_unauth', path=request.path, ip=request.remote_addr or '')
-        return jsonify({'error': 'forbidden: missing X-ZF-Internal'}), 403
+    # 【P1#17 补 2026-12-04 alpha车道】改余额写操作，与 get_token 同口径收编
+    # _internal_auth()（fail-closed：模块缺失一律拒绝，不再 _zfi=None 跳过鉴权）。
+    if not _internal_auth():
+        return jsonify({'error': 'forbidden'}), 403
     d = request.get_json(force=True)
     uid, credits = int(d['user_id']), float(d['credits'])
     conn = db()
@@ -1110,13 +1144,20 @@ def recharge():
     return jsonify({'ok': True})
 
 def _internal_auth():
+    """【P0#17 fail-closed】内部接口鉴权：本机回环 + X-ZF-Internal 双条件。
+    zf_identity 模块缺失/损坏时一律拒绝（fail-closed），不再「本机直通放行」——
+    明文会员令牌可经 /internal/get_token 取回，fail-open 等于把保险箱门焊死在墙上。"""
     if request.remote_addr not in ('127.0.0.1', '::1'):
         return False
     try:
         import zf_identity as _zfi
-    except Exception:
-        return True
-    if _zfi is not None and not _zfi.internal_auth_ok(request.headers):
+    except Exception:  # 模块缺失 → 拒绝（fail-closed，审计提示修复依赖）
+        try:
+            print('[ai_proxy] WARN: zf_identity missing, internal endpoints deny (fail-closed)')
+        except OSError:
+            pass
+        return False
+    if not _zfi.internal_auth_ok(request.headers):
         _zfi.audit('internal_unauth', path=request.path, ip=request.remote_addr or '')
         return False
     return True
@@ -1131,7 +1172,7 @@ def _get_balance_uid(uid):
                 return round(r['token_balance'] or 0, 2), 'active'
         finally:
             mc.close()
-    except Exception:
+    except sqlite3.Error:
         pass
     conn = db()
     try:
@@ -1150,7 +1191,7 @@ def internal_me():
     d = request.get_json(force=True, silent=True) or {}
     try:
         uid = int(d.get('user_id', 0))
-    except Exception:
+    except (TypeError, ValueError):
         uid = 0
     if uid <= 0:
         return jsonify({'balance': 0, 'status': 'none'})
@@ -1177,7 +1218,7 @@ def internal_deduct():
     try:
         uid = int(d.get('user_id', 0))
         cost = round(float(d.get('cost', 0)), 4)
-    except Exception:
+    except (TypeError, ValueError):
         return jsonify({'ok': False, 'error': 'bad_request'}), 400
     if uid <= 0 or cost < 0:
         return jsonify({'ok': False, 'error': 'bad_request'}), 400
@@ -1224,22 +1265,65 @@ _ADMIN_PW_FILE = os.path.join(_ADMIN_DIR, 'admin_password.txt')
 _ADMIN_LOG = os.path.join(_ADMIN_DIR, 'admin_audit.log')
 
 
-def _admin_password():
-    """首次访问自动生成管理密码并落盘（私盘 private/ 下，不进 git）。"""
+# ---------- 【P0#25】管理密码：只存 sha256 哈希，不再明文落盘 ----------
+# 兼容旧明文文件：读到非哈希格式（不以 sha256$ 开头）时自动迁移为哈希并覆写。
+_PW_PREFIX = 'sha256$'
+
+def _admin_password_hash():
+    """读取（必要时生成并迁移）管理密码哈希。文件里永远是 sha256$<hex> 格式。"""
     os.makedirs(_ADMIN_DIR, exist_ok=True)
     if not os.path.exists(_ADMIN_PW_FILE):
         pw = _secrets.token_urlsafe(12)
         with open(_ADMIN_PW_FILE, 'w', encoding='utf-8') as f:
-            f.write(pw)
+            f.write(_PW_PREFIX + hashlib.sha256(pw.encode()).hexdigest())
+        return hashlib.sha256(pw.encode()).hexdigest()
     with open(_ADMIN_PW_FILE, encoding='utf-8') as f:
-        return f.read().strip()
+        stored = f.read().strip()
+    if not stored.startswith(_PW_PREFIX):
+        # 旧明文密码 → 一次性迁移为哈希（行为不变，落盘形态升级）
+        stored = _PW_PREFIX + hashlib.sha256(stored.encode()).hexdigest()
+        try:
+            with open(_ADMIN_PW_FILE, 'w', encoding='utf-8') as f:
+                f.write(stored)
+        except OSError:
+            pass
+    return stored[len(_PW_PREFIX):]
+
+
+# 【P0#25】登录失败限速：每 IP 15 分钟窗口最多 10 次失败，超出即锁（内存态，重启清零可接受）
+_admin_rl_lock = threading.Lock()
+_admin_rl = {}  # ip -> [window_start_ts, fail_count]
+
+def _admin_login_locked(ip):
+    now = time.time()
+    with _admin_rl_lock:
+        ent = _admin_rl.get(ip)
+        if not ent or now - ent[0] > 900:
+            return False
+        return ent[1] >= 10
+
+def _admin_login_fail(ip):
+    now = time.time()
+    with _admin_rl_lock:
+        ent = _admin_rl.get(ip)
+        if not ent or now - ent[0] > 900:
+            _admin_rl[ip] = [now, 1]
+        else:
+            ent[1] += 1
+
+def _admin_password_ok(candidate):
+    """常量时间比较（sha256 后 hmac.compare_digest，长度对齐防时序侧信道）"""
+    import hmac as _hmac
+    want = _admin_password_hash()
+    got = hashlib.sha256((candidate or '').encode()).hexdigest()
+    return _hmac.compare_digest(want, got)
 
 
 def _admin_auth():
-    """管理接口鉴权：仅本机 + X-ZF-Admin 密码头。"""
+    """管理接口鉴权：仅本机 + X-ZF-Admin 密码头（哈希后常量时间比较）。"""
     if request.remote_addr not in ('127.0.0.1', '::1'):
         return False
-    return request.headers.get('X-ZF-Admin', '') == _admin_password()
+    return _admin_password_ok(request.headers.get('X-ZF-Admin', ''))
 
 
 def _admin_audit(action, **fields):
@@ -1250,7 +1334,7 @@ def _admin_audit(action, **fields):
         e.update(fields)
         with open(_ADMIN_LOG, 'a', encoding='utf-8') as f:
             f.write(json.dumps(e, ensure_ascii=False) + '\n')
-    except Exception:
+    except OSError:
         pass
 
 
@@ -1263,13 +1347,19 @@ def admin_page():
 
 @app.route('/admin/login', methods=['POST'])
 def admin_login():
-    """校验密码，返回 OK（密码本身由页面存 sessionStorage，每次请求带头）。"""
+    """校验密码，返回 OK（密码本身由页面存 sessionStorage，每次请求带头）。
+    【P0#25】哈希比较 + 失败限速（15 分钟 10 次，防本机脚本爆破）。"""
     if request.remote_addr not in ('127.0.0.1', '::1'):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    ip = request.remote_addr
+    if _admin_login_locked(ip):
+        _admin_audit('login_locked')
+        return jsonify({'ok': False, 'error': 'too_many_failures'}), 429
     d = request.get_json(force=True, silent=True) or {}
-    if d.get('password', '') == _admin_password():
+    if _admin_password_ok(d.get('password', '')):
         _admin_audit('login')
         return jsonify({'ok': True})
+    _admin_login_fail(ip)
     _admin_audit('login_fail')
     return jsonify({'ok': False, 'error': 'wrong_password'}), 401
 
@@ -1290,7 +1380,7 @@ def admin_users():
                             'balance': round(r['token_balance'] or 0, 2), 'status': 'active'})
         finally:
             mc.close()
-    except Exception:
+    except sqlite3.Error:
         pass
     try:
         conn = db()
@@ -1299,7 +1389,7 @@ def admin_users():
                 'SELECT user_id, balance, status FROM ai_accounts').fetchall()}
         finally:
             conn.close()
-    except Exception:
+    except sqlite3.Error:
         accts = {}
     seen = {u['user_id'] for u in out}
     for uid, r in accts.items():
@@ -1323,7 +1413,7 @@ def admin_adjust():
         uid = int(d.get('user_id', 0))
         amount = round(float(d.get('amount', 0)), 2)
         reason = str(d.get('reason', '')).strip()[:200]
-    except Exception:
+    except (TypeError, ValueError):
         return jsonify({'ok': False, 'error': 'bad_request'}), 400
     # [fix] set 模式允许 amount=0（清零操作）；add 模式仍拒绝 0
     if uid <= 0 or not reason:
@@ -1353,7 +1443,7 @@ def admin_adjust():
                     updated_main = True
         finally:
             mc.close()
-    except Exception as e:
+    except sqlite3.Error as e:
         _admin_audit('adjust_error', user_id=uid, amount=amount, error=str(e))
         return jsonify({'ok': False, 'error': str(e)}), 500
 
@@ -1389,7 +1479,7 @@ def admin_reset_token():
     try:
         uid = int(d.get('user_id', 0))
         reason = str(d.get('reason', '')).strip()[:200]
-    except Exception:
+    except (TypeError, ValueError):
         return jsonify({'ok': False, 'error': 'bad_request'}), 400
     if uid <= 0 or not reason:
         return jsonify({'ok': False, 'error': '需要 user_id、reason'}), 400
@@ -1504,7 +1594,7 @@ def bonus_status():
     uid = request.headers.get('X-ZF-User', '') or request.args.get('uid', '')
     try:
         uid = int(uid)
-    except Exception:
+    except (TypeError, ValueError):
         uid = 0
     if uid <= 0:
         return jsonify({'ok': False, 'error': '请先登录'}), 401
@@ -1548,7 +1638,7 @@ def bonus_claim():
         return jsonify({'ok': False, 'error': 'forbidden: missing X-ZF-Internal'}), 403
     try:
         uid = int(data.get('user_id') or 0)
-    except Exception:
+    except (TypeError, ValueError):
         uid = 0
     # 仅信任来自本机/可信代理请求中的 X-Real-IP（_internal_auth 已保证 remote_addr 为本机）
     ip = (request.headers.get('X-Real-IP') or request.remote_addr or '').strip()
@@ -1635,7 +1725,7 @@ def admin_audit_view():
                 if line:
                     try:
                         out.append(json.loads(line))
-                    except Exception:
+                    except ValueError:
                         pass
     except FileNotFoundError:
         pass
@@ -1703,7 +1793,7 @@ def _proxy_port():
         _p = int(os.environ.get('AI_PROXY_PORT', '0'))
         if _p > 0:
             return _p
-    except Exception:
+    except (TypeError, ValueError):
         pass
     try:
         _pj = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -1712,7 +1802,7 @@ def _proxy_port():
             _v = json.load(_f).get('ai_proxy_port')
         if isinstance(_v, int) and _v > 0:
             return _v
-    except Exception:
+    except (OSError, ValueError):
         pass
     return 8624  # 【2026-10-16 修复】兜底默认=本版本端口段末（5.7.x=8570-8574）。旧值 8559 是 5.5.x 段末，导致 5.7.0 与旧 5.5.x 代理抢同一端口：旧进程占住 8559 后，5.7.0 代理绑定失败静默挂掉，客户端连到的仍是旧代理 → 429/502 无人换道（"自己封锁自己"的根因）（2026-11-23：兜底端口统一为 8624）
 
@@ -1733,7 +1823,7 @@ if __name__ == '__main__':
                 sys.exit(0)
     except SystemExit:
         raise
-    except Exception:
+    except OSError:
         pass  # 端口空闲或被非本项目占用 → 按原逻辑继续（ waitress 绑定失败会自然报错退出）
     print('[ai_proxy] 启动成功，监听 %s:%s（单一上游线路：zhipu-sub，降级链已废除）' % (host, PROXY_PORT))
     if host not in ('127.0.0.1', 'localhost'):
@@ -1746,7 +1836,7 @@ if __name__ == '__main__':
                 _sv(app, host=host, port=LEGACY_PORT, threads=4)
             except OSError as e:
                 print(f'[ai_proxy] 旧端口 {LEGACY_PORT} 未占住（可能旧代理已占用，请关闭旧版本进程）: {e}', file=sys.stderr, flush=True)
-            except Exception as e:
+            except Exception as e:  # 宽捕理由：旧端口守护线程兜底不崩主进程（治理v2措施3登记）
                 print(f'[ai_proxy] 旧端口 {LEGACY_PORT} 守护线程异常: {e}', file=sys.stderr, flush=True)
         import threading as _th
         _th.Thread(target=_hold_legacy, daemon=True).start()

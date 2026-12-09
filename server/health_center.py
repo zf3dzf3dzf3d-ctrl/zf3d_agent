@@ -75,7 +75,7 @@ def status():
 def _probe_files():
     """核心守卫模块文件在位检查（缺失说明部署不完整）。"""
     need = ['path_guard.py', 'network_guard.py',
-            'view_guard.py', 'engines/manifest_guard.py']
+            'engines/manifest_guard.py']  # fix3#243: view_guard 移出必需探针（可选守卫，缺失曾致健康检查死结）
     missing = [n for n in need if not os.path.exists(os.path.join(_SRV, n))]
     if missing:
         return False, 'missing guards: %s' % ', '.join(missing)
@@ -99,7 +99,7 @@ def _probe_server_health():
     try:
         pj = os.path.join(os.path.dirname(_SRV), 'private', 'port.json')
         with open(pj, 'r', encoding='utf-8-sig') as f:
-            port = int(json.load(f).get('api_port', 8620))
+            port = int(json.load(f).get('api_port', 8630))
     except Exception:
         return True, 'port.json unreadable, skip'
     import urllib.request
@@ -114,6 +114,147 @@ register_probe('guard_files', _probe_files)
 register_probe('watchdog', _probe_watchdog)
 register_probe('server_health', _probe_server_health)
 
+
+# ============ 三域探针（任务令 2026-12-06 alpha：守护/重启台账/热重载生效统一上墙）============
+# 原则：探针只读、子域故障不炸整体（degraded 语义）、未启用 ≠ 不健康。
+
+def _probe_restart_ledger():
+    """重启台账健康度：pending 堆积触发告警阈值=不健康（改动未生效堆积，须重启）。"""
+    try:
+        from restart_ledger import get_status
+        st = get_status()
+        n_pending = len(st.get('pending') or [])
+        n_await = len(st.get('awaiting_verify') or [])
+        if st.get('alert'):
+            return False, 'ledger alert (%d pending): %s' % (
+                n_pending, str(st.get('alert_message') or '')[:120])
+        if n_pending or n_await:
+            return True, '%d pending / %d awaiting-verify (threshold %s)' % (
+                n_pending, n_await, st.get('threshold'))
+        return True, 'ledger clean'
+    except Exception as e:
+        # 台账缺席/损坏：降级跳过不误报（同 _probe_watchdog not-started 风格）
+        return True, 'restart_ledger degraded (probe skip): %s' % str(e)[:120]
+
+
+def _probe_hot_reload_effect():
+    """热重载行为生效性：最近一次实质性重载 verdict 是否 applied（单向引用 bravo hot_reload_effect）。"""
+    try:
+        from hot_reload_effect import get_effect_status
+        st = get_effect_status()
+        if st.get('degraded'):
+            return True, 'effect ledger degraded (skip): %s' % str(st.get('error') or '')[:120]
+        if st.get('ok'):
+            return True, 'last effect=%s counts=%s' % (
+                st.get('last_effective_verdict'), st.get('verdict_counts'))
+        return False, 'last effect=%s (fake_effect/failed) counts=%s' % (
+            st.get('last_effective_verdict'), st.get('verdict_counts'))
+    except ImportError:
+        return True, 'hot_reload_effect module absent (legacy mode, skip)'
+    except Exception as e:
+        return True, 'effect probe degraded (skip): %s' % str(e)[:120]
+
+
+def _probe_liveness():
+    """独立存活探针服务：运行中=报端口；未启动=可选未启用不判失败。"""
+    try:
+        import health_liveness
+        if health_liveness.is_running():
+            return True, 'liveness on port %s' % health_liveness.liveness_port()
+        return True, 'liveness not started (optional)'
+    except Exception as e:
+        return True, 'liveness probe degraded (skip): %s' % str(e)[:120]
+
+
+register_probe('restart_ledger', _probe_restart_ledger)
+register_probe('hot_reload_effect', _probe_hot_reload_effect)
+register_probe('liveness', _probe_liveness)
+
+
+# ============ 统一健康报告 report()（任务令：给守护、重启、热重载加统一健康报告）============
+
+def report():
+    """三域统一健康报告。
+
+    三态语义对齐 K8s probe / Google SRE 实践：
+      healthy   全绿（核心探针过 + 无告警域）
+      degraded  有域异常但服务活着（fake_effect/心跳停滞/台账告警前兆）
+      unhealthy 核心探针失败（guard_files 缺失 / api-health 不通）
+    任何子域异常不炸整体报告——降级为 degraded 域并带 error 明细
+    （fail-loud 于明细，不 fail-dead 于整体）。
+    """
+    probes = collect()
+    domains = {}
+
+    # 域1：重启台账（文件已改 ≠ 已生效 的唯一真源）
+    try:
+        from restart_ledger import get_status as _gs
+        ls = _gs()
+        domains['restart_ledger'] = {
+            'verdict': 'alert' if ls.get('alert') else ('dirty' if ls.get('pending') else 'clean'),
+            'pending': len(ls.get('pending') or []),
+            'awaiting_verify': len(ls.get('awaiting_verify') or []),
+            'alert_message': str(ls.get('alert_message') or '')[:200],
+            'boot_id': ls.get('boot_id'),
+        }
+    except Exception as e:
+        domains['restart_ledger'] = {'verdict': 'degraded', 'error': str(e)[:200]}
+
+    # 域2：热重载行为生效（行为已生效 ≠ 文件已改，bravo hot_reload_effect 聚合视图）
+    try:
+        from hot_reload_effect import get_effect_status as _ge
+        es = _ge()
+        counts = es.get('verdict_counts') or {}
+        if not counts and es.get('last_effective') is None:
+            # bravo 互审意见1（2026-12-06）：从未发生实质性重载 ≠ 已生效，语义诚实
+            verdict = 'no_data'
+        else:
+            verdict = ('applied' if es.get('ok') else 'fake_effect')
+        domains['hot_reload_effect'] = {
+            'verdict': verdict,
+            'last_effective': es.get('last_effective'),
+            'verdict_counts': counts,
+            'last_ts': es.get('last_ts'),
+        }
+    except Exception as e:
+        domains['hot_reload_effect'] = {'verdict': 'degraded', 'error': str(e)[:200]}
+
+    # 域3：守护双探针（watchdog 心跳 + 独立存活服务）
+    hb = os.path.join(_SRV, '.watchdog_heartbeat')
+    if os.path.exists(hb):
+        age = time.time() - os.path.getmtime(hb)
+        domains['watchdog'] = {'verdict': ('alive' if age < 600 else 'stale'),
+                               'heartbeat_age_s': round(age)}
+    else:
+        domains['watchdog'] = {'verdict': 'not_started'}
+    try:
+        import health_liveness
+        domains['watchdog_liveness'] = {
+            'verdict': 'running' if health_liveness.is_running() else 'not_started',
+            'port': (health_liveness.liveness_port() if health_liveness.is_running() else None),
+        }
+    except Exception as e:
+        domains['watchdog_liveness'] = {'verdict': 'degraded', 'error': str(e)[:200]}
+
+    # 总评：核心探针失败=unhealthy；其余域异常=degraded；全绿=healthy
+    core_fail = [k for k, v in probes.items()
+                 if not v['ok'] and k in ('guard_files', 'server_health')]
+    degraded = [k for k, v in probes.items() if not v['ok'] and k not in core_fail] + [
+        d for d, v in domains.items()
+        if v.get('verdict') in ('fake_effect', 'stale', 'alert', 'degraded')]
+    verdict = 'unhealthy' if core_fail else ('degraded' if degraded else 'healthy')
+    return {
+        'verdict': verdict,
+        'ts': time.time(),
+        'time_str': time.strftime('%Y-%m-%d %H:%M:%S'),
+        'probes': probes,
+        'domains': domains,
+        'unhealthy_reasons': core_fail,
+        'degraded_domains': degraded,
+    }
+
+
 if __name__ == '__main__':
     import json as _json
     log.info(_json.dumps(status(), ensure_ascii=False, indent=2))
+    log.info(_json.dumps(report(), ensure_ascii=False, indent=2))

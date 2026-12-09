@@ -783,23 +783,28 @@
     var _proxyOk = null;
     var iframe = document.createElement('iframe');
     iframe.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#fff;';
+    /* 【S-01 修复 2026-12-03】直连代理 iframe 加 sandbox（无 allow-same-origin，审计指出此前完全裸奔）：
+       代理页落入不透明源，即使后端 CSP 有缺口也不致拿到本服务源。降级检测改 fetch 探测（见 _probeProxy）。 */
+    iframe.setAttribute('sandbox', 'allow-scripts allow-forms');
     view.appendChild(iframe);
     function proxyUrl(u) { return '/api/webproxy?url=' + encodeURIComponent(u); }
     function setProxyMode(on, url) {
       _proxyMode = !!on && _proxyOk !== false;
       iframe.style.display = _proxyMode ? 'block' : 'none';
       img.style.visibility = _proxyMode ? 'hidden' : 'visible';
-      if (_proxyMode && url) { _proxyOk = null; iframe.src = proxyUrl(url); }
+      if (_proxyMode && url) { _proxyOk = null; iframe.src = proxyUrl(url); _probeProxy(url); }
       if (!_proxyMode) { try { iframe.src = 'about:blank'; } catch (e) {} stopPoll(); if (url) startPoll(); }
     }
-    iframe.addEventListener('load', function () {
-      /* 代理失败时后端返回 JSON（ok:false），检测到则降级截图流 */
-      try {
-        var t = iframe.contentDocument && iframe.contentDocument.body && iframe.contentDocument.body.innerText || '';
-        if (t.indexOf('代理请求失败') >= 0 || t.indexOf('SSRF') >= 0 || t.indexOf('缺少 url') >= 0) { _proxyFail(); return; }
-      } catch (e) {}  /* 跨域文档读取失败 = 正常网页，直连成功 */
-      _proxyOk = true;
-    });
+    /* 【S-01 修复 2026-12-03】sandbox 后代理文档为不透明源，contentDocument 恒不可读，
+       代理失败检测（后端返回错误 JSON）改用 fetch 探测响应 Content-Type：json = 失败 → 降级截图流。
+       画布节点为低频手动操作，探测双抓成本可接受；网络层失败由 iframe error 事件兜底。 */
+    function _probeProxy(url) {
+      fetch(proxyUrl(url)).then(function (r) {
+        if (!_proxyMode) return;
+        if ((r.headers.get('Content-Type') || '').indexOf('json') >= 0) { _proxyFail(); return; }
+        _proxyOk = true;
+      }).catch(function () { /* fetch 网络级失败静默：iframe error 兜底 */ });
+    }
     function _proxyFail() {
       _proxyOk = false; _proxyMode = false;
       iframe.style.display = 'none'; img.style.visibility = 'visible';

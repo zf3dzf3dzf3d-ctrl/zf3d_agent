@@ -5,6 +5,15 @@
 import subprocess
 import re
 
+
+TOOL_META = {
+    'capability': ['shell'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': 'net_ping handler',
+}
+
 TOOL_NAME = 'net_ping'
 
 

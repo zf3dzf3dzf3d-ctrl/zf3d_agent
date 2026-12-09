@@ -61,10 +61,11 @@ def _check_url_safe(u):
 
 
 def _egress_check(u):
-    """出域闸门；模块缺失时放行（与 net 行为一致：net 缺失时 fail-closed 更严，
-    这里与 net 的 _egress 可选导入保持同构，缺闸门不阻断基本下载）"""
+    """出域闸门。【fix2#37 2026-12-04 delta车道】模块缺失改 fail-closed 拒绝——
+    下载是重出域通道（可向任意可写目录落文件、外传数据），闸门桥损坏时放行=裸奔
+    （审计#37 残余：_egress_check 闸门缺失仍 return None 放行）。"""
     if _egress is None or not hasattr(_egress, 'check'):
-        return None
+        return '[出域闸门] 闸门模块不可用，fail-closed 拒绝下载（fix2#37）'
     dec, reason = _egress.check('download_file', u, text=str(u), actor='download_file')
     if dec == 'block':
         return '[出域闸门] 下载请求被拦截: %s' % reason
@@ -165,6 +166,73 @@ def handle(body, ctx):
                 os.makedirs(d, exist_ok=True)
             if allowed:
                 jobs.append((allowed[0], save_path))
+
+        # 【fix2#37 2026-12-04 delta车道】save_path/save_dir 写入设防（审计#37：全文无
+        # pathguard/file_protect——任意路径写未设防）。统一过 _pathguard：禁写区拒绝、
+        # 相对路径锚定项目根防穿越、项目外需白名单/临时票。
+        try:
+            from tools.coding.backend import _pathguard as _pg
+        except ImportError:
+            _pg = None
+        if _pg is not None:
+            _kept = []
+            for _job in jobs:
+                _ok2, _why2 = _pg.check(_job[1])
+                # 【P0-5 安全接线 2026-12-04】'auto' = 项目外路径被守卫自动放行并落了永久
+                # 白名单——与 write.py P0#8 同洞，download 此前只判 _ok2 未判 'auto'，
+                # 项目外任意绝对路径照样落盘。处置与 write.py 一致：拒绝 + 回滚刚落盘的白名单。
+                if _ok2 and _why2 == 'auto':
+                    try:
+                        _d = os.path.dirname(os.path.abspath(str(_job[1])))
+                        _wl = getattr(_pg, '_whitelist', None)
+                        if _wl is not None and _d in _wl:
+                            _wl.remove(_d)
+                            _save = getattr(_pg, '_save_whitelist', None)
+                            if callable(_save):
+                                _save()
+                    except OSError:
+                        pass  # 白名单回滚失败不影响拒绝主逻辑
+                    _ok2, _why2 = False, ('项目外路径已拒绝下载落盘（P0#8 收紧：路径守卫不再'
+                                          '自动放行）。确需下载到项目外请先用 ask_user 征得用户'
+                                          '明确同意，并将目标目录加入用户授权白名单后再操作。')
+                if _ok2:
+                    _kept.append(_job)
+                else:
+                    results.append({'url': _job[0], 'path': _job[1],
+                                    'error': 'Blocked: %s' % _why2, 'skipped': False})
+            jobs = _kept
+
+        # 【P0-5 安全接线 2026-12-04】落盘前过文件保护闸：只读/关键清单硬拦（此前全程
+        # 无 check_write，save_path 指向执法只读文件也能覆盖）。守卫不可用时按授权类
+        # 检查 fail-closed 拒绝（AGENTS.md 2a），不做降级放行。
+        if jobs:
+            try:
+                from tools.coding.backend import _file_protect as _fprot_dl
+                _kept_dl = []
+                for _job in jobs:
+                    _ok3, _err3 = _fprot_dl.check_write(_job[1])
+                    if _ok3:
+                        # 【根目录垃圾治理 2026-12-05 bravo】save_path 段名健康查（规则单源 _path_guard.py）
+                        try:
+                            from tools.coding.backend import _path_guard as _pgd
+                            _perr_d = _pgd.path_segment_issue(_job[1])
+                        except Exception:
+                            _perr_d = None
+                        if _perr_d:
+                            results.append({'url': _job[0], 'path': _job[1],
+                                            'error': 'Blocked: %s' % _perr_d, 'skipped': False})
+                        else:
+                            _kept_dl.append(_job)
+                    else:
+                        results.append({'url': _job[0], 'path': _job[1],
+                                        'error': 'Blocked: %s' % _err3, 'skipped': False})
+                jobs = _kept_dl
+            except Exception as _e:
+                for _job in jobs:
+                    results.append({'url': _job[0], 'path': _job[1],
+                                    'error': 'Blocked: 文件保护闸不可用，fail-closed 拒绝下载落盘: %r' % _e,
+                                    'skipped': False})
+                jobs = []
 
         if jobs:
             # S6: 批量 3 路并发；单文件直接下

@@ -1,29 +1,31 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <link rel="icon" href="/assets/favicon.png?v=2">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>i大赛 · 模型竞速场</title>
+
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background:#f5f6fa; color:#2a2d38; padding:18px; }
-  h1 { font-size:20px; margin-bottom:4px; color:#1a1c26; }
-  .sub { color:#6a7080; font-size:12px; margin-bottom:16px; }
-  .card { background:#ffffff; border:1px solid #e2e5ee; border-radius:10px; padding:14px; margin-bottom:14px; box-shadow:0 1px 3px rgba(20,24,40,.06); }
-  .card h2 { font-size:14px; color:#3d4356; margin-bottom:10px; }
-  select, input[type=text], textarea { background:#ffffff; color:#2a2d38; border:1px solid #d3d8e4; border-radius:6px; padding:6px 8px; font-size:13px; width:100%; }
+  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background:#fafafa; color:#111112; padding:18px; }
+  h1 { font-size:20px; margin-bottom:4px; color:#111112; }
+  .sub { color:#767676; font-size:12px; margin-bottom:16px; }
+  .card { background:#ffffff; border:1px solid #e8e8e8; border-radius:10px; padding:14px; margin-bottom:14px; box-shadow:0 1px 3px rgba(20,24,40,.06); }
+  .card h2 { font-size:14px; color:#111112; margin-bottom:10px; }
+  select, input[type=text], textarea { background:#ffffff; color:#111112; border:1px solid #e8e8e8; border-radius:6px; padding:6px 8px; font-size:13px; width:100%; }
   textarea { resize:vertical; min-height:60px; }
   .row { display:flex; gap:10px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
   .row > * { flex:1; min-width:120px; }
-  button { background:#7c5cff; color:#fff; border:none; border-radius:6px; padding:8px 16px; font-size:13px; cursor:pointer; }
-  button:hover { background:#8f74ff; }
-  button.ghost { background:#eef0f6; color:#3d4356; }
+  button { background:#111112; color:#ffffff; border:none; border-radius:6px; padding:8px 16px; font-size:13px; cursor:pointer; }
+  button:hover { background:#3a3a3a; }
+  button.ghost { background:#f0f0f0; color:#111112; }
   button:disabled { opacity:.45; cursor:default; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { padding:7px 8px; border-bottom:1px solid #e2e5ee; text-align:left; }
-  th { color:#6a7080; font-weight:600; font-size:12px; }
+  th, td { padding:7px 8px; border-bottom:1px solid #e8e8e8; text-align:left; }
+  th { color:#767676; font-weight:600; font-size:12px; }
   .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; }
-  .b-ready { background:#eef0f6; color:#6a7080; }
+  .b-ready { background:#f0f0f0; color:#767676; }
   .b-running { background:#e2f6e6; color:#1f8a3c; }
   .b-done { background:#e2eefc; color:#1c66c4; }
   .b-failed, .b-interrupted { background:#fbe2e2; color:#c43131; }
@@ -31,17 +33,22 @@
   .mono { font-family:Consolas, monospace; }
   .hidden { display:none; }
   .rank1 { color:#b8860b; font-weight:700; }
-  #log { font-size:11px; color:#6a7080; max-height:80px; overflow:auto; }
+  #log { font-size:11px; color:#767676; max-height:80px; overflow:auto; }
   /* v4：计时卡片 */
   .tcards { display:flex; gap:10px; flex-wrap:wrap; }
-  .tcard { background:#fafbfe; border:1px solid #d3d8e4; border-radius:10px; padding:10px 12px; min-width:180px; flex:1; }
+  .tcard { background:#ffffff; border:1px solid #e8e8e8; border-radius:10px; padding:10px 12px; min-width:180px; flex:1; }
   .tcard .big { font-size:26px; font-weight:700; color:#1f8a3c; font-family:Consolas,monospace; }
-  .tcard .meta { font-size:11px; color:#6a7080; line-height:1.7; }
+  .tcard .meta { font-size:11px; color:#767676; line-height:1.7; }
   .tcard.lead { border-color:#e0a800; }
   .tcard .rank { font-size:16px; }
-  .varrow { font-size:11px; color:#3d4356; margin-top:6px; }
-  .tcard .ans { font-size:11px; color:#6a7080; max-height:120px; overflow:auto; white-space:pre-wrap; margin-top:6px; border-top:1px dashed #d3d8e4; padding-top:6px; }
+  .varrow { font-size:11px; color:#111112; margin-top:6px; }
+  .tcard .ans { font-size:11px; color:var(--dim); max-height:120px; overflow:auto; white-space:pre-wrap; margin-top:6px; border-top:1px dashed var(--line); padding-top:6px; }
+
 </style>
+    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
+    <script src="/js/confirm-dialog.js?v=zfdlg1"></script>
+    <script src="/js/zf-dialog-shim.js?v=zfdlg1"></script>
 </head>
 <body>
 <h1>🏁 i大赛 · 模型竞速场</h1>
@@ -93,7 +100,7 @@ var DEPLOY_N = 0;   // 本页派出序号，用于卡片展示
 function addBranch(boxId, model){ /* 兼容保留（旧调用），不再默认建行 */ }
 
 function deployBranch(){
-  if(PENDING.length>=10){ alert('最多派出 10 个分支'); return; }
+if(PENDING.length>=10){ _dlgAlert('最多派出 10 个分支'); return; }
   PENDING.push({model:''});
   DEPLOY_N++;
   renderPending();
@@ -104,7 +111,7 @@ function renderPending(){
   var el=document.getElementById('branchList');
   el.innerHTML=PENDING.map(function(p,i){
     return '<div class="row"><span class="badge b-ready">待命#'+(i+1)+'</span>'+
-      '<span style="flex:1;font-size:12px;color:#6a7080;">分支'+(i+1)+'（默认上游模型）</span>'+
+      '<span style="flex:1;font-size:12px;color:var(--dim);">分支'+(i+1)+'（默认上游模型）</span>'+
       '<button class="ghost" style="flex:0 0 auto;" onclick="undeploy('+i+')">撤</button></div>';
   }).join('') || '<div style="color:#999;font-size:12px;">尚未派出分支（点「🚀 派出分支」逐个加入）</div>';
 }
@@ -116,16 +123,16 @@ function startContestFlow(){
   var m=document.querySelector('input[name=qmode]:checked').value;
   var qid=m==='question'?document.getElementById('cQuestion').value:'';
   var custom=m==='custom'?document.getElementById('cCustom').value.trim():'';
-  if(!title){ alert('场次名必填'); return; }
-  if(m==='question'&&!qid){ alert('请选择题目'); return; }
-  if(m==='custom'&&!custom){ alert('请输入自定义题目'); return; }
+  if(!title){ _dlgAlert('场次名必填'); return; }
+  if(m==='question'&&!qid){ _dlgAlert('请选择题目'); return; }
+  if(m==='custom'&&!custom){ _dlgAlert('请输入自定义题目'); return; }
   var branches=PENDING.map(function(p){ return { model:p.model }; });  // box_id 后端自动生成
-  if(branches.length<2){ alert('至少派出 2 个分支再开始比赛'); return; }
+  if(branches.length<2){ _dlgAlert('至少派出 2 个分支再开始比赛'); return; }
   var payload={title:title, question_mode:m, branches:branches, custom_prompt:custom};
   if(qid) payload.question_id=qid;
   document.getElementById('btnCreate').disabled=true;
   api('/api/contest/create', {method:'POST', body:JSON.stringify(payload)}, function(r){
-    if(!r.ok){ alert(r.error); document.getElementById('btnCreate').disabled=false; return; }
+    if(!r.ok){ _dlgAlert(r.error); document.getElementById('btnCreate').disabled=false; return; }
     log('场次已创建 '+r.contest_id+'，'+branches.length+' 个分支同时起跑');
     PENDING=[]; renderPending();
     startContest(r.contest_id);
@@ -150,19 +157,22 @@ function qModeSwitch(){
 
 function startContest(cid){
   api('/api/contest/start', {method:'POST', body:JSON.stringify({contest_id:cid})}, function(r){
-    if(r.ok){ log('一键开始：'+cid); watchContest(cid); } else { alert(r.error); }
+    if(r.ok){ log('一键开始：'+cid); watchContest(cid); } else { _dlgAlert(r.error); }
     refreshList();
   });
 }
 function judgeContest(cid){
   api('/api/contest/judge', {method:'POST', body:JSON.stringify({contest_id:cid})}, function(r){
-    if(r.ok){ log('评委完成，评了 '+r.applied+' 个分支'); refreshList(); } else { alert('评委失败：'+(r.error||'')); }
+    if(r.ok){ log('评委完成，评了 '+r.applied+' 个分支'); refreshList(); } else { _dlgAlert('评委失败：'+(r.error||'')); }
   });
 }
 function finishContest(cid){
-  var idx=prompt('收卷分支序号（0/1/2...）：','0'); if(idx===null) return;
-  api('/api/contest/finish', {method:'POST', body:JSON.stringify({contest_id:cid, branch_idx:parseInt(idx,10)})}, function(r){
-    if(r.ok){ log('已收卷分支'+idx); pollStatus(cid); } else { alert(r.error); }
+  /* 【自有弹窗统一】prompt→_dlgPrompt（异步 Promise，取消=null 与原生一致） */
+  _dlgPrompt('收卷分支序号（0/1/2...）：', '0').then(function(idx){
+    if(idx===null) return;
+    api('/api/contest/finish', {method:'POST', body:JSON.stringify({contest_id:cid, branch_idx:parseInt(idx,10)})}, function(r){
+      if(r.ok){ log('已收卷分支'+idx); pollStatus(cid); } else { _dlgAlert(r.error); }
+    });
   });
 }
 
@@ -246,7 +256,7 @@ function renderContest(c){
 function reportContest(cid){
   api('/api/contest/report', {method:'POST', body:JSON.stringify({contest_id:cid})}, function(r){
     if(r.ok){ log('战报已落盘：'+r.report_path); if(r.reporter_turn_id) log('记录员对话已派出 '+r.reporter_turn_id); }
-    else alert('战报失败：'+(r.error||''));
+    else _dlgAlert('战报失败：'+(r.error||''));
   });
 }
 

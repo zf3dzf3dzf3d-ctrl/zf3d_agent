@@ -18,8 +18,12 @@
 
      所有放行追加写入 private/logs/gate_exemptions.jsonl（机器本地，不随分发），可审计。
 
-注意：本仓 core.hooksPath=.githooks（2026-11-22 复活），装进 .git/hooks 的钩子
-永不生效——本文件由 .githooks/pre-commit 第三棒引用，勿再装 .git/hooks。
+注意：仓内 .githooks/pre-commit 三棒门禁（2026-11-25 重建接线）要生效，必须
+core.hooksPath 指向 .githooks。2026-12-02 实查发现本仓 core.hooksPath 曾指向
+全局空目录 C:/Users/<user>/.git-global-hooks（三棒从未执行过，死门禁）；修复须由人
+执行 `git config core.hooksPath .githooks`（AI 无权改仓配置）。修复前请人工跑
+`py scripts/run_checks.py --quick` 兜底。勿把本文件装进 .git/hooks（全局 hooksPath
+优先级高于 .git/hooks，装了也永不生效）。
 """
 import contextlib
 import datetime
@@ -81,10 +85,32 @@ def check_staging():
 
 
 def is_snapshot_commit():
-    """本次提交是否为保护性快照（调用方用 git -c zf.snapshot=1 commit ...）。"""
-    r = subprocess.run(['git', 'config', '--get', 'zf.snapshot'],
-                       cwd=str(ROOT), capture_output=True, text=True)
-    return r.returncode == 0 and r.stdout.strip() == '1'
+    """本次提交是否为保护性快照（钩子内身份自证）。
+
+    【修复 2026-12-04·foxtrot车道 #98】原仅凭 `git config --get zf.snapshot` 即放行，
+    任意进程可 `git -c zf.snapshot=1 commit` 自我签发豁免。
+    【fix3#98 echo车道 同日收口】通道1（git -c zf.snapshot=1 一次性 config 直签发）已封死：
+    前车道曾为兼容旧调用方保留（"防误拦"价值），但实查三处快照守护调用方均已带 nonce env
+    （snapshot_env()），通道1 成为纯冗余且是 AI「单命令自我签发豁免」的最后面孔——现
+    nonce 对账（env ZF_SNAPSHOT_COMMIT 与 private/snapshot_nonce.txt 当次有效值比对）为
+    唯一判据。AI 对话层虽无法读 private/，但其子进程可伪造 env（bravo 审票实测
+    `cmd /c "set ZF_SNAPSHOT_COMMIT=1&& git commit"` 钩子侧可见），故值必须与服务端
+    闭眼签发、AI 不可读的 nonce 对账才可信。nonce 文件缺失/不可读一律不放行（fail-closed）。
+    """
+    import os as _os
+    if _os.environ.get('ZF_SNAPSHOT_COMMIT'):
+        try:
+            with (ROOT / 'private' / 'snapshot_nonce.txt').open('r', encoding='utf-8') as f:
+                _nonce = f.read().strip()
+            if _nonce and _os.environ['ZF_SNAPSHOT_COMMIT'] == _nonce:
+                return True
+        except OSError:
+            pass  # nonce 文件缺失/不可读 → env 通道不放行，落通道1判断
+    # 【fix3#98 2026-12-04 echo车道】通道1（git -c zf.snapshot=1 一次性 config 直签发）封死：
+    # 前车道保留它只为兼容测试锚定与旧调用方；实查三处快照守护调用方均已带 nonce env
+    # （snapshot_env()），通道1 已是纯冗余且是 AI「单命令自我签发豁免」的最后面孔——
+    # nonce 对账（env 与 nonce 文件比对）成为唯一判据，AI 对话层读不到 nonce 文件。
+    return False
 
 
 def check_counter():

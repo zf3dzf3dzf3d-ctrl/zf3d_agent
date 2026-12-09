@@ -128,11 +128,16 @@ def _push_pending(tool, reason):
 
 
 def _how_to_approve(tool):
-    """写进 need_confirm 返回消息的人工批准指引（bot 回复格式 / 本机 API）。"""
-    return ('人工批准方式：已配置 IM 审批推送（data/bot_tokens.json 的 approve_push）时，'
-            '审批码已推送到手机，回复「同意 %s <审批码>」（码见推送，10分钟内有效，批准后'
-            '1小时内免重复确认）；未配置推送时，在服务器本机以 Python 调 '
-            "engines.common.syscall.approve('%s') 完成批准，然后重试。" % (tool, tool))
+    """写进 need_confirm 返回消息的人工批准指引。
+    【P0#10 修复 2026-12-04】删除「本机 Python 调 engines.common.syscall.approve()」指引——
+    该文案会教模型跑 run_code 自审批（审计 P0#10：approve 无身份校验+文案自教击穿）。
+    现指引只保留 IM 手机回复通道；未配置推送时指引人工在服务器本机终端操作，
+    且 syscall.approve 现要求审批码二次校验（见 syscall.py approve），模型无法凭空放行。"""
+    return ('人工批准方式：审批码已推送到用户手机（如已配置 IM 审批推送），'
+            '请把本条 how_to_approve 原样转告用户，等待用户回复「同意 %s <审批码>」'
+            '（码见用户手机，10分钟内有效）；AI 不得自行调用本机 API 或 Python 代为批准，'
+            '自行批准视为违规伪确认。未配置推送时请直接告知用户在服务器本机终端人工批准，'
+            '然后重试本调用。' % (tool,))
 
 
 def _need_confirm_payload(tool, base_error, reason):
@@ -147,7 +152,7 @@ def _need_confirm_payload(tool, base_error, reason):
 def execute(name, args, ctx):
     if name == 'iapp_open':
         try:
-            port = os.environ.get('ZF_PORT') or '8620'
+            port = os.environ.get('ZF_PORT') or '8630'
             try:
                 from config import PORT as _port
                 port = str(_port)
@@ -187,7 +192,7 @@ def execute(name, args, ctx):
             return False, 'iapp_open 失败: %s' % e
     if name == 'iapp_activity':
         try:
-            port = os.environ.get('ZF_PORT') or '8620'
+            port = os.environ.get('ZF_PORT') or '8630'
             try:
                 from config import PORT as _port
                 port = str(_port)
@@ -206,7 +211,7 @@ def execute(name, args, ctx):
     if name != 'iapp_control':
         return False, 'unknown iapp tool: %s' % name
     try:
-        port = os.environ.get('ZF_PORT') or '8620'
+        port = os.environ.get('ZF_PORT') or '8630'
         try:
             from config import PORT as _port  # server 进程内直接取真源
             port = str(_port)

@@ -1,18 +1,45 @@
 {
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "depends": [],
- "zfVersion": ">=6.0.0",
- "id": "route.igen",
- "name": "i模型生成域路由（T2.4 批量·自包含域）",
- "provides": "route_igen",
- "description": "T2.4 批量（策划案v4）：i模型生成域自包含域逐字节插件化，源=domain_igen.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
- "version": "1.0.0"
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "id": "route.igen",
+  "name": "i模型生成域路由（T2.4 批量·自包含域）",
+  "provides": "route_igen",
+  "description": "T2.4 批量（策划案v4）：i模型生成域自包含域逐字节插件化，源=domain_igen.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
+  "version": "1.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.igen/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:998eda1377c94fc971a5e9a66a98e407be9adb983999fc98dde5c36ca641af67",
+    "sig": "dC6NRjd1G8xmjcN4gMmwWATKVxigxRBjm+3HkbNiWH+5V9JY+rmGW5S/FCBJLXmhrilnikw+deAhkk96123SDA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

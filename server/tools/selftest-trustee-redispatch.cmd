@@ -4,7 +4,7 @@ REM i托管 P1.5 自动重派 一键自检（参照 selftest-evolve3.cmd 做法�
 REM 判据①: 响应含 redispatch_count = 新代码已生效（重启生效闭环）
 REM 判据②: enabled=true 且简报出现「自动重派」= 端到端真触发（85%→100% 唯一通道）
 echo === i托管 P1.5 自动重派自检 ===
-curl -s -m 5 http://127.0.0.1:8620/api/trustee/status > "%TEMP%\trustee_status.json"
+curl -s -m 5 http://127.0.0.1:8630/api/trustee/status > "%TEMP%\trustee_status.json"
 findstr /c:"redispatch_count" "%TEMP%\trustee_status.json" >nul
 if %errorlevel%==0 (
   echo [PASS] redispatch_count 字段存在 = P1.5 新代码已生效

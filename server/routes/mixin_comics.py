@@ -10,6 +10,16 @@ GET  /api/comics/progress                     -> 全部阅读进度
 POST /api/comics/progress                     -> 上报进度（复合键，原子写，单锁）
 安全：proxy 仅白名单域；img/proxy 路径规范化防穿越；进度落 server/data/（不入 git）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import hashlib
 import json
 import os
@@ -20,6 +30,9 @@ import urllib.request
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
+from util_log import get_logger
+
+log = get_logger('comics')
 _BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # 项目根
 _DATA_DIR = os.path.normpath(os.path.join(_BASE, 'server', 'data'))
 _PROGRESS_FILE = os.path.join(_DATA_DIR, 'comics_progress.json')
@@ -175,15 +188,15 @@ class MixinComics(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 502)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_comics.py:L178", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _cache_touch(self, key):
         with _cache_lock:
             try:
                 os.utime(os.path.join(_CACHE_DIR, key), None)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_comics.py:L185", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _cache_evict(self):
         with _cache_lock:
@@ -204,8 +217,8 @@ class MixinComics(MixinBase):
                         break
                     os.remove(p)
                     total -= sz
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_comics.py:L207", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _send_bytes_file(self, path, ctype='image/jpeg'):
         try:
@@ -220,8 +233,8 @@ class MixinComics(MixinBase):
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(data)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_comics.py:L223", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # ---------- 本地图片流 ----------
     def _handle_comics_img(self, qs):
@@ -268,8 +281,8 @@ class MixinComics(MixinBase):
                         if k2 not in seen:
                             seen.add(k2)
                             items.append(it)
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_comics.py:L271", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         for it in items:
             it.setdefault('cover', s.cover(it['id']) if (it.get('source') or src) == getattr(s, 'id', src) else get_source(it.get('source') or src).cover(it['id']))
         self._send_json({'ok': True, 'items': items})

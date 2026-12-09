@@ -4,6 +4,15 @@
 import os, time
 from tools.coding.backend import _private_guard as _pg
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'tree_dir handler',
+}
+
 TOOL_NAME = 'tree_dir'
 
 _SKIP_DIRS = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', '__pypackages__'}

@@ -1,0 +1,37 @@
+{
+  "id": "ui.fps-guard",
+  "name": "FPS 全局守卫（自动降级真源）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "ui",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "ui_fps_guard",
+  "depends": [],
+  "description": "FPS攻坚战·二批收编（R4 一切皆插件，2026-12-05 alpha）：全局 rAF 帧率统计+低帧自动降级+手动强制降级。原 public/js/zf-fps-guard.js 静态标签迁移为插件下发，index.html 预算回退 237→236。12+ 处 FpsGuard.allow 消费点零改动接入；disable 后消费点防御式短路优雅降级",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:4c7150ae3631cd2b6fb0fcd8ac595c54a3160ac7d1ea8325017c28804d9dba47",
+    "sig": "mqheV4kaoul4trJcNnPDBbVesRwVyojZoVz1NHRlp2SP9ONUh6Yz2sarkjimZzzTzJJsjrmdtJJWF18M5O8YCw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
+}

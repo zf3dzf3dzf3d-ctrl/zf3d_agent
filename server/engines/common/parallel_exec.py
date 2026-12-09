@@ -1,287 +1,173 @@
 # -*- coding: utf-8 -*-
-"""并行工具执行器（各引擎 execute_tool_calls 复用，不重复造轮子）。
+"""parallel_exec —— 工具并行执行内核（P2 攻坚 2026-12-05 bravo）
 
-设计：
-- 只读工具（白名单）→ 线程池并行执行；
-- 写操作 / 未知工具 → 严格按原顺序串行，保证状态一致性；
-- 返回格式与各引擎现有串行循环完全一致（[{tool_call_id, role, content, _ok}]）。
+【背景·断链修复】engines/codex_style/engine.py execute_tool_calls() 早已写好并行
+加速调用（execute_parallel(norm, ctx, reg) + READONLY_TOOLS 判定），但本模块此前
+并不存在——import 每轮静默 ImportError 被 except:pass 吞掉，多工具调用永远串行。
+本模块真实落地该契约，接通断链。
+
+【对标】Claude Code / GPT 系智能体在一轮返回多个工具调用时并发执行只读工具，
+写操作串行——本模块对齐该行为。
+
+【安全边界】
+- 只并行 READONLY_TOOLS 白名单内工具（只读：无副作用/无写盘/无网络发送）；
+  任何白名单外工具调用混合出现时由调用方（engine.py）回退全串行，本模块兜底同样校验。
+- 每条调用独立异常隔离：单条失败不影响其他，返回 _ok=False 带原因。
+- 每条调用超时护栏（ZF_PARALLEL_TIMEOUT，默认 90s），超时判失败不死等。
+- 总开关 ZF_PARALLEL_EXEC=0 一键回退串行语义（结果仍由本模块按序产出，行为等价旧串行）。
+
+【线程安全】ctx 由各工具共享：事件累积 ctx['_tool_events'] 为 list.append（GIL 原子），
+主线程单点 pop（agent_loop._tools_phase），并行安全。
 """
 import json
 import os
-import time
-from concurrent.futures import ThreadPoolExecutor
+import concurrent.futures as _fut
 
-# 只读白名单：这些工具无副作用，可安全并行
-READONLY_TOOLS = {
-    'read_file', 'read_lines', 'tree_dir', 'find_files', 'search_in_files',
-    'file_info', 'get_tool_result',  # 纯只读，可安全并行
-}
-# project_record 仅只读动作可并行；write/append/delete 视为副作用
-RECORD_READONLY_ACTIONS = {'list', 'read', 'search'}
+# 只读工具白名单：两套命名都收（通用工具名 + codex 引擎 codex_* 前缀），
+# 判定语义：白名单内=纯读可并发；白名单外=视为有写嫌疑，整批回退串行。
+# 【alpha 终审修复 2026-12-06】移除 task_list/long_plan/plan_batch 三件——它们是
+# 写操作工具（task_list 内部走 _commit_selective 执行 git commit；long_plan/plan_batch
+# 走 _save_snapshot 写计划快照 JSON），并发两写会 git index.lock 冲突/半截快照，
+# 违反本模块"只读才并行"安全承诺。如确需放开，走 ZF_PARALLEL_EXTRA_READONLY 自担风险。
+# 【alpha 终审修复 2026-12-06】并入 codex 引擎真实暴露的只读件（源码核验无写副作用）：
+#   codex_read/codex_read_lines/codex_list_dir/codex_diffstat/search_archive/swarm_status
+# ——修复前白名单与 codex 注册表交集为空，并行分支在生产拓扑永不可达（死代码）。
+# 【车道⑤扩充 2026-12-06 bravo】通用名逐件源码核验纯读（tmp/probe_readonly*.py 探针留痕）：
+#   git 系5件（git_log/git_status/git_blame/git_search/diff_preview + verify_brief/code_outline）：
+#     全走 git_async.run → Popen 只读 git 子命令，均无工作区写副作用；
+#     注意 git_async._git_lock 进程级互斥会让 git 系并行退化串行（有界不死锁，安全但加速打折）。
+#   对话库3件（query_answers/recent_questions/search_chat）：ctx.get_db() 线程本地连接
+#     + WAL 快照读（server/db.py get_db），SELECT 纯读不阻塞写锁，真并行安全。
+READONLY_TOOLS = frozenset({
+    # 通用工具名（loop_s dry 审批白名单对齐 + 常用只读检索类）
+    'read_file', 'read_lines', 'search_in_files', 'find_files', 'file_info',
+    'tree_dir', 'list_dir', 'get_tool_result',
+    # —— 车道⑤ 2026-12-06 并入（源码核验纯读）——
+    'git_log', 'git_status', 'git_blame', 'git_search', 'diff_preview',
+    'verify_brief', 'code_outline',
+    'query_answers', 'recent_questions', 'search_chat',
+    # —— alpha 终审 2026-12-06 并入：codex 引擎真实暴露的只读件（修复死代码）——
+    'codex_read', 'codex_read_lines', 'codex_list_dir', 'codex_diffstat',
+    'search_archive', 'swarm_status',
+})
 
-# 明确有副作用的工具，绝不并行
-WRITE_TOOLS = {
-    'write_file', 'replace_text', 'move_file', 'run_code',
-    'project_record_write', 'browser_control',
-}
-
-_MAX_WORKERS = 4
-
-# 黑板占用锁：写工具需持有对应文件；run_code 无法精确到文件 → 放行+审计
-try:
-    from engines.common import project_blackboard as _pbb
-except Exception:
-    _pbb = None
-
-# 需要传 path 的写工具 → 检查哪个参数；run_code 只审计
-_BB_PATH_KEYS = {'write_file': ['path', 'paths'], 'replace_text': ['path', 'paths'],
-                 'move_file': ['src', 'dst']}
-# files 数组元素是 {path, content} 对象，需单独提取其中 path
-_BB_FILES_KEYS = {'write_file': ['files']}
-# moves 数组元素是 {src, dst} 对象，需单独提取其中 src+dst
-_BB_MOVES_KEYS = {'move_file': ['moves']}
-_BB_AUDIT_TOOLS = {'run_code', 'browser_control'}
-_BB_PROJECT_KEY = 'project_id'  # ctx 中项目 ID 的键名
-
-# 与各引擎 _clip_result 一致：头 3/4 + 尾 1/4（报错和最终输出多在结尾）
+# 环境变量扩充口：ZF_PARALLEL_EXTRA_READONLY="a,b,c"（逗号分隔，增量并入白名单）
+_extra = os.environ.get('ZF_PARALLEL_EXTRA_READONLY', '')
+if _extra.strip():
+    READONLY_TOOLS = frozenset(READONLY_TOOLS | {x.strip() for x in _extra.split(',') if x.strip()})
 
 
-def _clip_result(out, max_len):
-    """头 3/4 + 尾 1/4 截断，中段标注省略。与引擎侧 _clip_result 策略一致。"""
-    if not max_len or len(out) <= max_len:
-        return out
-    tail = max_len // 4
-    head = max_len - tail
-    return (out[:head]
-            + '\n...[中段 %d 字符已省略]...\n' % (len(out) - max_len)
-            + out[-tail:])
+def _env_flag(name, default='1'):
+    v = (os.environ.get(name, '') or '').strip()
+    return v if v else default
 
 
-# [20261123 安全收口] dict 工具的 dangerous 级名单：shell 执行器 + 桌面输入设备。
-# 对齐既有语义：Registry 侧 run_code/ds_run/pi_run 均 dangerous=True；sys_input
-# 设备工具全 dangerous。其余 dict 工具（读/写/查）默认 public，仍可被 t['dangerous'] 覆盖。
-_DICT_DANGEROUS_EXTRA = {'Bash', 'h_run', 'o_run', 'run_code',
-                         'control_mouse', 'control_keyboard'}
-
-# 本进程已登记过 syscall 表的 dict 工具名（make_dict_adapter 每批工具调用都会新建
-# 适配器，重复 register 会让 syscall 表 also_engines 无限追加，必须去重）
-_SYSCALL_REGISTERED = set()
-
-
-def _guess_engine_id(names):
-    """从工具名前缀推断所属引擎（仅用于 syscall 表登记与审计标注）。"""
-    ns = [str(n) for n in (names or [])]
-    if any(n.startswith('o_') for n in ns):
-        return 'openclaw_style'
-    if any(n.startswith('h_') or n.startswith('skill_') or n.startswith('control_') for n in ns):
-        return 'hermes_style'
-    if any(n.startswith('forum') for n in ns) or any(n[:1].isupper() for n in ns):
-        return 'claude_code_style'
-    return 'dict_tools'
-
-
-def _register_dict_tools_syscall(tools):
-    """dict 工具一次性登记进 syscall 表（幂等）。
-
-    必要性：check_permission 在 enforce 模式对未登记工具 fail-closed 拒绝
-    （SYSCALL_UNREGISTERED_BLOCKED），不登记会一刀切断 claude/hermes/openclaw 全部 dict 工具。
-    """
-    tools = tools or {}
-    engine_id = _guess_engine_id(tools.keys())
-    for name, t in tools.items():
-        if name in _SYSCALL_REGISTERED:
-            continue
+def _load_args(arguments):
+    """arguments 归一为 dict：兼容 str(JSON)/dict/None，坏 JSON 交工具自身报缺参。"""
+    if arguments is None:
+        return {}
+    if isinstance(arguments, dict):
+        return arguments
+    if isinstance(arguments, str):
         try:
-            from engines.common.syscall import register as _sc_reg
-            _sc_reg(name, engine_id,
-                    bool((t or {}).get('dangerous')) or str(name) in _DICT_DANGEROUS_EXTRA,
-                    str((((t or {}).get('SCHEMA') or {}).get('function') or {}).get('description') or '')[:200])
-            _SYSCALL_REGISTERED.add(name)
-        except Exception:
-            pass
+            v = json.loads(arguments or '{}')
+            return v if isinstance(v, dict) else {'_raw': v}
+        except (ValueError, TypeError):
+            return {'_raw': arguments}
+    return {'_raw': arguments}
 
 
-def make_dict_adapter(tools, max_len=None):
-    """把 {name: {'run': fn}} 形式的工具表适配成 reg.execute(name,args,ctx)->(ok,result) 接口。
-
-    [20261123 安全收口] 执行前接入 syscall 权限闸（与 tool_base.Registry.execute 同款
-    fail-closed 语义：check_permission 不过即拒绝，异常也按拦截处理），执行后写 syscall
-    审计——claude/hermes/openclaw 全部 dict 工具由此一次性获得权限闸 + 审计。
-    """
-    import json as _json
-
-    tools = tools or {}
-    _engine_id = _guess_engine_id(tools.keys())
-    _register_dict_tools_syscall(tools)
-
-    class _Adapter(object):
-        def execute(self, name, args, ctx):
-            t = tools.get(name)
-            if t is None:
-                return False, 'unknown tool: %s' % name
-            _t0 = time.time()
-            # P4 权限拦截（前置，fail-closed）：对齐 tool_base.Registry.execute
-            _pok, _preason = False, 'SYSCALL_GATEWAY_ERROR: 权限检查异常，fail-closed 拦截'
-            try:
-                from engines.common.syscall import check_permission
-                _pok, _preason = check_permission(name)
-            except Exception as _pe:
-                _preason = 'SYSCALL_GATEWAY_ERROR: %s' % (_pe,)
-            if not _pok:
-                try:
-                    from engines.common.syscall import audit as _sc_audit
-                    _sc_audit(name, _engine_id, False, (time.time() - _t0) * 1000,
-                              err=str(_preason)[:120])
-                except Exception:
-                    pass
-                return False, _preason
-            try:
-                out = t['run'](args, ctx)
-            except Exception as e:
-                ok = False
-                out = 'tool error: %s' % e
-            else:
-                ok = True
-                if not isinstance(out, str):
-                    out = _json.dumps(out, ensure_ascii=False)
-                if max_len:
-                    out = _clip_result(out, max_len)
-            # 系统调用审计（异常静默，绝不影响执行结果）
-            try:
-                from engines.common.syscall import audit as _sc_audit
-                _sc_audit(name, _engine_id, ok, (time.time() - _t0) * 1000,
-                          err=('' if ok else str(out)[:120]))
-            except Exception:
-                pass
-            return ok, out
-
-    return _Adapter()
-
-
-def _is_readonly(name, args=None):
-    if name == 'project_record':
-        return isinstance(args, dict) and str(args.get('action') or '').lower() in RECORD_READONLY_ACTIONS
-    return name in READONLY_TOOLS
-
-
-def _parse_args(args):
-    if isinstance(args, str):
-        try:
-            return json.loads(args or '{}')
-        except json.JSONDecodeError:
-            return {'_raw': args}
-    return args or {}
-
-
-def execute_parallel(tool_calls, ctx, reg, counter=None):
-    """并行执行一批工具调用。reg 需提供 reg.execute(name, args, ctx) -> (ok, result)。
-
-    策略：扫描调用列表，把连续的只读工具组成“并行组”一次性并发；
-    写工具及前后间隙单独串行。整体保持输入顺序输出结果。
-    """
-    calls = list(tool_calls or [])
-    n = len(calls)
-    results = [None] * n
-
-    def _bb_paths(name, args):
-        """从写工具参数提取涉及路径。"""
-        keys = _BB_PATH_KEYS.get(name)
-        if not keys:
-            return []
-        out = []
-        for k in keys:
-            v = args.get(k)
-            if isinstance(v, list):
-                out.extend([x for x in v if x])
-            elif v:
-                out.append(v)
-        # 批量写：files=[{path, content}, ...]，提取其中的 path
-        for k in _BB_FILES_KEYS.get(name, []):
-            for item in (args.get(k) or []):
-                if isinstance(item, dict) and item.get('path'):
-                    out.append(item['path'])
-        # 批量移动：moves=[{src, dst}, ...]，提取其中的 src+dst
-        for k in _BB_MOVES_KEYS.get(name, []):
-            for item in (args.get(k) or []):
-                if isinstance(item, dict):
-                    for pk in ('src', 'dst'):
-                        if item.get(pk):
-                            out.append(item[pk])
-        return out
-
-    def _bb_guard(name, args, owner):
-        """写前黑板检查。返回 None=放行（含自动 acquire），str=拒绝原因。"""
-        if _pbb is None or not _pbb.bb_enabled():
-            return None
-        pid = (ctx or {}).get(_BB_PROJECT_KEY) or 'default'
-        if name in _BB_AUDIT_TOOLS:
-            _pbb.bb_audit_run_code(pid, owner, '%s %s' % (name, str(args.get('code') or args.get('action') or '')[:100]))
-            return None
-        paths = _bb_paths(name, args)
-        if not paths:
-            return None
-        r = _pbb.bb_acquire(pid, paths, owner, role='tool:%s' % name, hint='')
-        if r.get('ok'):
-            return None
-        cs = r.get('conflicts') or []
-        who = '、'.join(sorted({(c.get('role') or '') + '(' + str(c.get('owner'))[:8] + ')' for c in cs}))
-        return ('⛔ 黑板占用冲突：%s 正在被其他智能体开发（%s，已占 %d 秒）。'
-                '请先等待或提醒用户裁决（可强制接管）。超过 %d 秒无心跳会自动放行。'
-                % ('、'.join(os.path.basename(str(c['path'])) for c in cs), who,
-                   max((c.get('held_for_sec') or 0) for c in cs), _pbb.HEARTBEAT_TIMEOUT))
-
-    def run_one(tc):
-        name = tc.get('name') or ''
-        args = _parse_args(tc.get('arguments'))
-        owner = _pbb.bb_owner_of(ctx) if _pbb else None
-        if _pbb and name not in READONLY_TOOLS and name != 'project_record':
-            deny = _bb_guard(name, args, owner)
-            if deny:
-                return {
-                    'tool_call_id': tc.get('tool_call_id') or tc.get('id') or '',
-                    'role': 'tool',
-                    'content': '[BLOCK %s] %s' % (name, deny),
-                    '_ok': False,
-                }
-        t0 = time.time()
+def _exec_one(reg, name, args, tc_id, ctx, timeout):
+    """单条工具执行（子线程内），永不抛出——返回标准 tool 消息 dict。"""
+    try:
         ok, result = reg.execute(name, args, ctx)
-        dt = time.time() - t0
-        # 写成功即释放黑板占用（避免锁挂到超时才被回收）
-        if _pbb and ok and name not in READONLY_TOOLS and name != 'project_record':
+        return {'tool_call_id': tc_id, 'role': 'tool',
+                'content': str(result or ''), '_ok': bool(ok)}
+    except Exception as e:  # [bare_except] 单条隔离：失败不带崩同批其他工具
+        return {'tool_call_id': tc_id, 'role': 'tool',
+                'content': '[parallel] 工具 %s 执行异常: %s' % (name, e), '_ok': False}
+
+
+def execute_parallel(calls, ctx, reg, timeout=None):
+    """并发执行一批（已判定全只读的）工具调用，结果按调用顺序返回。
+
+    calls: [{name, arguments, tool_call_id}]（engine.py 已归一的结构）
+    reg:   工具注册表，须有 .execute(name, args_dict, ctx) -> (ok, result)
+    ctx:   引擎上下文（原样透传）
+    timeout: 单条超时秒数；默认 ZF_PARALLEL_TIMEOUT 或 90。
+
+    回退语义：
+    - ZF_PARALLEL_EXEC=0 → 严格串行逐条执行（行为等价旧串行路径）；
+    - 单条调用（len<=1）→ 直接串行，无线程开销。
+    返回: [{tool_call_id, role:'tool', content, _ok}]，顺序与 calls 一一对应。
+    """
+    calls = list(calls or [])
+    if timeout is None:
+        try:
+            timeout = max(5, int(_env_flag('ZF_PARALLEL_TIMEOUT', '90')))
+        except (ValueError, TypeError):
+            timeout = 90
+
+    # 一键回退开关：串行产出（与旧 codex 串行路径同语义：reg.execute 原样调用）
+    if _env_flag('ZF_PARALLEL_EXEC', '1') == '0' or len(calls) <= 1:
+        out = []
+        for c in calls:
+            name = c.get('name') or ''
+            out.append(_exec_one(reg, name, _load_args(c.get('arguments')),
+                                 c.get('tool_call_id') or c.get('id') or '', ctx, timeout))
+        return out
+
+    # 兜底安全校验：白名单外工具混入 → 整批回退串行（与 engine.py 判定双保险）
+    if any((c.get('name') or '') not in READONLY_TOOLS for c in calls):
+        return _serial_fallback(calls, ctx, reg, timeout)
+
+    max_workers = min(4, len(calls))
+    results = [None] * len(calls)
+    pool = _fut.ThreadPoolExecutor(max_workers=max_workers,
+                                   thread_name_prefix='zfp')
+    futs = {}
+    for i, c in enumerate(calls):
+        futs[pool.submit(_exec_one, reg, c.get('name') or '',
+                         _load_args(c.get('arguments')),
+                         c.get('tool_call_id') or c.get('id') or '',
+                         ctx, timeout)] = i
+    try:
+        # 整批护栏：超时后未完成的一律判失败，绝不拖死调用方
+        for fu in _fut.as_completed(futs, timeout=timeout):
+            i = futs[fu]
             try:
-                _rl = _bb_paths(name, args)
-                if _rl:
-                    _pbb.bb_release((ctx or {}).get(_BB_PROJECT_KEY) or 'default', _rl, owner)
-            except Exception:
-                pass
-        if counter is not None:
-            counter['total'] += 1
-        header = '[OK %s %.2fs]' % (name, dt) if ok else '[ERR %s %.2fs]' % (name, dt)
-        return {
-            'tool_call_id': tc.get('tool_call_id') or tc.get('id') or '',
-            'role': 'tool',
-            'content': '%s %s' % (header, result),
-            '_ok': ok,
-        }
-
-    i = 0
-    while i < n:
-        name = calls[i].get('name') or ''
-        if _is_readonly(name, _parse_args(calls[i].get('arguments'))):
-            # 收集连续只读段
-            j = i
-            while j < n and _is_readonly(calls[j].get('name') or '', _parse_args(calls[j].get('arguments'))):
-                j += 1
-            seg = calls[i:j]
-            if len(seg) == 1:
-                results[i] = run_one(seg[0])
-            else:
-                with ThreadPoolExecutor(max_workers=min(_MAX_WORKERS, len(seg))) as ex:
-                    done = list(ex.map(run_one, seg))
-                results[i:j] = done
-            i = j
-        else:
-            results[i] = run_one(calls[i])
-            i += 1
-
+                results[i] = fu.result(timeout=1)
+            except Exception as e:  # [bare_except] future 级兜底
+                cid = calls[i].get('tool_call_id') or calls[i].get('id') or ''
+                results[i] = {'tool_call_id': cid, 'role': 'tool',
+                              'content': '[parallel] 调度异常: %s' % e, '_ok': False}
+    except _fut.TimeoutError:
+        for fu, i in futs.items():
+            if results[i] is None:
+                cid = calls[i].get('tool_call_id') or calls[i].get('id') or ''
+                results[i] = {'tool_call_id': cid, 'role': 'tool',
+                              'content': '[parallel] 工具 %s 超时(%ss)未返回' % (
+                                  calls[i].get('name') or '?', timeout),
+                              '_ok': False}
+    finally:
+        # 不死等 hang 线程：取消未启动任务即刻返回（已启动的自行结束）
+        try:
+            pool.shutdown(wait=False, cancel_futures=True)
+        except TypeError:  # py<3.9 无 cancel_futures
+            pool.shutdown(wait=False)
+    # 保序兜底（理论上 as_completed 已按索引回填，此处防御 None 漏网）
+    for i, r in enumerate(results):
+        if r is None:
+            cid = calls[i].get('tool_call_id') or calls[i].get('id') or ''
+            results[i] = {'tool_call_id': cid, 'role': 'tool',
+                          'content': '[parallel] 内部错误：结果缺失', '_ok': False}
     return results
+
+
+def _serial_fallback(calls, ctx, reg, timeout):
+    """白名单外工具混入时的串行回退（等价旧路径语义）。"""
+    out = []
+    for c in calls:
+        out.append(_exec_one(reg, c.get('name') or '', _load_args(c.get('arguments')),
+                             c.get('tool_call_id') or c.get('id') or '', ctx, timeout))
+    return out

@@ -100,7 +100,7 @@ rc, info, _ = run_report(zc, now, 'B2')
 check('B2 有上涨且无豁免 → 退出码 1，列出被拦指标', rc == 1 and info['blocked'] == ['except_exception']
       and info['exceeded'] == {'except_exception': (10, 12)}, (rc, info))
 
-write_json(zc.WAIVERS, {'waivers': [{'metric': 'except_exception', 'ceiling': 12, 'until': '2026-12-01', 'reason': '期内', 'by': 't'}]})
+write_json(zc.WAIVERS, {'waivers': [{'metric': 'except_exception', 'ceiling': 12, 'until': '2026-12-15', 'reason': '期内', 'by': 't'}]})
 rc, info, text = run_report(zc, now, 'B3')
 check('B3 上涨恰在豁免上限内 → 放行，并标明豁免', rc == 0 and 'except_exception' in info['waived'] and 'WAIVED' in text, (rc, info))
 
@@ -145,7 +145,7 @@ def run_gate(counter_result, snapshot, argv=()):
 
 
 EXCEEDED = {'exceeded': {'except_exception': (3914, 3922)}, 'waived': {}, 'blocked': ['except_exception'], 'expired': []}
-WAIVED = {'exceeded': {}, 'waived': {'except_exception': {'ceiling': 3922, 'until': '2026-12-01'}}, 'blocked': [], 'expired': []}
+WAIVED = {'exceeded': {}, 'waived': {'except_exception': {'ceiling': 3922, 'until': '2026-12-15'}}, 'blocked': [], 'expired': []}
 CLEAN = {'exceeded': {}, 'waived': {}, 'blocked': [], 'expired': []}
 
 
@@ -167,7 +167,7 @@ check('C3 --soft 应急 → 放行并留痕 kind=soft', rc == 0 and recs[-1]['ki
 rc, text = run_gate((0, WAIVED), snapshot=False)
 recs = log_records()
 check('C4 上涨在豁免期内 → 放行并留痕 kind=waiver', rc == 0 and recs[-1]['kind'] == 'waiver'
-      and recs[-1]['waived'] == {'except_exception': {'ceiling': 3922, 'until': '2026-12-01'}}, (rc, recs[-1:]))
+      and recs[-1]['waived'] == {'except_exception': {'ceiling': 3922, 'until': '2026-12-15'}}, (rc, recs[-1:]))
 rc, text = run_gate((0, CLEAN), snapshot=False)
 n = len(log_records())
 check('C5 干净的正式提交 → 放行且不留痕', rc == 0 and len(log_records()) == n, rc)
@@ -178,21 +178,46 @@ rc, _ = run_gate((0, CLEAN), snapshot=True)
 check('C7 豁免不是“免检”：暂存区卫生失败时，连保护性快照也一律拒绝', rc == 1, rc)
 gate.check_staging = lambda: 0
 
-# D 快照识别：用 git 的环境变量配置通道模拟 `git -c zf.snapshot=1`，不执行任何提交
+# D 快照识别：用 git 的环境变量配置通道模拟 `git -c zf.snapshot=1`，不执行任何提交；
+# 【2026-12-04 #98 补强】新增 env+nonce 对账通道验证（伪造 env 裸值必须拒绝）
 gate2 = load('zf_pc_gate_test2', 'tools/hooks/pre_commit_gate.py')
-for k in ('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'):
+for k in ('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'ZF_SNAPSHOT_COMMIT'):
     os.environ.pop(k, None)
 check('D1 普通提交 → is_snapshot_commit 为 False', gate2.is_snapshot_commit() is False)
 os.environ['GIT_CONFIG_COUNT'] = '1'
 os.environ['GIT_CONFIG_KEY_0'] = 'zf.snapshot'
 os.environ['GIT_CONFIG_VALUE_0'] = '1'
 try:
-    check('D2 git -c zf.snapshot=1 → is_snapshot_commit 为 True', gate2.is_snapshot_commit() is True)
+    # 【fix4 2026-12-05】断言对齐 fix3#98 已发货的收紧：通道1（git -c zf.snapshot=1 单命令
+    # 直签发）已封死，nonce 对账是唯一判据（实查三处快照守护调用方均已带 nonce env）。
+    # 原 D2 断言 True 停留在封死前的旧契约。E1-E3 旧锚定随迁移一并更新为"拒绝"语义。
+    check('D2 git -c zf.snapshot=1 → is_snapshot_commit 为 False（通道1 已封死，nonce 对账为唯一判据）',
+          gate2.is_snapshot_commit() is False)
     os.environ['GIT_CONFIG_VALUE_0'] = 'yes'
     check('D3 值不是精确的 "1" → 不认', gate2.is_snapshot_commit() is False)
 finally:
     for k in ('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'):
         os.environ.pop(k, None)
+
+# D2b/D2c/D2d env+nonce 对账通道（防伪造主判据）：
+# nonce 文件真值来自 server.git_cmd_utils.snapshot_env（服务端闭眼签发，AI 不可读）
+import sys as _s
+_srv = str(ROOT / 'server')
+if _srv not in _s.path:
+    _s.path.insert(0, _srv)
+from git_cmd_utils import snapshot_env as _snap_env
+_env_nonce = (_snap_env() or {}).get('ZF_SNAPSHOT_COMMIT')
+check('D2b snapshot_env 能产出 nonce', bool(_env_nonce) and _env_nonce != '1', _env_nonce)
+check('D2b2 nonce 文件已落盘 private/snapshot_nonce.txt', (ROOT / 'private/snapshot_nonce.txt').exists())
+try:
+    os.environ['ZF_SNAPSHOT_COMMIT'] = _env_nonce or ''
+    check('D2c env 携带真 nonce → is_snapshot_commit 为 True', gate2.is_snapshot_commit() is True)
+    os.environ['ZF_SNAPSHOT_COMMIT'] = '1'
+    check('D2d 伪造 env 裸值 "1" → 不认（#98 防伪核心）', gate2.is_snapshot_commit() is False)
+    os.environ['ZF_SNAPSHOT_COMMIT'] = 'deadbeef' * 4
+    check('D2e env 携带错 nonce → 不认', gate2.is_snapshot_commit() is False)
+finally:
+    os.environ.pop('ZF_SNAPSHOT_COMMIT', None)
 
 # ===== E 保护性提交路径的标记 =====
 def src(rel):
@@ -201,9 +226,12 @@ def src(rel):
 
 sc = src('tools/coding/backend/self_check.py')
 check('E1 快照守护的 3 处提交都带 zf.snapshot=1', sc.count("'-c', 'zf.snapshot=1', 'commit'") == 3, sc.count("zf.snapshot=1"))
+check('E1b 快照守护 3 处提交都透传 nonce env', sc.count('env=_snapshot_git_env()') == 3, sc.count('_snapshot_git_env()'))
 check('E2 快照守护没有不带标记的 commit 调用', "['commit'," not in sc)
-check('E3 切换分支前的保护性收起带标记', "zf.snapshot=1', 'commit', '-m', 'WIP-noise" in src('server/git_branch_api.py'))
-check('E4 流水线工作区的保护性提交带标记', "'zf.snapshot=1', 'commit', '-m', '[wt] pipeline worker changes'" in src('server/swarm_pipeline.py'))
+check('E3 切换分支前的保护性收起带标记+nonce env', "zf.snapshot=1', 'commit', '-m', 'WIP-noise" in src('server/git_branch_api.py')
+      and 'extra_env=snapshot_env()' in src('server/git_branch_api.py'))
+check('E4 流水线工作区的保护性提交带标记+nonce env', "'zf.snapshot=1', 'commit', '-m', '[wt] pipeline worker changes'" in src('server/swarm_pipeline.py')
+      and 'snapshot_env()' in src('server/swarm_pipeline.py'))
 check('E5 正式提交路径（看板提交 / 提交接口）不带标记',
       "zf.snapshot" not in src('server/engines/common/crew_board.py')
       and "_git(['commit', '-m', msg, '--'] + files" in src('server/git_branch_api.py'))

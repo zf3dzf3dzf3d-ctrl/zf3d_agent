@@ -47,7 +47,8 @@ def handle_privacy_scan():
     _LOCK['busy'] = True
     try:
         r = subprocess.run([_PY, '-X', 'utf8', _SCAN, 'scan'],
-                           capture_output=True, text=True, timeout=300, cwd=_BASE)
+                           capture_output=True, text=True, timeout=300, cwd=_BASE,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
         ok = (r.returncode == 0)
         return {'ok': ok, 'stdout': (r.stdout or '')[-2000:], 'stderr': (r.stderr or '')[-500:]}
     except Exception as e:

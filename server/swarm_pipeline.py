@@ -32,18 +32,25 @@ import random
 
 from swarm_gates import _run_machine_gates  # Step2 搬家：实现见 swarm_gates.py（兼容旧名）
 from util_log import get_logger
+from git_cmd_utils import snapshot_env  # 【2026-12-04 #98 补强】保护性快照提交的 nonce env 契约
 
 log = get_logger('swarm_pipeline')
+
+# 【2026-12-05 修黑框弹出】本模块常被无控制台的服务进程调用，裸 spawn git.exe 会让
+# Windows 每次调用都新建一个控制台窗口（标题即 git.exe 完整路径），表现为黑框反复弹出。
+# 与 git_cmd_utils/_snapshot(self_check)/updater/memory_autosave 同款惯例：统一挂 CREATE_NO_WINDOW。
+_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
 def _git_evidence(cwd, limit=3000):
     """[P1.1 review gate] 独立实据：实跑 git 获取当前工作区真实改动，供 reviewer 对照施工自述。
     失败返回空串（不阻断流水线），并在串首标注获取失败。"""
     try:
         st = subprocess.run(['git', 'status', '--short'], cwd=cwd,
                             capture_output=True, text=True, timeout=15,
-                            encoding='utf-8', errors='replace')
+                            encoding='utf-8', errors='replace', creationflags=_NO_WINDOW)
         ds = subprocess.run(['git', 'diff', '--stat', 'HEAD'], cwd=cwd,
                             capture_output=True, text=True, timeout=15,
-                            encoding='utf-8', errors='replace')
+                            encoding='utf-8', errors='replace', creationflags=_NO_WINDOW)
         out = ('git status --short:\n' + (st.stdout or '(clean)') +
                '\ngit diff --stat HEAD:\n' + (ds.stdout or '(no diff)')).strip()
         return out[:limit]
@@ -58,10 +65,10 @@ def _worktree_create(cwd, session_id, log=print):
         base = os.path.join(SERVER_DIR, 'data', 'swarm_pipeline', 'wt-' + session_id)
         if os.path.exists(base):
             subprocess.run(['git', 'worktree', 'remove', '--force', base], cwd=cwd,
-                           capture_output=True, timeout=30)
+                           capture_output=True, timeout=30, creationflags=_NO_WINDOW)
         r = subprocess.run(['git', 'worktree', 'add', base, 'HEAD'], cwd=cwd,
                            capture_output=True, text=True, timeout=60,
-                           encoding='utf-8', errors='replace')
+                           encoding='utf-8', errors='replace', creationflags=_NO_WINDOW)
         if r.returncode != 0:
             log('[pipeline][P1.2] worktree 创建失败，降级共享工作区: %s'
                 % (r.stderr or '').strip()[:300])
@@ -77,43 +84,45 @@ def _worktree_merge(wt_dir, cwd, log=print):
     """[P1.2] 施工/审核完成后，把 worktree 内改动 commit 后以 diff+apply 合回主工作区，
     最后清理 worktree。合并失败保留现场供人工检查，不阻断流水线收口。"""
     try:
-        subprocess.run(['git', 'add', '-A'], cwd=wt_dir, capture_output=True, timeout=120)
+        subprocess.run(['git', 'add', '-A'], cwd=wt_dir, capture_output=True, timeout=120,
+                       creationflags=_NO_WINDOW)
         _h0 = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=wt_dir, capture_output=True,
-                             text=True, timeout=20).stdout.strip()
-        subprocess.run(['git', '-c', 'zf.snapshot=1', 'commit', '-m', '[wt] pipeline worker changes'],  # zf.snapshot=1 = 保护性提交，钩子放行并留痕
-                       cwd=wt_dir, capture_output=True, timeout=60,
-                       env={**os.environ, 'ZF_SNAPSHOT_COMMIT': '1'})  # 环境变量契约：钩子按此放行保护性提交（git -c 注入对钩子子进程不可靠，2026-11-25 实测）
+                             text=True, timeout=20, creationflags=_NO_WINDOW).stdout.strip()
+        subprocess.run(['git', '-c', 'zf.snapshot=1', 'commit', '-m', '[wt] pipeline worker changes'],  # zf.snapshot=1 = 保护性提交留痕标记（钩子通道1），真防伪凭据走 env nonce（下）
+                       cwd=wt_dir, capture_output=True, timeout=60, creationflags=_NO_WINDOW,
+                       env={**os.environ, **(snapshot_env() or {})})  # 环境变量契约【2026-12-04 #98 补强】：ZF_SNAPSHOT_COMMIT=nonce（snapshot_env() 生成/读取 private/snapshot_nonce.txt），钩子按 nonce 对账放行；裸 '1' 已不可伪造放行
         _h1 = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=wt_dir, capture_output=True,
-                             text=True, timeout=20).stdout.strip()
+                             text=True, timeout=20, creationflags=_NO_WINDOW).stdout.strip()
         # 【加固 2026-11-25】提交可能被 pre-commit 拒（HEAD 未动）——此时 diff HEAD~1..HEAD 吐的是
         # worktree 基点旧提交的差异，apply 回主区会制造假冲突/假覆盖。三态区分：
         if _h1 == _h0:
             _st = subprocess.run(['git', 'status', '--porcelain'], cwd=wt_dir, capture_output=True,
-                                 text=True, timeout=20)
+                                 text=True, timeout=20, creationflags=_NO_WINDOW)
             if (_st.stdout or '').strip():
                 log('[pipeline][P1.2] worktree 提交被门禁拒绝（改动未入库），保留现场: %s'
                     % (_st.stdout or '').strip().splitlines()[0][:120])
                 return False
             log('[pipeline][P1.2] worktree 无改动可合并')
             subprocess.run(['git', 'worktree', 'remove', '--force', wt_dir], cwd=cwd,
-                           capture_output=True, timeout=30)
+                           capture_output=True, timeout=30, creationflags=_NO_WINDOW)
             return True
         r = subprocess.run(['git', 'diff', '--binary', 'HEAD~1', 'HEAD'], cwd=wt_dir,
                            capture_output=True, text=True, timeout=60,
-                           encoding='utf-8', errors='replace')
+                           encoding='utf-8', errors='replace', creationflags=_NO_WINDOW)
         if not (r.stdout or '').strip():
             log('[pipeline][P1.2] worktree 无改动可合并')
         else:
             a = subprocess.run(['git', 'apply', '--whitespace=nowarn'], cwd=cwd,
                                input=r.stdout, capture_output=True, text=True,
-                               timeout=60, encoding='utf-8', errors='replace')
+                               timeout=60, encoding='utf-8', errors='replace',
+                               creationflags=_NO_WINDOW)
             if a.returncode != 0:
                 log('[pipeline][P1.2] 合并冲突/失败，worktree 保留现场: %s'
                     % (a.stderr or '').strip()[:300])
                 return False
             log('[pipeline][P1.2] worktree 改动已合回主工作区')
         subprocess.run(['git', 'worktree', 'remove', '--force', wt_dir], cwd=cwd,
-                       capture_output=True, timeout=30)
+                       capture_output=True, timeout=30, creationflags=_NO_WINDOW)
         return True
     except Exception as e:
         log('[pipeline][P1.2] worktree 合并异常（现场保留）: %s' % e)
@@ -225,7 +234,11 @@ def _collect_strict(ds, batch_id, n_total, stage_name, log=print):
     # 补跑产出真正参与判定并随返回值带出；重试 5 轮耗尽且无进展时抛错阻断，
     # 不再死循环（阶段收集处有按 id 去重 + 封顶兜底，不会超量）。
     attempt = 0
-    done_map = {}   # id -> task（累积所有已成功且带产出的任务，含补跑）
+    done_map = {}   # goal -> task（累积所有已成功且带产出的任务，含补跑）
+    # [C01 修复 2026-12-01] 原 done_map 按尝试 ID 键控：同目标补跑成功会以新 ID 重复入账，
+    # len(done_map) 变成「尝试成功数」冒充「目标完成数」→ 请求 A/B/C 可交 A/B/B 假收口。
+    # 现改按逻辑目标 goal 键控（同目标多次成功只记最后一次），只有全批 goal 互异才启用；
+    # 同批 goal 有重复时回退旧 ID 键控并留警告（此时目标边界本身不明确，保守不误删）。
     _last_oks = 0
     # [2026-10-28 修反驳师高项②·无限挂起路径] 旧抛错条件要求 not running：
     # 上游请求挂死时任务永远停在 running，既不收口也不抛错（曾活体挂起 140 轮×3 秒）。
@@ -233,11 +246,35 @@ def _collect_strict(ds, batch_id, n_total, stage_name, log=print):
     # 也视为无进展，与 attempt>=5 一起触发显式阻断，不再无限挂起。
     _STALL_LIMIT = 600   # 10 分钟无任何新成功 → 判定上游挂死
     _stall_start = None  # 首次观测到"有 running 且无新成功"的时间
+    # [C01 修复 2026-12-01] 计算补跑任务的逻辑目标键：从重投 goal 还原「|目标」前缀
+    def _goal_key(g):
+        s = str(g or '').strip()
+        return s[len('|目标'):].strip() if s.startswith('|目标') else s
+    _use_goal_keys = None  # None=未判定；True=按逻辑 goal 键控；False=同批 goal 有重复→回退旧尝试ID口径
+    # [C01 修复 2026-12-01] 首轮观测到全批任务后一次性判定键控口径：
+    # goal 全互异（策划/施工批）→ 按 goal 键控，同目标补跑成功只记一份，C 缺席无法用重复记账冒充；
+    # goal 有重复（如审核批 n_rv 份同 prompt）→ 回退旧 ID 键控，保住「每份审核独立计份」的原语义。
+    # [B-06 修复 2026-12-03] 整批等待加总时长总闸（默认 2h）：原实现 collect 返回 None/畸形时
+    # 「收齐/补跑/无进展阻断」三出口全不成立 → 无 deadline 死循环，流水线线程永久挂起
+    # （审计报告 B-06）。总闸到点显式抛错转 failed，与 10-28 停滞计时互为兜底。
+    _WAIT_TOTAL_LIMIT = 7200
+    _wait_deadline = time.time() + _WAIT_TOTAL_LIMIT
     while True:
+        if time.time() > _wait_deadline:
+            raise RuntimeError('%s批次 %s 等待超 %ds（collect 无有效返回/进度停滞），流水线总闸阻断'
+                               % (stage_name, batch_id, int(_WAIT_TOTAL_LIMIT)))
         res = ds.collect(batch_id, wait_sec=0) or {}
-        for t in (res.get('tasks') or []):
+        _ts = (res.get('tasks') or [])
+        if _use_goal_keys is None and _ts:
+            _gs = [_goal_key(t.get('goal')) for t in _ts]
+            _use_goal_keys = all(_gs) and len(set(_gs)) == len(_gs)
+        def _acct_key(t):
+            if _use_goal_keys:
+                return _goal_key(t.get('goal')) or (t.get('id') or id(t))
+            return t.get('id') or id(t)
+        for t in _ts:
             if t.get('status') == 'done' and t.get('output'):
-                done_map[t.get('id') or id(t)] = t
+                done_map[_acct_key(t)] = t
         if len(done_map) >= n_total:
             log('[pipeline] %s批次 %s 全部 %d 份成功' % (stage_name, batch_id, n_total))
             res['tasks'] = list(done_map.values())
@@ -252,10 +289,10 @@ def _collect_strict(ds, batch_id, n_total, stage_name, log=print):
             log('[pipeline] %s批次有 %d 份失败，第 %d 次补跑' % (stage_name, len(failed), attempt))
             new_bid = ds.submit(retry_tasks, model_name=None)
             r2 = ds.collect(new_bid, wait_sec=60) or {}
-            # 补跑成功的产出并入 done_map（真正参与收口判定）
+            # 补跑成功的产出并入 done_map（真正参与收口判定；键控口径与主批一致）
             for t in (r2.get('tasks') or []):
                 if t.get('status') == 'done' and t.get('output'):
-                    done_map[t.get('id') or id(t)] = t
+                    done_map[_acct_key(t)] = t
             if len(done_map) >= n_total:
                 log('[pipeline] %s批次经 %d 次补跑后收齐 %d 份' % (stage_name, attempt, n_total))
                 res['tasks'] = list(done_map.values())
@@ -376,12 +413,17 @@ def _pipeline_stage2_converge(cfg, goal, cwd, n_pl, m_pl, n_ob, m_ob, extra_ctx,
         # 质量信号统一由阶段4审核（swarm_pipeline:318 分数驱动）计入，避免一笔任务落两笔。
 
     # ---------- 决策断点（decision_gate，默认关；续跑/关策划时不触发，防 return3 死循环） ----------
+    # [B-01 修复 2026-12-03] 原实现在函数末尾无条件 return 3，导致 decision_gate 关闭或续跑时
+    # 流水线也停在这里——阶段3施工/机器闸/阶段4审核/阶段5总结成为死代码（审计报告 B-01）。
+    # 修复：仅在真正需要用户裁决时（decision_gate 且未跳过策划）返回 3 挂起等待；
+    # 其余情况返回 0 让 run_pipeline 继续执行后续阶段。
     if decision_gate and not _skip_planning:
         log('[pipeline] 决策断点：收口裁决已陈列，等待用户裁决')
         persist('assistant', '【决策断点】收口裁决如下，请在主对话回复裁决'
                              '（如"按清单开工"或修改意见）。未回复则按清单施工。')
         note_stage('decision_gate', {'paused': True})
-    return 3, report, plans, verdict, _skip_planning
+        return 3, report, plans, verdict, _skip_planning
+    return 0, report, plans, verdict, _skip_planning
 
 def _pipeline_stage3_build(cfg, sandbox, cwd, n_bd, m_bd, session_id, goal, verdict,
                            persist, note_stage, log):
@@ -495,7 +537,7 @@ def _mirror_md(path, text, limit=6000):
 
 def _pipeline_stage4_review(cfg, cwd, n_rv, m_rv, goal, verdict, build_results,
                             session_id, cli_mod, _ap, _eid, m_bd, _wt_dir, _build_cwd,
-                            persist, note_stage, log):
+                            persist, note_stage, log, machine_gates_ok=None):
     """阶段4：审核（含打回重做闭环）+ worktree 合回（原内联段，机械搬移）
     [P0 修复 2026-11-23] _wt_dir/_build_cwd/m_bd 改由 stage3/调用方透传：
     原实现三者在本函数内未定义（_wt_dir 又被赋值成局部 → 首次引用即 UnboundLocalError；
@@ -625,13 +667,16 @@ def _pipeline_stage4_review(cfg, cwd, n_rv, m_rv, goal, verdict, build_results,
         review_rounds.append({'round': round_no, 'scores': _scores, 'pass': _pass})
         if _pass or round_no >= max_rounds:
             if not _pass:
-                log('[pipeline] [未达分兜底放行] 审核经 %d 轮仍未达标（有效分 %s），按现有产出收口放行'
+                # [fail-closed 2026-12-07·审计第3项收口] 措辞纠正：轮耗尽未达标=未通过+升级人工接管，
+                # 不是「放行」——退出码由 stage5 验收契约（G02）把总闸，worktree 合回由下方 _gate_pass 闸把关
+                log('[pipeline] [未通过·升级人工] 审核经 %d 轮仍未达标（有效分 %s），验收判失败，'
+                    'worktree 不合回，等待人工接管（显式 allow_unpassed_review 可放宽）'
                     % (round_no, max(_valid) if _valid else '无'))
                 for _j, _s in enumerate(_scores, 1):
                     if _s is None:
-                        _scores[_j-1] = 0  # 兜底放行时 null 分记 0，留审计痕迹
+                        _scores[_j-1] = 0  # 未通过收口时 null 分记 0，留审计痕迹
                 _log_review({'round': round_no, 'reviewer_no': 0, 'score': None,
-                             'verdict': 'forced_pass_on_max_rounds', 'len': 0, 'at': int(time.time())})
+                             'verdict': 'escalated_on_max_rounds', 'len': 0, 'at': int(time.time())})
             # [2026-11-09 收口·阶段二] 最终轮审核意见 md 归档（含 forced_pass 标记，见收口裁决反驳③）
             _archive_review_round(session_id, goal, round_no, _scores, reviews,
                                   forced=bool(not _pass), log=log, pass_score=_pass_score)
@@ -643,23 +688,78 @@ def _pipeline_stage4_review(cfg, cwd, n_rv, m_rv, goal, verdict, build_results,
         # [2026-11-09 收口·阶段二] 打回轮审核意见 md 归档（修复打回轮意见全文丢失，见收口裁决反驳①）
         _archive_review_round(session_id, goal, round_no, _scores, reviews, False, log,
                               pass_score=_pass_score)
-    note_stage('review', {'rounds': review_rounds, 'ok': len(reviews), 'total': n_rv})
+    # [审计修复·5-6] 机器闸结果计入通过态：要求审核(n_rv>0)且闸未通过(False)或未执行(None)
+    # → _gate_pass=False，前端终局门据此判 failure（此前闸失败只留日志，_pass 照旧 True=静默放行）
+    _gate_pass = bool(_pass)
+    if (n_rv > 0) and (machine_gates_ok is not True):
+        _gate_pass = False
+    note_stage('review', {'rounds': review_rounds, 'ok': len(reviews), 'total': n_rv,
+                          'machine_gates_ok': machine_gates_ok, 'pass': _gate_pass})
     # [P1.2] 审核（含打回重做）全部结束后，把 worktree 内改动合回主工作区并清理
+    # [fail-closed 2026-12-07·审计第3项收口] 验收未通过（审核轮耗尽仍不达标且未显式
+    # allow_unpassed_review）不再合回：worktree 现场保留供人工接管检查，
+    # 杜绝「验收失败但改动照样落地」的耗尽即交付后门（放行与通过在审计里分开记）。
     if _wt_dir:
-        _wt_ok = _worktree_merge(_wt_dir, cwd, log)
-        note_stage('worktree', {'merged': _wt_ok, 'dir': _wt_dir})
-        _wt_dir = None
-    return reviews, review_rounds, _pass, _wt_dir
+        if _gate_pass or bool(cfg.get('allow_unpassed_review')):
+            _wt_ok = _worktree_merge(_wt_dir, cwd, log)
+            note_stage('worktree', {'merged': _wt_ok, 'dir': _wt_dir})
+            _wt_dir = None
+        else:
+            log('[pipeline] [fail-closed] 验收未通过：worktree 改动未合回主工作区（保留现场 %s 供人工接管）' % _wt_dir)
+            note_stage('worktree', {'merged': False, 'held': True, 'dir': _wt_dir,
+                                    'reason': 'review_not_passed_escalated'})
+    # [审计修复·5-6] 返回降级后的通过态（机器闸失败不再静默放行）
+    return reviews, review_rounds, _gate_pass, _wt_dir
 
 def _pipeline_stage5_summary(cfg, do_sum, m_rv, goal, verdict, reviews, report,
                              cwd, session_id, review_rounds,
-                             persist, note_stage, log):
+                             persist, note_stage, log, n_rv=0, review_pass=True):
     """阶段5：总结 + 结论头解析 + 报告落盘（原内联段，机械搬移）
     [修复 2026-11-23] cwd/session_id/review_rounds 改由 run_pipeline 透传：
     原实现三者在本函数内未定义（拆分前是 run_pipeline 局部变量），报告落盘与
     私有镜像两个 try 块各自 NameError 被"(忽略)"吞掉 → 报告从不落盘。"""
     # ---------- 阶段5：总结（可选） ----------
-    summ = None  # [2026-11-09 收口第2轮·代码师Step2] 预初始化，消除 locals().get('summ') 反模式
+    # [G02 修复 2026-12-01·验收契约] 验收未通过 → 退出码 1，不再无条件吐 0：
+    # ①机器闸硬失败（run_pipeline 已阻断，此处为防御性兜底）
+    # ②审核开启且轮耗尽仍不通过（且未显式 allow_unpassed_review）
+    # 显式放宽项照旧返回 0（零回归）。fail_reasons 落 report 供调用方与前端定位。
+    _fail_reasons = []
+    # [G02 修复 2026-12-01·验收契约] 机器闸 note 仅在闸实际运行时存在（未配置不落 note），
+    # 键结构实测（swarm_gates.py）：{'ok': bool, 'results': [...]}
+    _mg_note = (report.get('stages') or {}).get('machine_gate') or {}
+    _mg_cfg = (cfg or {}).get('machine_gate') or {}
+    if _mg_note and _mg_note.get('ok') is False:
+        # 闸失败的三种去向：显式 allow_fail=放行留痕；feed_review=交审核裁决（审核败则整体败）；
+        # 两者皆无=闸结果没人把关 → 直接验收失败（G02 病灶：原实现此处被无条件吞掉）
+        _allow_any = any(c.get('allow_fail') for c in (_mg_cfg.get('commands') or []))
+        _feed = bool(_mg_cfg.get('feed_review', True))
+        if _allow_any or _feed:
+            report['machine_gate_adjudicated'] = 'allow_fail' if _allow_any else 'feed_review'
+        else:
+            _fail_reasons.append('机器闸失败且未配置 feed_review/allow_fail（无人把关）: %s'
+                                 % str(_mg_note.get('results'))[:300])
+    if n_rv > 0 and reviews is not None and not review_pass and not bool(cfg.get('allow_unpassed_review')):
+        _fail_reasons.append('审核 %d 轮未通过（各轮有效分: %s，通过线 %d）'
+                             % (len(review_rounds),
+                                [rr.get('scores') for rr in (review_rounds or [])] or '无',
+                                int(cfg.get('review_pass_score') or 80)))
+    if _fail_reasons:
+        report['fail_reasons'] = _fail_reasons
+        log('[pipeline] 验收未通过，退出码 1: %s' % '；'.join(_fail_reasons))
+        # 报告仍落盘（与成功路径一致），保证失败可回溯
+        try:
+            os.makedirs(_REPORT_DIR, exist_ok=True)
+            fp = os.path.join(_REPORT_DIR, '%s.md' % session_id)
+            with open(fp, 'w', encoding='utf-8') as f:
+                f.write('# 蜂群流水线报告 %s\n\n目标：%s\n目录：%s\n耗时：%ss\n\n【结果】未通过验收\n\n失败原因:\n- %s\n\n收口裁决:\n%s\n\n审核结论:\n%s\n'
+                        % (session_id, goal, cwd, round(time.time() - report['t0'], 1),
+                           '\n- '.join(_fail_reasons), str(verdict)[:_VERDICT_SNIPPET],
+                           '\n\n---\n\n'.join(r[:_REVIEW_SNIPPET] for r in (reviews or []))))
+            report['report_path'] = fp
+        except Exception as e:
+            log('[pipeline] 失败报告落盘异常(忽略): %s' % e)
+        return 1, report
+    # ---------- 阶段5：总结（可选） ----------    summ = None  # [2026-11-09 收口第2轮·代码师Step2] 预初始化，消除 locals().get('summ') 反模式
     if do_sum:
         log('[pipeline] 阶段5/5 总结')
         try:
@@ -752,8 +852,17 @@ def _pipeline_stage5_summary(cfg, do_sum, m_rv, goal, verdict, reviews, report,
 # [机器闸·gate 节点] 施工后/审核前跑命令级闸门（bandit/pip-audit/pytest 等），按退出码判定。
 # cfg.machine_gate = {'commands': [{'name','cmd','allow_fail'?}], 'feed_review': True}
 # 默认未配置则跳过（零回归）；闸失败且 feed_review 时把输出回拼进施工产出，交审核闸核验。
-def run_pipeline(cfg, cwd=None, log=print, sandbox=None, on_stage=None):
-    """执行一条蜂群流水线（编排器）。阶段细节见 _pipeline_stage2/3/4/5。"""
+def run_pipeline(cfg, cwd=None, log=print, sandbox=None, on_stage=None,
+                 checkpoint_store=None, job_id=None):
+    """执行一条蜂群流水线（编排器）。阶段细节见 _pipeline_stage2/3/4/5。
+
+    [世界级编排攻坚 2026-12-06 bravo] 崩溃恢复（durable checkpoint）：
+    checkpoint_store+job_id 同时传入时启用阶段级持久检查点——每阶段完成即落库
+    （converge/build/review 三节点，表结构对齐 alpha 设计稿 4.2 三表），
+    进程崩溃/重启后以 resume_from_checkpoint=True 重跑同一 job_id，
+    自动从最后完成的阶段恢复，不从头重跑（省 token/时间）。
+    checkpoint_store=None 时行为与旧版完全一致（零回归）。
+    """
     goal = str((cfg or {}).get('goal') or '').strip()
     if not goal:
         return 1, {'error': '流水线缺少 goal'}
@@ -770,14 +879,42 @@ def run_pipeline(cfg, cwd=None, log=print, sandbox=None, on_stage=None):
     decision_gate = bool(cfg.get('decision_gate'))
     resume_verdict = str(cfg.get('resume_verdict') or '').strip()
 
-    report = {'id': session_id, 'goal': goal, 'cwd': cwd, 'stages': {}, 't0': time.time()}
-
+    # [世界级编排·checkpoint 2026-12-06 bravo] 崩溃恢复初始化：
+    # checkpoint_store+job_id 双参传入才启用；未启用时 cp_plan=None 全路径零回归。
+    # 恢复激活条件：cfg.resume_from_checkpoint=True（仅 resume 入口显式设置，防意外改变重跑语义）。
+    # 【F821 治理 2026-12-06 alpha】persist 定义前移：checkpoint 恢复块（原 L886）在
+    # 原定义（原 L899）之前调用它，首调必 NameError——整块定义上移到首个使用点之前。
     def persist(role, content):
         try:
             import db
             db.write_agent_turn(session_id, int(time.time()), role, content)
         except Exception as e:
             log('[pipeline] 落库失败(忽略): %s' % e)
+
+    cp_plan = None
+    if checkpoint_store is not None and job_id:
+        try:
+            import pipeline_checkpoint as _cpmod
+            cp_plan = _cpmod.build_recovery_plan(job_id, cfg, checkpoint_store)
+            checkpoint_store.run_start(job_id, goal=goal,
+                                       ctx={'cwd': cwd,
+                                            'resume': bool(cp_plan.get('from_checkpoint'))})
+            if cp_plan.get('from_checkpoint'):
+                log('[pipeline][checkpoint] 命中崩溃恢复点: 复用策划收口=%s 复用施工=%s 复用审核=%s'
+                    % (cp_plan.get('reuse_converge'), cp_plan.get('reuse_build'),
+                       cp_plan.get('reuse_review')))
+                persist('assistant', '【流水线·checkpoint恢复】检测到上次中断遗留的检查点，'
+                        '恢复计划: 复用策划收口=%s 复用施工=%s 复用审核=%s'
+                        % (cp_plan.get('reuse_converge'), cp_plan.get('reuse_build'),
+                           cp_plan.get('reuse_review')))
+                # 持久化裁决 > 无裁决；用户显式裁决（resume handler 注入）优先级最高
+                if cp_plan.get('resume_verdict') and not resume_verdict:
+                    resume_verdict = cp_plan['resume_verdict']
+        except Exception as _cpe:
+            log('[pipeline][checkpoint] 初始化失败(降级为无checkpoint): %s' % _cpe)
+            cp_plan = None
+
+    report = {'id': session_id, 'goal': goal, 'cwd': cwd, 'stages': {}, 't0': time.time()}
 
     def note_stage(name, data):
         report['stages'][name] = data
@@ -792,17 +929,71 @@ def run_pipeline(cfg, cwd=None, log=print, sandbox=None, on_stage=None):
                                       persist, note_stage, log, report)
     _rc3, report, plans, verdict, _skip_planning = _gate
     if _rc3 == 3:
+        # decision gate 人审停留 = run 级 interrupted（等待人工输入，checkpoint 保留供续跑）
+        if checkpoint_store is not None and job_id:
+            try:
+                checkpoint_store.run_finish(job_id, 'interrupted')
+            except Exception:
+                pass
         return 3, report
+    if checkpoint_store is not None and job_id:
+        try:
+            checkpoint_store.node_done(job_id, 'converge',
+                                       {'verdict': str(verdict or '')[:8000],
+                                        'plans': plans,
+                                        'skip_planning': bool(_skip_planning)},
+                                       session_id=session_id)
+        except Exception as _cpe:
+            log('[pipeline][checkpoint] converge 埋点失败(忽略): %s' % _cpe)
 
-    build_results, cli_mod, _ap, _eid, _wt_dir, _build_cwd = _pipeline_stage3_build(
-        cfg, sandbox, cwd, n_bd, m_bd, session_id, goal, verdict, persist, note_stage, log)
+    if cp_plan and cp_plan.get('reuse_build'):
+        # [checkpoint 恢复] 施工产物直接复用，跳过施工重跑（省 token/时间）
+        log('[pipeline][checkpoint] 施工产物从 checkpoint 复用，跳过施工 ×%d' % n_bd)
+        persist('assistant', '【流水线·checkpoint恢复】施工产物复用（%d 条），跳过施工重跑'
+                % len(cp_plan['build_results']))
+        build_results = cp_plan['build_results']
+        # 打回重做路径需要引擎三件套（cli_mod/_ap/_eid）；恢复路径惰性重载（新进程内存为空）
+        import cli as cli_mod
+        import argparse as _ap
+        _eid = _default_engine()
+        _wt_dir = None      # worktree 状态跨进程不可信，恢复路径不用 worktree
+        _build_cwd = cwd    # 审核实据直接看主区（worktree 已弃）
+    else:
+        build_results, cli_mod, _ap, _eid, _wt_dir, _build_cwd = _pipeline_stage3_build(
+            cfg, sandbox, cwd, n_bd, m_bd, session_id, goal, verdict, persist, note_stage, log)
+    if checkpoint_store is not None and job_id:
+        try:
+            checkpoint_store.node_done(job_id, 'build',
+                                       {'build_results': build_results},
+                                       session_id=session_id)
+        except Exception as _cpe:
+            log('[pipeline][checkpoint] build 埋点失败(忽略): %s' % _cpe)
 
     # [机器闸·gate] 施工后、人审前跑命令级闸门（默认未配置=跳过，零回归）
+    # [审计修复·5-6] 闸结果回传 stage4 计入上报结论（此前闸失败不影响 _pass）
     _mg_ok, build_results = _run_machine_gates(cfg, cwd, build_results, note_stage, log)
 
-    reviews, review_rounds, _pass, _wt_dir = _pipeline_stage4_review(
-        cfg, cwd, n_rv, m_rv, goal, verdict, build_results, session_id,
-        cli_mod, _ap, _eid, m_bd, _wt_dir, _build_cwd, persist, note_stage, log)
+    if cp_plan and cp_plan.get('reuse_review'):
+        # [checkpoint 恢复] 审核已通过（含打回轮），直接进总结（省 token/时间）
+        log('[pipeline][checkpoint] 审核已通过（checkpoint 复用），跳过审核，直接总结')
+        persist('assistant', '【流水线·checkpoint恢复】审核已通过（checkpoint 复用），跳过审核')
+        reviews = cp_plan['reviews'] or []
+        review_rounds = cp_plan['review_rounds'] or []
+        _pass = True
+    else:
+        reviews, review_rounds, _pass, _wt_dir = _pipeline_stage4_review(
+            cfg, cwd, n_rv, m_rv, goal, verdict, build_results, session_id,
+            cli_mod, _ap, _eid, m_bd, _wt_dir, _build_cwd, persist, note_stage, log,
+            machine_gates_ok=_mg_ok)
+    if checkpoint_store is not None and job_id:
+        try:
+            checkpoint_store.node_done(job_id, 'review',
+                                       {'review_passed': bool(reviews and _pass),
+                                        'reviews': reviews,
+                                        'review_rounds': review_rounds},
+                                       session_id=session_id)
+        except Exception as _cpe:
+            log('[pipeline][checkpoint] review 埋点失败(忽略): %s' % _cpe)
     # [成长埋点] 蜂群审核通过（reviews 空=审核关闭不加分，原逻辑保留在 stage4 内）
     # [成长埋点] 蜂群审核通过（多审核员独立核验通过=高质量任务）
     # [P1 阶段开关] reviews 为空（审核已关闭 count=0）时不加经验，避免「没审核还加分」
@@ -820,9 +1011,19 @@ def run_pipeline(cfg, cwd=None, log=print, sandbox=None, on_stage=None):
         log('  审核%d：%d 字' % (i, len(r)))
         persist('assistant', '【流水线·审核%d】\n%s' % (i, r))
 
-    return _pipeline_stage5_summary(cfg, do_sum, m_rv, goal, verdict, reviews,
-                                    report, cwd, session_id, review_rounds,
-                                    persist, note_stage, log)
+    _rc_fin, report_fin = _pipeline_stage5_summary(cfg, do_sum, m_rv, goal, verdict, reviews,
+                                                   report, cwd, session_id, review_rounds,
+                                                   persist, note_stage, log,
+                                                   n_rv=n_rv, review_pass=_pass)
+    # [checkpoint 终态] 成功=清 checkpoint（run 干净收口）；失败=留 failed 供 resume 恢复
+    if checkpoint_store is not None and job_id:
+        try:
+            checkpoint_store.run_finish(job_id, 'done' if _rc_fin == 0 else 'failed')
+            if _rc_fin == 0:
+                checkpoint_store.clear_run(job_id)
+        except Exception:
+            pass
+    return _rc_fin, report_fin
 
 
 def _default_engine():

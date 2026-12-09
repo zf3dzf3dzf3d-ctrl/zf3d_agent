@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-独立 WebSocket 服务：默认端口 8622（private/port.json -> tts_stream.port）。
+独立 WebSocket 服务：默认端口 8632（private/port.json -> tts_stream.port）。
 纯标准库、daemon 线程，崩溃只影响本模块。
 """
 import base64
 import json
+import os
 import queue
 import socket
 import struct
@@ -35,7 +36,18 @@ class _Cli:
         self.th = None                      # 专属发送线程句柄（断开时宽限排队用）
 
 
-def start_tts_stream(host='127.0.0.1', port=8622):
+def start_tts_stream(host='127.0.0.1', port=8632):
+    # 【P1#29 修复 2026-12-04】TTS 流服务强制回环绑定：裸 WS 无鉴权，若随全局 HOST
+    # 绑 0.0.0.0，局域网任何人可连上让服务端代发语音（钓鱼音源/资源滥用）。
+    # 非回环 host 一律 clamp 回 127.0.0.1；确需外露须显式设 ZF_TTS_BIND=<host>。
+    if str(host or '') not in ('127.0.0.1', 'localhost', '::1') \
+            and os.environ.get('ZF_TTS_BIND', '') != str(host or ''):
+        try:
+            log.warning('[tts_stream] 非回环绑定请求 host=%s 已强制回环（确需外露：设 ZF_TTS_BIND=%s）'
+                        % (host, host))
+        except Exception:
+            pass
+        host = '127.0.0.1'
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     # 【P1 修复】去掉 SO_REUSEADDR：Windows 下它允许双进程同时 bind 同一端口且不报错，
     # 连接会被内核投递到任意一个（往往是旧实例）→ 播报随机失灵且难排查。
@@ -80,11 +92,28 @@ def _handshake(sock):
         if len(data) > 8192:
             return False
     key = ''
+    origin = ''
     for line in data.partition(b'\r\n\r\n')[0].decode('utf-8', 'replace').split('\r\n')[1:]:
         if ':' in line:
             k, v = line.split(':', 1)
             if k.strip().lower() == 'sec-websocket-key':
                 key = v.strip()
+            elif k.strip().lower() == 'origin':
+                origin = v.strip()
+    # 【P1#29 修复 2026-12-04】Origin 校验：浏览器发起的 WS 必带 Origin 头；
+    # 跨站网页（http://evil.com）借用户浏览器连本机 8632 即可无鉴权代发语音。
+    # Origin 主机部分非本机 → 403 拒绝握手；非浏览器客户端（无 Origin）放行。
+    if origin:
+        try:
+            _ohost = origin.split('://', 1)[-1].split('/', 1)[0].split(':')[0].strip().lower()
+        except Exception:
+            _ohost = ''
+        if _ohost not in ('127.0.0.1', 'localhost', '::1'):
+            try:
+                sock.sendall(b'HTTP/1.1 403 Forbidden\r\n\r\n')
+            except Exception:
+                pass
+            return False
     if not key:
         return False
     import hashlib
@@ -264,7 +293,10 @@ def _broadcast(obj):
 
 
 def _worker_loop():
-    """后台播报线程：从队列取任务 → provider 流式合成 → 广播分片。"""
+    """后台播报线程：从队列取任务 → failover 链式合成 → 广播分片。
+    【M2 去单点】链式回退 volc(付费) → edge(免费) → null(静默)：
+    任一跳在产出首个音频块前失败 → 静默切下一跳；已播出(seq>0)后失败 →
+    广播 error 终止（中途切跳会造成音频跳变，不切）。对标 Hystrix fallback chain。"""
     while True:
         try:
             item = tq.get()
@@ -272,29 +304,42 @@ def _worker_loop():
             continue
         sid = item['sid']
         tq.reset_stop()
-        provider = providers.active() or providers.get()
-        if not provider:
+        _act = providers.active()
+        chain = providers.chain(prefer=(_act.name if _act else None))
+        if not chain:
             _broadcast({'t': 'error', 'sid': sid, 'msg': '无可用TTS引擎(未配置key或模块禁用)'})
             tq.task_done()
             continue
         _broadcast({'t': 'start', 'sid': sid})
         seq = 0
-        try:
-            for audio, err in provider.synthesize_stream(item['text'], voice=item.get('voice'), rate=item.get('rate') or 100):
-                if tq.stop_requested():
-                    break
-                if err:
-                    _broadcast({'t': 'error', 'sid': sid, 'msg': err})
-                    break
-                if audio:
-                    _broadcast({'t': 'chunk', 'sid': sid, 'seq': seq,
-                                'data': base64.b64encode(audio).decode('ascii')})
-                    seq += 1
-            _broadcast({'t': 'end', 'sid': sid, 'seqs': seq})
-        except Exception as e:
+        used = chain[0].name
+        for pi, provider in enumerate(chain):
+            used = provider.name
+            failed = False
             try:
-                _broadcast({'t': 'error', 'sid': sid, 'msg': str(e)})
-                _broadcast({'t': 'end', 'sid': sid, 'seqs': seq})
-            except Exception:
-                pass
+                for audio, err in provider.synthesize_stream(item['text'], voice=item.get('voice'), rate=item.get('rate') or 100):
+                    if tq.stop_requested():
+                        break
+                    if err:
+                        if seq == 0 and pi < len(chain) - 1:
+                            failed = True   # 首块前失败：静默降级下一跳
+                        else:
+                            _broadcast({'t': 'error', 'sid': sid, 'msg': err})
+                        break
+                    if audio:
+                        _broadcast({'t': 'chunk', 'sid': sid, 'seq': seq,
+                                    'data': base64.b64encode(audio).decode('ascii')})
+                        seq += 1
+            except Exception as e:
+                if seq == 0 and pi < len(chain) - 1:
+                    failed = True
+                else:
+                    try:
+                        _broadcast({'t': 'error', 'sid': sid, 'msg': str(e)})
+                    except Exception:
+                        pass
+            if failed:
+                continue   # 降级下一跳（seq 仍为 0）
+            break          # 本跳完成/已播出后终止/停止 → 结束链
+        _broadcast({'t': 'end', 'sid': sid, 'seqs': seq, 'provider': used})
         tq.task_done()

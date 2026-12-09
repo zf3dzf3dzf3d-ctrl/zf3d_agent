@@ -17,6 +17,10 @@ import json
 import os
 import sys
 
+# P0 修复（2026-11-29 系统锐评#9）：tools/ 下直跑时 sys.path[0]=tools/，
+# server 根的 util_log 不可见导致护栏静默失效（stderr 有 traceback 但退出码曾被误读为 0）——补 server 根入 path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from util_log import get_logger
 
 log = get_logger('check_no_exec')

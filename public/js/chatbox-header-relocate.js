@@ -67,7 +67,7 @@
         // → 触发本文件的 MutationObserver → schedule → 再 relocate → 再写……形成自激励循环，
         // 表现为「底层引擎/工具分类」两项不停闪烁（2026-11-03 修复：值相同绝不写）。
         var eng = box.querySelector('.eng-name');
-        if (eng && eng.textContent !== '引擎') eng.textContent = '引擎';
+        if (eng && eng.textContent !== '引擎设置') eng.textContent = '引擎设置'; // 【v6.2 引擎唯一化】只设置不切换
         var cat = box.querySelector('.tool-cat-name');
         if (cat && cat.textContent !== '工具分类') cat.textContent = '工具分类';
     }
@@ -119,10 +119,10 @@
         // 菜单项顺序：工具 → 日志 → 优先级 → 上下文 → 引擎 → 工具分类 → Git分支 → 大师集群
         if (engWrap) moveTo(engWrap, menu, ctxBtn ? ctxBtn.nextSibling : (logBtn ? logBtn.nextSibling : menu.firstChild));
         if (catWrap) moveTo(catWrap, menu, engWrap && engWrap.nextSibling);
-        // 引擎/工具分类各有「二级弹层」(eng-menu / tool-cat-menu)，在 ⋯ 菜单内必须
-        // 标记 data-keepopen，否则 chatbox-header-more.js 会在点击后立刻把整个菜单收起，
-        // 连带把刚展开的二级弹层一起关掉（表现为"点了没反应"）。
-        if (engWrap) { var et = engWrap.querySelector('.eng-trigger'); if (et) { et.setAttribute('data-keepopen', '1'); /* 引擎按钮去框：纯文字观感 */ et.style.background = 'none'; et.style.border = 'none'; et.style.boxShadow = 'none'; et.style.padding = '5px 8px'; } }
+        // 【v6.2 引擎唯一化】eng-trigger 不再标 data-keepopen：引擎已无二级切换面板，
+        // 点击「引擎设置」直接打开设置面板并收起 ⋯ 菜单（chatbox-03 处理器负责）。
+        // 仅保留去框样式（纯文字观感）。
+        if (engWrap) { var et = engWrap.querySelector('.eng-trigger'); if (et) { et.removeAttribute('data-keepopen'); /* 引擎按钮去框：纯文字观感 */ et.style.background = 'none'; et.style.border = 'none'; et.style.boxShadow = 'none'; et.style.padding = '5px 8px'; } }
         if (catWrap) { var ct = catWrap.querySelector('.tool-cat-trigger'); if (ct) ct.setAttribute('data-keepopen', '1'); }
         if (branch) {
             moveTo(branch, menu, logBtn ? logBtn.nextSibling : (catWrap ? catWrap.nextSibling : null));
@@ -161,8 +161,9 @@
         if (configrow.children.length === 0) { try { configrow.remove(); } catch (e) {} }
     }
 
-    function relocateAll() {
+    function relocateAll(fullSweep) {
         try {
+            if (document.hidden) return; /* 【FPS攻坚 2026-12-05】后台标签零开销：页面不可见时不搬移不查询 */
             // 【防闪烁·hover 保护】鼠标正悬停在 ⋯ 菜单/其二级面板/分支弹层内时跳过本轮
             // relocate：DOM 搬移会让 :hover 高亮瞬间丢失再恢复（表现为条目闪烁）。
             // 鼠标离开后下一轮周期/Observer 触发会正常补跑，功能不受影响。
@@ -173,7 +174,28 @@
                 );
                 if (hovered) return;
             } catch (eH) {}
-            document.querySelectorAll('.chatbox').forEach(function (box) { relocateBox(box); fixGarbledName(box); });
+            /* 【FPS攻坚·batch4 2026-12-05 alpha】增量档门控：live collection 抽查未打标新窗，
+               全部已搬则免 querySelectorAll 全树收集直接返回。残余 TOP1 4.8% 元凶=
+               300ms 防抖每轮的全树 qsa（7.8万DOM 下毫秒级）；getElementsByClassName
+               读内部缓存近似 O(1)，30 窗 dataset 抽查微秒级。
+               正确性：新窗必未打标→必处理；一关一开数量抵消也不漏（按标记判断非纯计数）；
+               8s 全量档不门控，自愈路径保持。 */
+            var liveBoxes = document.getElementsByClassName('chatbox');
+            if (!fullSweep) {
+                var hasNew = false;
+                for (var _d = 0; _d < liveBoxes.length; _d++) {
+                    var _ds = liveBoxes[_d].dataset;
+                    if (!_ds || _ds.zfRelocated !== '1') { hasNew = true; break; }
+                }
+                if (!hasNew) return;
+            }
+            document.querySelectorAll('.chatbox').forEach(function (box) {
+                /* 【FPS攻坚·batch3 2026-12-05 alpha】增量/全量双档：MO 路径跳过已完成窗（data 标记），
+                   启动首跑与 8s 兜底走全量（重验证+重打标，搬移被外力破坏最多 8s 自愈）。 */
+                if (!fullSweep && box.dataset && box.dataset.zfRelocated === '1') return;
+                relocateBox(box); fixGarbledName(box);
+                if (box.dataset) box.dataset.zfRelocated = '1';
+            });
         } catch (e) {}
     }
 
@@ -181,12 +203,12 @@
     var PENDING = false;
     function schedule() {
         if (PENDING) return; PENDING = true;
-        setTimeout(function () { PENDING = false; relocateAll(); }, 120);
+        setTimeout(function () { PENDING = false; relocateAll(false); }, 300); /* 【FPS攻坚 2026-12-05】120→300ms 去抖 + batch3 增量档：已搬窗跳过，风暴期只处理新窗 */
     }
     function boot() {
-        relocateAll();
+        relocateAll(true);
         try { new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
-        setInterval(relocateAll, 5000);
+        setInterval(function () { if (!document.hidden) relocateAll(true); }, 8000); /* 【FPS攻坚 2026-12-05】兜底轮询 5s→8s + 隐藏页跳过；batch3 全量档自愈 */
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();

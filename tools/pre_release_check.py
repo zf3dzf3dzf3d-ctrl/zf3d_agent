@@ -44,6 +44,12 @@ EXEMPT = {
     "server/trustee_llm_review.py",
     "server/self_check.py",             # L102 为自检假样本串（sk- 加 32 位假 hex），非真实密钥
 }
+# ── 官方运行库目录白名单（前缀匹配，2026-11-26 bravo 加）──
+# python/Lib/ 是随包分发的 Python 官方运行库+site-packages（numpy 测试数据/certifi pem 等），
+# 内容不由本项目维护、不随项目改动，扫它会喷 200+ 误报淹没真命中（实测 272 命中里 207 处在此）。
+# 边界：仅豁免该前缀；若怀疑 python 运行时本身被污染，应单独审计 python/ 目录，不属本门禁粒度。
+EXEMPT_DIR_PREFIX = "python/lib/"
+
 # ── 分发完整性必需项（2026-11-25 新增，缺一禁止发布）──
 # 背景：6.1.0 首发"全新环境 Dock 图标全空"事故——图标全靠 ui.dockapps-* 三插件注入，
 # 打包漏掉任何一个，新装环境即空图标。此清单 = "该带的必须带"白名单核验。
@@ -78,8 +84,8 @@ def scan(root):
             rel = os.path.relpath(p, root).replace("\\", "/")
             low_rel = rel.lower()
             hit = None
-            if rel in EXEMPT:
-                continue  # 已知误报白名单豁免
+            if rel in EXEMPT or low_rel.startswith(EXEMPT_DIR_PREFIX):
+                continue  # 已知误报白名单豁免（含 python/Lib 官方运行库前缀豁免）
             for b in PATH_BLACKLIST:
                 bl = b.replace("\\", "/").lower()
                 if bl in low_rel + "/" and bl not in (".git/", ".bak"):
@@ -157,8 +163,8 @@ def main():
                 rel = os.path.relpath(p, root).replace("\\", "/")
                 low_rel = rel.lower()
                 hit = None
-                if rel in EXEMPT:
-                    continue  # 已知误报白名单豁免（逐条理由见 EXEMPT 注释）
+                if rel in EXEMPT or low_rel.startswith(EXEMPT_DIR_PREFIX):
+                    continue  # 已知误报白名单豁免（含 python/Lib 官方运行库前缀豁免；逐条理由见 EXEMPT 注释）
                 for b in PATH_BLACKLIST:
                     bl = b.replace("\\", "/").lower()
                     if bl in low_rel + "/" and bl not in (".git/", ".bak"):

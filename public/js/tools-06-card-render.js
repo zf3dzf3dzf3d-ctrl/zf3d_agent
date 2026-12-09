@@ -145,8 +145,10 @@ Object.assign(Tools, {
             var label = this._toolLabel(name);
             var status = result.success ? '成功' : '失败';
             // 如果有 scope 且不是默认值，附加显示
+            // 【P2#88 修复 2026-12-04 bravo】result.scope 来自模型返回（task_complete 可传任意字符串），
+            // 原裸拼进 status 再进 innerHTML = 存储型 XSS（随历史持久化）。先转义再拼。
             if (result.scope && result.scope !== '当前任务') {
-                status += ' · ' + result.scope;
+                status += ' · ' + this.escapeHtml(String(result.scope));
             }
 
             // 参数区
@@ -193,12 +195,27 @@ Object.assign(Tools, {
                 '<div class="tool-wrap__body">' +
                     (argsHtml ? '<div class="tool-wrap__section"><div class="tool-wrap__section-label">参数</div>' + argsHtml + '</div>' : '') +
                     '<div class="tool-wrap__section"><div class="tool-wrap__section-label">结果</div>' +
-                        '<div class="tool-wrap__result">' + (result.html || (window.ZFMD ? ZFMD.render(result.message, { wrap: 'zfmd', media: true, tags: 'rich' }) : this.escapeHtml(result.message))) + '</div>' +
+                        '<div class="tool-wrap__result">' + this._safeResultHtml(result) + '</div>' +
                     '</div>' +
                     // 【文件路径可点击】read_file/read_lines 等工具的 path 参数 → 点击直接在工作区文件树打开该文件
                     (typeof this._pathLinkHtml === 'function' ? this._pathLinkHtml(name, args) : '') +
                 '</div>' +
             '</div>';
+        },
+
+        // 【S-05 审计第④处修复 2026-12-03】result.html 出口统一净化：此前零净化直插 innerHTML，
+        // 上游含 browser_control content 动作抓取的外部网页原文（完全不可信，存储型 XSS 入口）。
+        // keepStyle 保第一方模板 inline style；事件属性/脚本标签/危险协议由 ZFMD 白名单拦截
+        // （DOMPurify 主路径 + 纯 JS 重建兜底，见 md-render.js）。
+        // ZFMD 缺席时退化为纯文本转义，绝不未经净化直插。
+        _safeResultHtml: function (result) {
+            if (!result || !result.html) {
+                return (window.ZFMD ? ZFMD.render(result ? result.message : '', { wrap: 'zfmd', media: true, tags: 'rich' }) : this.escapeHtml(result ? result.message : ''));
+            }
+            if (window.ZFMD && typeof ZFMD.sanitizeHtml === 'function') {
+                return ZFMD.sanitizeHtml(result.html, { keepStyle: true });
+            }
+            return this.escapeHtml(result.message);
         },
 
         // ===== task_list 富文本渲染 =====
@@ -278,8 +295,9 @@ Object.assign(Tools, {
             for (var j = 0; j < tl.tasks.length; j++) {
                 var t = tl.tasks[j];
                 var icon = statusIcons[t.status] || '☐';
-                html += '<li class="tl-task-item tl-status-' + t.status + '">' +
-                    '<span class="tl-task-id">#' + t.id + '</span>' +
+                // 【fix2#89】t.status/t.id 为模型可控字段，属性/文本上下文统一转义（同 t.title/t.detail 口径）
+                html += '<li class="tl-task-item tl-status-' + this.escapeHtml(String(t.status == null ? '' : t.status)) + '">' +
+                    '<span class="tl-task-id">#' + this.escapeHtml(String(t.id == null ? '' : t.id)) + '</span>' +
                     '<span class="tl-task-icon">' + icon + '</span>' +
                     '<div class="tl-task-content"><div class="tl-task-title">' + this.escapeHtml(t.title) + '</div>';
                 if (t.detail) {

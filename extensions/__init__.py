@@ -59,6 +59,9 @@ def dispatch(handler, method, path, body):
     if sub == 'market':
         from extensions import market
         return market.handle(handler, method, tail, body or {})
+    if sub == 'bus':
+        from extensions import bus
+        return bus.handle(handler, method, tail, body or {})
 
     # 动态兜底：extensions/<sub>/api.py 存在即自动挂载（文件夹即插件）
     if _try_dynamic_api(handler, method, sub, tail, body):

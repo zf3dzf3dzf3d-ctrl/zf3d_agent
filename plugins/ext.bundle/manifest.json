@@ -2,12 +2,36 @@
   "id": "ext.bundle",
   "name": "扩展子系统路由（/api/ext/* 归并）",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "bundle",
-  "entry": { "py": "main.py" },
-  "capabilities": ["http.route", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "ext_dispatch",
   "depends": [],
   "description": "T7（策划案v4）：extensions/ 子系统（mcp/skills/declarative_ui/market/settings）的注册面归入插件。前缀路由 /api/ext/* 经 extensions.dispatch 转发；disable 后自动回落 api_dispatch 原生 if 链（双轨可回退），实现体迁收归 T8",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:1a63fbb1d23203a161e917ce8cc0ac75823e617d619192bb1ddaf813a6a28e20",
+    "sig": "GXbf3+GvQDK44TiNPDCvMu9+YglAfZZwynSnMQqXFZpTtgBmanV2mrXb9Yjef48M8Gi/9MagWMiKOrUSupyxAw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

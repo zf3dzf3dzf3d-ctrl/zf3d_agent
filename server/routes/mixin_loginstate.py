@@ -31,8 +31,19 @@ class MixinLoginState:
             return
         if sub == 'vault_list':
             try:
+                # 【审计#20 2026-12-04】对齐 mixin_vault 的 V5 整改：密码键名清单
+                # 只在回环返回；远程只回计数——键名清单可被用作 /api/vault/get
+                # 的爆破字典，不得全量直出。
                 import vault
-                self._send_json({'ok': True, 'items': vault.list_items()})
+                remote = self.client_address[0] if getattr(self, 'client_address', None) else ''
+                _loop = remote in ('127.0.0.1', '::1', '::ffff:127.0.0.1')
+                items = vault.list_items()
+                if _loop:
+                    self._send_json({'ok': True, 'items': items,
+                                     'encrypted': vault.has_cryptography()})
+                else:
+                    self._send_json({'ok': True, 'items': [], 'count': len(items),
+                                     'encrypted': vault.has_cryptography()})
             except Exception as e:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
             return

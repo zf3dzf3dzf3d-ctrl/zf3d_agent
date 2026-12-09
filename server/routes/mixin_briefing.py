@@ -5,10 +5,23 @@ GET /api/briefing —— 每日开工简报（渐进式长期依赖·阶段1，�
 全部只读、逐项容错，任何一段失败不影响其余字段。
 响应：{ok, briefing: {date, plans: [...], recent_records: [...], last_commit}}
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import re
 import subprocess
 
+from util_log import get_logger
+
+log = get_logger('briefing')
 # 仪表盘统计短 TTL 缓存（审核员#1 建议）：高频打开/刷新时避免反复全量 os.walk。
 # 60s 内复用上次聚合结果；里程碑永久去重，60s 延迟可接受。
 _STATS_TTL = 60.0
@@ -94,8 +107,8 @@ def _last_commit(base):
                            creationflags=0x08000000)  # CREATE_NO_WINDOW 防闪 cmd 窗
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_briefing.py:L97", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return ''
 
 
@@ -128,8 +141,8 @@ def _visit_state(base):
             state['firstVisit'] = now_ms
         with open(fpath, 'w', encoding='utf-8') as f:
             json.dump(state, f)
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_briefing.py:L131", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return days_away, cnt
 
 
@@ -142,8 +155,8 @@ def _load_state():
         if os.path.isfile(fpath):
             with open(fpath, 'r', encoding='utf-8') as f:
                 state = json.load(f)
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_briefing.py:L145", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return fpath, state
 
 
@@ -162,8 +175,8 @@ def _compute_dashboard_stats(base):
                 try:
                     if now - os.path.getmtime(os.path.join(root, f)) < 7 * 86400:
                         week += 1
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_briefing.py:L165", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     plans = _scan_plans(base)
     steps_done = sum(p['done'] for p in plans)
     steps_total = sum(p['total'] for p in plans)
@@ -173,8 +186,8 @@ def _compute_dashboard_stats(base):
         first = int(st.get('firstVisit') or 0)
         if first:
             days_together = int((now * 1000 - first) / 86400000) + 1
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_briefing.py:L176", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return {
         'memoryTotal': total,
         'memoryWeek': week,
@@ -236,8 +249,8 @@ def _check_milestone(base, stats):
         with open(fpath, 'w', encoding='utf-8') as f:
             import json as _json
             _json.dump(state, f)
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/mixin_briefing.py:L239", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return fired[0] if fired else None
 
 

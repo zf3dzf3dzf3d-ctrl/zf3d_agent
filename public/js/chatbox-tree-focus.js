@@ -15,6 +15,7 @@
     try { console.log('[进化树]', msg); } catch (e) {}
   }
   window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin) return; // 【P0安全】仅接受同源消息，防跨源 iframe 伪造填框指令
     var d = e.data || {};
     if (d.__tree !== 1) return;
     // 方案A：viewer iframe 确认/驳回后即时通知，立刻刷角标（不等 20s 轮询）
@@ -52,7 +53,7 @@
     for (var i = 0; i < frames.length; i++) {
       try {
         if (/进化树/.test(frames[i].src || '')) {
-          frames[i].contentWindow.postMessage({ __fromHost: 1, type: 'openEmerge' }, '*');
+          frames[i].contentWindow.postMessage({ __fromHost: 1, type: 'openEmerge' }, location.origin); /* 【安全加固 P0】同源 viewer 定向投递 */
           hit++;
         }
       } catch (e) {}
@@ -87,7 +88,12 @@
   function start() {
     if (!document.body) { setTimeout(start, 600); return; }
     tick();
-    if (!timer) timer = setInterval(tick, 20000);   // R3：20s 轻量轮询
+    if (!timer) timer = setInterval(function () {
+      /* 【降噪 2026-12-05 alpha】页面隐藏（后台标签）时角标不可见，跳过轮询省请求；
+         恢复可见时立即补一次。emerge_pending 每天曾达 8500+ 次审计噪音，此改动砍掉后台标签份额。 */
+      if (document.hidden) return;
+      tick();
+    }, 60000);   // R3：20s→60s（角标为辅助提示，非关键状态；实测 20s×全天多标签=每天数千次无效请求）
   }
   start();
 })();

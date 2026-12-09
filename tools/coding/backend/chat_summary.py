@@ -3,6 +3,15 @@
 """chat_summary - 对话摘要管理"""
 import json, time
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'chat_summary handler',
+}
+
 TOOL_NAME = 'chat_summary'
 
 CATEGORY = 'chat_summary'

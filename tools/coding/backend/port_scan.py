@@ -4,6 +4,15 @@
 
 import socket
 
+
+TOOL_META = {
+    'capability': ['network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': True,
+    'scope': 'port_scan handler',
+}
+
 TOOL_NAME = 'port_scan'
 _MAX_PORTS = 20
 

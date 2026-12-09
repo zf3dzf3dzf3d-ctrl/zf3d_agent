@@ -263,9 +263,9 @@ def _review_via_supervisor_chain(case_text):
         if _sec.is_zf_relay_url(url):
             try:
                 with open(os.path.join(_DIR, '..', 'private', 'port.json'), 'r', encoding='utf-8-sig') as _pf:
-                    api_port = _j.load(_pf).get('api_port') or 8620
+                    api_port = _j.load(_pf).get('api_port') or 8630
             except Exception:
-                api_port = 8620
+                api_port = 8630
             req = _u.Request('http://127.0.0.1:%d/api/zf3d/relay-proxy' % api_port,
                              data=_j.dumps({'model': model, 'payload': payload}, ensure_ascii=True).encode('utf-8'),
                              method='POST')

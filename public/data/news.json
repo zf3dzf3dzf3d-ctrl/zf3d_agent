@@ -1,1946 +1,186 @@
 [
   {
-    "id": 1705,
+    "id": 2001,
     "cat": "科技",
-    "title": "新手问号 | 用智能插座为旧款 Apple 设备设置「充电上限」",
+    "title": "派早报：特斯拉 FSD 在中国落地",
     "title_zh": "",
-    "time": "2026-11-23 14:00",
+    "time": "2026-12-07 07:28",
     "src": "少数派",
-    "summary": "曲线救国，旧的 Apple 设备也能拥有了「充电上限」功能。<a href=&#34;https://sspai.com/post/118705&#34; target=&#34;_blank&#34;>查看全文</a>",
-    "url": "https://sspai.com/post/118705"
+    "summary": "<p>特斯拉 FSD 在中国落地</p><p>黄仁勋在美国国会受到严厉质询</p><p>税务总局明确个人折价出售闲置物品无需缴纳个税</p><p>美国国家安全局考虑限制 AI 密码学研究</p><p>因应潜在安全风险，Chrome 宣布弃用",
+    "url": "https://sspai.com/post/120108"
   },
   {
-    "id": 1706,
+    "id": 2002,
     "cat": "科技",
-    "title": "[分享创造] 免费领取 Codex 4375 Credit（$175 账单金额）",
+    "title": "早报｜曝苹果拟推AI版App Store/SK海力士24GB手机内存明年或停产/法拉第未来收到退市认定",
     "title_zh": "",
-    "time": "2026-11-23 07:30",
-    "src": "V2EX",
-    "summary": "步骤",
-    "url": "https://www.v2ex.com/t/1259157#reply1"
-  },
-  {
-    "id": 1707,
-    "cat": "科技",
-    "title": "[生活] 无痛戒烟",
-    "title_zh": "",
-    "time": "2026-11-23 07:30",
-    "src": "V2EX",
-    "summary": "6-7 年烟龄，日 15-20 根。18 号下午 5 点到现在一根没碰。",
-    "url": "https://www.v2ex.com/t/1259156#reply0"
-  },
-  {
-    "id": 1708,
-    "cat": "科技",
-    "title": "[程序员] 智谱 GLM5.4 上线",
-    "title_zh": "",
-    "time": "2026-11-23 07:28",
-    "src": "V2EX",
-    "summary": "智谱官方运营发布的告示：GLM-5.4 已经上线 Coding Plan。过去三个月，我们同时激进的 Scaling Loop 和模型大小，大家首先看到的是 Loop Transformer 带来的惊喜。GLM-5.4 新增视觉能力与更强的",
-    "url": "https://www.v2ex.com/t/1259155#reply0"
-  },
-  {
-    "id": 1709,
-    "cat": "科技",
-    "title": "[推广] 神秘模型 GLM-5.4 上线， 吉吉 api 第一时间同步体验，新增逆天视觉理解能力，欢迎 v 佬们来体验。",
-    "title_zh": "",
-    "time": "2026-11-23 07:28",
-    "src": "V2EX",
-    "summary": "吉吉 api 第一时间上线 https://www.jiji.cc",
-    "url": "https://www.v2ex.com/t/1259154#reply0"
-  },
-  {
-    "id": 1710,
-    "cat": "科技",
-    "title": "[酷工作] [内推]20261123 渣打银行 广州 & 天津 | 66 个在招岗位",
-    "title_zh": "",
-    "time": "2026-11-23 07:25",
-    "src": "V2EX",
-    "summary": "广州 28 个 | 天津 38 个",
-    "url": "https://www.v2ex.com/t/1259153#reply0"
-  },
-  {
-    "id": 1711,
-    "cat": "科技",
-    "title": "[分享创造] 失业大半年，开始尝试独立开发，做了个猫咪陪伴学英语的小程序",
-    "title_zh": "",
-    "time": "2026-11-23 07:21",
-    "src": "V2EX",
-    "summary": "失业大半年了，最近开始尝试做独立开发。",
-    "url": "https://www.v2ex.com/t/1259152#reply1"
-  },
-  {
-    "id": 1712,
-    "cat": "科技",
-    "title": "[分享创造] 用 DeepSeek 写了一个原生跨平台文本编辑器 Zpad，邀请大家体验",
-    "title_zh": "",
-    "time": "2026-11-23 07:19",
-    "src": "V2EX",
-    "summary": "自己平时经常处理一些文本内容，习惯将本放先到编辑器做二次调整或者临时记录，偶尔也用来看看日志或者代码，之前一直用的 Notepad--，Notepad--功能很强大，资源占用也很低，就是界面相对有些朴素。",
-    "url": "https://www.v2ex.com/t/1259151#reply2"
-  },
-  {
-    "id": 1713,
-    "cat": "科技",
-    "title": "[iPhone] Vibe 了一个 iOS 收音机欢迎大家体验,懒得上架商店了,挣不了钱还麻烦",
-    "title_zh": "",
-    "time": "2026-11-23 07:17",
-    "src": "V2EX",
-    "summary": "自己写了一个可配置的 iOS 网络收音机：FmRadio",
-    "url": "https://www.v2ex.com/t/1259149#reply1"
-  },
-  {
-    "id": 1714,
-    "cat": "科技",
-    "title": "鸿蒙版醒图新版本上线：AI修图「不烧心」",
-    "title_zh": "",
-    "time": "2026-11-23 06:07",
+    "time": "2026-12-07 00:00",
     "src": "爱范儿",
-    "summary": "手边刚好有舍不得删又不好修的照片？可以先拿它试试。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690991?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
+    "summary": "· 曝美国考虑限制 AI 加密研究 · Google Antigravity 周活达 500 万 · 天问二号首次取得小行星样品#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1699040?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
   },
   {
-    "id": 1715,
+    "id": 2003,
+    "cat": "财经",
+    "title": "Nasdaq futures gain as traders eye tech trade and wait for Fed rate decision: Live updates",
+    "title_zh": "纳指期货上涨，交易员聚焦科技股并静待美联储利率决议——实时更新。",
+    "time": "2026-12-07 00:35",
+    "src": "CNBC",
+    "summary": "Traders are watching for fresh signals on the path of interest rates in 2027.",
+    "url": "https://www.cnbc.com/2026/12/06/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 2004,
+    "cat": "财经",
+    "title": "China’s $3 trillion succession-planning test for Beijing’s ‘common prosperity’",
+    "title_zh": "3万亿美元财富传承潮考验北京“共同富裕”目标。",
+    "time": "2026-12-07 00:52",
+    "src": "CNBC",
+    "summary": "Modern China's first generation of entrepreneurs face a business transition test.",
+    "url": "https://www.cnbc.com/2026/12/07/china-wealth-succession-common-prosperity.html"
+  },
+  {
+    "id": 2005,
+    "cat": "财经",
+    "title": "Cyberattack disrupts Bain-backed software firm WHI&apos;s IPO plan, sources say",
+    "title_zh": "消息人士称，网络攻击打乱贝恩资本支持的软件公司WHI的IPO计划。",
+    "time": "2026-12-07 01:06",
+    "src": "CNBC",
+    "summary": "WHI Holdings is unlikely to be ready to announce pricing for its IPO on Monday as scheduled, instead focusing on its res",
+    "url": "https://www.cnbc.com/2026/12/07/cyberattack-disrupts-bain-backed-software-firm-whis-ipo-plan-sources-say.html"
+  },
+  {
+    "id": 2006,
+    "cat": "财经",
+    "title": "NSA is weighing restrictions on AI-powered cryptography work",
+    "title_zh": "美国国家安全局正考虑对AI驱动的密码学工作实施限制。",
+    "time": "2026-12-06 22:50",
+    "src": "CNBC",
+    "summary": "Alphabet's Google, ​OpenAI and Anthropic have already paused AI-powered cryptography research at the request of the NSA,",
+    "url": "https://www.cnbc.com/2026/12/06/nsa-ai-restrictions-cryptography.html"
+  },
+  {
+    "id": 2007,
+    "cat": "财经",
+    "title": "No evidence Huang, Nvidia committed a crime but investigation continues, Attorney General Todd Blanche says",
+    "title_zh": "司法部长布兰奇：无证据表明黄仁勋或英伟达犯罪，但调查仍在继续。",
+    "time": "2026-12-06 20:23",
+    "src": "CNBC",
+    "summary": "Prosecutors are investigating Nvidia, but to date the chipmaker has been a good corporate citizen, Blanche said.",
+    "url": "https://www.cnbc.com/2026/12/06/no-evidence-huang-nvidia-committed-crime-but-probe-continues-blanche.html"
+  },
+  {
+    "id": 1996,
     "cat": "科技",
-    "title": "XREAL AURA 体验：科幻电影的未来，这么近那么远",
+    "title": "ESA 寻求启动自己的载人航天计划",
     "title_zh": "",
-    "time": "2026-11-23 04:00",
-    "src": "爱范儿",
-    "summary": "未来可期#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690660?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
+    "time": "2026-12-07 00:38",
+    "src": "solidot",
+    "summary": "ESA 将于 12 月 15 日在罗马召集 23 个成员国的政府部长，寻求批准启动欧洲自主载人航天计划的早期工作。ESA 将寻求授权将现有预算中的 1 亿欧元资金重新分配用于未来欧洲载人航天器的研究及早期技术开发。ESA 还将申请向一个公私",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86091]]>"
   },
   {
-    "id": 1716,
-    "cat": "世界",
-    "title": "Longest-ever UN climate talks end with no deal as deep divisions exposed",
-    "title_zh": "史上最长联合国气候谈判无果而终 深刻分歧凸显",
-    "time": "2026-11-23 05:15",
-    "src": "BBC World",
-    "summary": "The prime minister of Australia, which co-hosted COP31, attributed the failure to \"difficult geopolitical times\".",
-    "url": "https://www.bbc.co.uk/news/articles/cqwy06zrd26lo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1717,
-    "cat": "世界",
-    "title": "Boy, 7, pulled alive from rubble hours after Russian strike on Ukraine, rescuers say",
-    "title_zh": "俄军袭击乌克兰数小时后 7岁男童从废墟中生还",
-    "time": "2026-11-23 05:33",
-    "src": "BBC World",
-    "summary": "Eleven people are dead in the attack on Dymer, with rescue efforts ongoing to find those still missing from the resident",
-    "url": "https://www.bbc.co.uk/news/articles/cqdr15l32d3go?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1718,
-    "cat": "世界",
-    "title": "San Francisco is enjoying an AI boom, but worries about a crash are growing",
-    "title_zh": "旧金山尽享AI繁荣 崩盘之忧却日益加剧",
-    "time": "2026-11-23 00:08",
-    "src": "BBC World",
-    "summary": "AI employees in the industry's epicentre - San Francisco - worry that the sector is overheated.",
-    "url": "https://www.bbc.co.uk/news/articles/cqe9k09j9jv4o?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1719,
-    "cat": "世界",
-    "title": "Burnham to tell MPs 'landmark' EU deal could make next decade 'much better'",
-    "title_zh": "伯纳姆将告诉议员：“里程碑式”欧盟协议可令未来十年“更加美好",
-    "time": "2026-11-23 07:01",
-    "src": "BBC World",
-    "summary": "The prime minister will tell MPs the deal agreed on Friday is a \"choice between a broken status quo or change\".",
-    "url": "https://www.bbc.co.uk/news/articles/cmde1dy82lepo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1720,
-    "cat": "世界",
-    "title": "Miley Cyrus marries Maxx Morando in California ceremony",
-    "title_zh": "麦莉·赛勒斯与马克斯·莫兰多在加州完婚",
-    "time": "2026-11-22 21:22",
-    "src": "BBC World",
-    "summary": "The couple have been together for four years and were engaged in 2025.",
-    "url": "https://www.bbc.co.uk/news/articles/cq8e0p87l89lo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1721,
-    "cat": "财经",
-    "title": "Yemen&apos;s Houthis claim attacks on Saudi oil refinery as Trump warns of new strikes next year",
-    "title_zh": "也门胡塞武装宣称袭击沙特炼油厂 特朗普警告明年将再度打击",
-    "time": "2026-11-23 03:52",
-    "src": "CNBC",
-    "summary": "Yemen's Iran-aligned Houthis claimed an operation against Saudi Arabia's Rabigh oil refinery, as diplomatic efforts to e",
-    "url": "https://www.cnbc.com/2026/11/23/trump-iran-war-hormuz-saudi-.html"
-  },
-  {
-    "id": 1722,
-    "cat": "财经",
-    "title": "U.S. probes Megaspeed, Alice Huang as new figure emerges in Nvidia chip case",
-    "title_zh": "英伟达芯片案浮出新人物 美国调查Megaspeed公司及Alice Huang",
-    "time": "2026-11-23 05:08",
-    "src": "CNBC",
-    "summary": "The U.S. is investigating Megaspeed and Alice Huang after it emerged a former associate of hers was reportedly \"deeply i",
-    "url": "https://www.cnbc.com/2026/11/23/nvidia-megaspeed-chipmaker-us.html"
-  },
-  {
-    "id": 1723,
-    "cat": "财经",
-    "title": "How Asian countries are looking to prop up markets as AI downturn sinks stocks",
-    "title_zh": "AI低迷重挫股市 亚洲各国积极谋划出手托市",
-    "time": "2026-11-23 06:50",
-    "src": "CNBC",
-    "summary": "Market regulators in South Korea, China and Taiwan have introduced new measures to support markets.",
-    "url": "https://www.cnbc.com/2026/11/23/asia-markets-kospi-taiwan-china-csi300.html"
-  },
-  {
-    "id": 1724,
-    "cat": "世界",
-    "title": "DW",
-    "title_zh": "德国之声",
-    "time": "2026-11-22 08:45",
-    "src": "DW News",
-    "summary": "News, Analysis and Service from Germany and Europe - in 30 Languages",
-    "url": "https://www.dw.com/english/?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1725,
-    "cat": "世界",
-    "title": "How Ireland resisted British rule through sport",
-    "title_zh": "爱尔兰如何以体育抵抗英国统治",
-    "time": "2026-11-23 06:47",
-    "src": "Al Jazeera",
-    "summary": "Game Theory explores how traditional Irish sport became part of a much bigger struggle to protect its heritage",
-    "url": "https://www.aljazeera.com/video/game-theory/2026/11/23/how-ireland-resisted-british-rule-through-sport?traffic_source=rss"
-  },
-  {
-    "id": 1726,
-    "cat": "世界",
-    "title": "Is the global far right really in retreat?",
-    "title_zh": "全球极右翼真的在退潮吗？",
-    "time": "2026-11-23 06:44",
-    "src": "Al Jazeera",
-    "summary": "Electoral defeats alone will not dismantle the political forces that brought the far right to power.",
-    "url": "https://www.aljazeera.com/opinions/2026/11/23/is-the-global-far-right-really-in-retreat?traffic_source=rss"
-  },
-  {
-    "id": 1727,
-    "cat": "世界",
-    "title": "Alcaraz storms past world number one Zverev to win maiden ATP Finals title",
-    "title_zh": "阿尔卡拉斯横扫世界第一兹维列夫 首夺ATP年终总决赛冠军",
-    "time": "2026-11-23 06:15",
-    "src": "Al Jazeera",
-    "summary": "Alcaraz joins an exclusive list, becoming one of only four men to have won all four majors and the ATP Finals.",
-    "url": "https://www.aljazeera.com/sports/2026/11/23/carlos-alcaraz-atp-finals-2026-title-alexander-zverev-tennis?traffic_source=rss"
-  },
-  {
-    "id": 1728,
-    "cat": "世界",
-    "title": "As Syria-EU talks progress, diplomats fear focus will be on repatriation",
-    "title_zh": "叙欧谈判推进 外交官担忧遣返难民成焦点",
-    "time": "2026-11-23 06:08",
-    "src": "Al Jazeera",
-    "summary": "Syria and the EU are in talks on trade and political ties, but migration will likely be the key issue for discussion.",
-    "url": "https://www.aljazeera.com/features/2026/11/23/as-syria-eu-talks-progress-diplomats-fear-focus-will-be-on-repatriation?traffic_source=rss"
-  },
-  {
-    "id": 1729,
-    "cat": "世界",
-    "title": "New Zealand’s Mitchell, Phillips frustrate India as first Test ends in draw",
-    "title_zh": "米切尔、菲利普斯发威阻印度 新西兰与印度首场板球测试赛战平",
-    "time": "2026-11-23 05:58",
-    "src": "Al Jazeera",
-    "summary": "New Zealand rescued a draw on the final day, surviving 120 overs in a fighting display to finish on 239-5 at the close.",
-    "url": "https://www.aljazeera.com/sports/2026/11/23/new-zealand-india-first-test-cricket-wtc-phillips-mitchell-nicholls?traffic_source=rss"
-  },
-  {
-    "id": 1730,
-    "cat": "世界",
-    "title": "Who is Alberto Feijoo, the conservative seeking to become Spain’s new PM?",
-    "title_zh": "费霍是谁？谋求出任西班牙新首相的保守派人物",
-    "time": "2026-11-23 05:51",
-    "src": "Al Jazeera",
-    "summary": "The former career civil servant hopes to lead his Popular Party to victory in November 29 elections.",
-    "url": "https://www.aljazeera.com/news/2026/11/23/who-is-alberto-feijoo-the-conservative-seeking-to-become-spains-new-pm?traffic_source=rss"
-  },
-  {
-    "id": 1731,
-    "cat": "世界",
-    "title": "Israeli attacks on medics in occupied West Bank surge by 350%: Rights group",
-    "title_zh": "人权组织：以军袭击约旦河西岸医护人员事件激增350%",
-    "time": "2026-11-23 05:38",
-    "src": "Al Jazeera",
-    "summary": "Physicians for Human Rights Israel says medics face &#039;dangerous escalation&#039; in violence from soldiers and settl",
-    "url": "https://www.aljazeera.com/news/2026/11/23/israeli-attacks-on-medics-in-occupied-west-bank-surge-by-350-rights-group?traffic_source=rss"
-  },
-  {
-    "id": 1732,
-    "cat": "世界",
-    "title": "Child rescued in Ukraine after Russian drone attack kills 10",
-    "title_zh": "俄无人机袭击乌克兰致10死 一名儿童获救",
-    "time": "2026-11-23 04:38",
-    "src": "Al Jazeera",
-    "summary": "A seven-year-old boy called David was rescued after spending 14 hours trapped in the rubble of a Russian drone attack.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/23/child-rescued-in-ukraine-after-russian-drone-attack-kills-10?traffic_source=rss"
-  },
-  {
-    "id": 1733,
-    "cat": "世界",
-    "title": "2026世界计算大会有哪些新趋势 - 中国网",
-    "title_zh": "",
-    "time": "2026-11-23 03:28",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiekFVX3lxTE9JeWhQS1I1dlVxem5jUE5tZFEySUYxaEQ3TF9vUGI3Mmttek56YUxHalVUN2",
-    "url": "https://news.google.com/rss/articles/CBMiekFVX3lxTE9JeWhQS1I1dlVxem5jUE5tZFEySUYxaEQ3TF9vUGI3Mmttek56YUxHalVUN2pZRkRiT0d1dTBNeEE1WUlVX2dfRnFza2Z3T0p6emQtc1hUT0FFSDJoQmw5OHFqeUw1Xzg5d3dHcUdMQ3M4MUFVV2YwZ3dn?oc=5"
-  },
-  {
-    "id": 1734,
-    "cat": "世界",
-    "title": "心动大张家界∣张家界篇：与世界，互相看见 - 央视网",
-    "title_zh": "",
-    "time": "2026-11-23 02:02",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiekFVX3lxTFA1Vmpzc2o2X29YV3ItQ3BfTFpaVW5wcVZNTGhKOUVkaElEdFNjd3FqQ0RYS2",
-    "url": "https://news.google.com/rss/articles/CBMiekFVX3lxTFA1Vmpzc2o2X29YV3ItQ3BfTFpaVW5wcVZNTGhKOUVkaElEdFNjd3FqQ0RYS21JR1dYcW1GcEVPYVUyM0Z0RkRubHExanAzeG9fWmttRVJWc3NiYmZ0TTlIOGp6b1RrQnoxc1N6Q1BfcmdHM1d2MkpWQ3FR?oc=5"
-  },
-  {
-    "id": 1735,
-    "cat": "世界",
-    "title": "2026“看中国 听世界”论坛举行 - 人民日报",
-    "title_zh": "",
-    "time": "2026-11-21 08:00",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMif0FVX3lxTE9DZWcxRTZUbi1vdGxLU083R3BpOU1FSk92ZWprNnpvOFNROS1LdkNiTURqQ3",
-    "url": "https://news.google.com/rss/articles/CBMif0FVX3lxTE9DZWcxRTZUbi1vdGxLU083R3BpOU1FSk92ZWprNnpvOFNROS1LdkNiTURqQ3hsQ3l4VTZWeXVQUVYzLWhFVmhyRGRRZG9MT0FTQkVOZDVIN3ZJMzFyRDQzbHJ3Q0M0cnY0QWkyaERReUV6bDdSUDJNbXBsZXdtaWs?oc=5"
-  },
-  {
-    "id": 1736,
-    "cat": "世界",
-    "title": "微言微语 - APEC峰会下的两个深圳：世界看到的未来之城，以及镜头外的全城管制 - RFI",
-    "title_zh": "",
-    "time": "2026-11-21 13:16",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMi_wNBVV95cUxQeXNybDBVOUF4NnRMall6cjJHUGZpT194eDFmU2Z6X01sbUdsMWZ6OTZ0d3",
-    "url": "https://news.google.com/rss/articles/CBMi_wNBVV95cUxQeXNybDBVOUF4NnRMall6cjJHUGZpT194eDFmU2Z6X01sbUdsMWZ6OTZ0d3lQNElEZzM2djFmQm1kTFZYekl0di02NDhCbEdRNEpqdDE0dVdNLTk5cDd3TUdmQ0xQTW01Nzl5UFd6aHRZbXlYTjFGbTlfWnlGbllOSnc1QWRoWmRSd2diYWdscDRZVjlXS2UzblJySmZDNm9BVk1jdldkcnJWMk9tM3pZTjF1UjltRFhxWFJRZzh0c2xKQTNMNldfSVowdW0xN2V2Mi1DTmw0MVUxZWw4bDdMejVNQUlGcVJFd3NUcGRuQlkwdklvZy1Fa1p4dzBHeE9QWWVpYXZMRjZueENrWHRsdzBzcDBCRFk1QUlZek94VU95MXBoNm42bkllTHliWlIwQng5SG51VDNmeU51bmdKaVA2cEIzZzZDOWdCVW5PWEZ6czhSNGZyZFk3U1pFQmYtbks2ZGJ5bUZBX2hhTHFLT0NZWS12TEdTYTUtMjJTeXgwMGVPSy1lMFQzTlRDS3VoenBFdWVHb2RXLXpoanYtZ1VoQk5YaFRKbk5oQzBOQkZwR29lSld3a2RGVllneDlQWTRqYng4LXIxUVV2Y3pydTZGN0ljVnZXOEhUckNuZmdGV2hvcDhyTDhjYTNRSGlGUTc4UmUxckZXazRXMWtN?oc=5"
-  },
-  {
-    "id": 1737,
-    "cat": "世界",
-    "title": "中国哪些城市，位列世界一线？ - 36氪",
-    "title_zh": "",
-    "time": "2026-11-22 10:57",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiTkFVX3lxTE5URHZPam14bWt6dFViNXo5SnRYRlVxYmxzWUpMbkd3T25SbW9ZNUF1NlhRQn",
-    "url": "https://news.google.com/rss/articles/CBMiTkFVX3lxTE5URHZPam14bWt6dFViNXo5SnRYRlVxYmxzWUpMbkd3T25SbW9ZNUF1NlhRQnhRdGJoOVRBZGRsTmhNWUR4X21ZN1ZxbGNZZw?oc=5"
-  },
-  {
-    "id": 1738,
-    "cat": "世界",
-    "title": "世界泳联高台跳水世界杯肇庆落幕 中国选手实现成年组首秀 - 中国日报网",
-    "title_zh": "",
-    "time": "2026-11-23 02:44",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMifEFVX3lxTE44VllxVm95RTEwckk0cXV5cDd3R0J1d2lmNFVRY1ktZUF1aDF5aWJCWlFiLW",
-    "url": "https://news.google.com/rss/articles/CBMifEFVX3lxTE44VllxVm95RTEwckk0cXV5cDd3R0J1d2lmNFVRY1ktZUF1aDF5aWJCWlFiLWpzYWpFSmtULXg0OW1IVmxLQktLX0UySzBCOGpxUnBDSGFNbUlaZlVGTHZMTmNnaUF5TWtKX29wSHdZdFEzZTBadURWRVNXM0Y?oc=5"
-  },
-  {
-    "id": 1739,
-    "cat": "世界",
-    "title": "王毅：中美俄历史性会晤共同维护世界和平 - 联合早报",
-    "title_zh": "",
-    "time": "2026-11-20 00:50",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMia0FVX3lxTE9HbWJMSWlrb0dWdlp5a3c1c3JmWnhNWGxlZUZJOGh0QU5taE05LWFlWEJkSE",
-    "url": "https://news.google.com/rss/articles/CBMia0FVX3lxTE9HbWJMSWlrb0dWdlp5a3c1c3JmWnhNWGxlZUZJOGh0QU5taE05LWFlWEJkSEdDblBXSUZXUHY0MHpLY0dmaDZiWnhfQWZqN1UySnBGVnQzZTJSdnhFRDBxTnppSXpHbnpOU0dv?oc=5"
-  },
-  {
-    "id": 1673,
+    "id": 1997,
     "cat": "科技",
-    "title": "派早报：Anthropic 研究员宣称用 Claude 证明黎曼猜想",
+    "title": "考古学家称发现亚历山大大帝的陵墓",
     "title_zh": "",
-    "time": "2026-11-23 07:34",
+    "time": "2026-12-07 00:00",
+    "src": "solidot",
+    "summary": "一位考古学家声称在埃及亚历山大港发现了亚历山大大帝的陵墓建筑群。其他考古学家对此持有异议，埃及旅游与文物部对此持谨慎立场。该考古学家团队发现了名为 Soma​​ 的皇家陵墓建筑群的一部分。根据史书记载，公元前 323 年，亚历山大大帝在巴比",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86090]]>"
+  },
+  {
+    "id": 1998,
+    "cat": "科技",
+    "title": "Linux 5.x 系列内核终止支持",
+    "title_zh": "",
+    "time": "2026-12-06 23:46",
+    "src": "solidot",
+    "summary": "稳定版内核维护者 Greg Kroah-Hartman 宣布释出了 Linux 5.x 系列长期支持内核的最后两个版本 5.15.227 和 5.10.276。Linux 5.x 系列于 2019 年 3 月释出，该系列的最后两个长期支持版",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86089]]>"
+  },
+  {
+    "id": 1999,
+    "cat": "财经",
+    "title": "U.S. stock exchanges begin 23/5 trading, moving ever closer to continuous equity market",
+    "title_zh": "美国证交所开启23/5交易模式，距离全天候不间断股票市场更近一步。",
+    "time": "2026-12-06 14:19",
+    "src": "CNBC",
+    "summary": "Nasdaq and NYSE Arca start 23/5 trading Sunday at 9 p.m. ET, adding overnight exchange sessions as competition for liqui",
+    "url": "https://www.cnbc.com/2026/12/06/nasdaq-nyse-arca-23-5-trading.html"
+  },
+  {
+    "id": 2000,
+    "cat": "财经",
+    "title": "Senate Democratic leader Chuck Schumer won&apos;t seek reelection in 2028, ending long run on his own terms",
+    "title_zh": "参议院民主党领袖舒默宣布不寻求2028年连任，以自己的方式结束漫长从政生涯。",
+    "time": "2026-12-06 17:21",
+    "src": "CNBC",
+    "summary": "Schumer's retirement will set off a rare open primary to replace him in New York.",
+    "url": "https://www.cnbc.com/2026/12/06/schumer-2028-senate-ocasio-cortez-congress.html"
+  },
+  {
+    "id": 1993,
+    "cat": "科技",
+    "title": "OhMyShot：开源 CleanShot X 替代，一站式搞定常见需求",
+    "title_zh": "",
+    "time": "2026-12-06 15:16",
     "src": "少数派",
-    "summary": "<p>Anthropic 研究员宣称用 Claude 证明黎曼猜想</p><p>OpenAI 公布反蒸馏举措</p><p>黄仁勋据称将攻击下属作为管理方式</p><p>GTA 6 首日销售额近 40 亿美元</p><p>特斯拉升级 FSD，",
-    "url": "https://sspai.com/post/119418"
+    "summary": "Matrix首页推荐Matrix是少数派的写作社区，我们主张分享真实的产品体验，有实用价值的经验与思考。我们会不定期挑选Matrix最优质的文章，展示来自用户的最真实的体验和观点。文章代表作者个人观点 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/119330"
   },
   {
-    "id": 1674,
-    "cat": "科技",
-    "title": "[程序员] 你们 Agy 的 Neon 的速度怎么样",
+    "id": 1994,
+    "cat": "财经",
+    "title": "OpenAI and Anthropic say they are speeding up efforts to prevent cryptography attacks",
     "title_zh": "",
-    "time": "2026-11-23 01:27",
-    "src": "V2EX",
-    "summary": "从 Opus 换回 Neon 后，解决问题的能力感觉差不多， Neon 的前端审美能力也还可以。但是有一个问题很困扰我，Neon 的速度特别慢，慢到了我无法理解的程度。 无论是 xHigh 还是 hign, 体感上完成一个相同的任务，速度只",
-    "url": "https://www.v2ex.com/t/1259011#reply1"
+    "time": "2026-12-06 10:24",
+    "src": "CNBC",
+    "summary": "They said their researchers separately found weaknesses in some of the cryptography that protects the internet while tes",
+    "url": "https://www.cnbc.com/2026/12/06/openai-anthropic-accelerating-efforts-to-prevent-cryptography-attacks.html"
   },
   {
-    "id": 1675,
-    "cat": "科技",
-    "title": "[分享创造] 清洗了 2 亿条播客与讲座字幕，去掉赞助广告后做了个浏览器端 6 分钟引用剪辑器",
+    "id": 1995,
+    "cat": "财经",
+    "title": "Senate Democratic leader Chuck Schumer won&apos;t run in 2028, ending a career that&apos;s shaped his party",
     "title_zh": "",
-    "time": "2026-11-23 01:25",
-    "src": "V2EX",
-    "summary": "最近几个月一直在折腾播客与长视频讲座的语料检索，顺手把踩坑过程和成品放出来交流一下。",
-    "url": "https://www.v2ex.com/t/1259009#reply0"
+    "time": "2026-12-06 13:05",
+    "src": "CNBC",
+    "summary": "New York Senator Chuck Schumer, after fending off a bid to oust him as the Senate Democratic leader, plans to announce t",
+    "url": "https://www.cnbc.com/2026/12/06/chuck-schumer-will-not-seek-reelection-2028.html"
   },
   {
-    "id": 1676,
+    "id": 1990,
     "cat": "科技",
-    "title": "[分享发现] &#34;ai 啷个牛逼，三年内阔以搞出充电五分钟，通话两百天的电池不&#34;",
+    "title": "你的音乐年度报告，怎么越来越有 AI 味了？",
     "title_zh": "",
-    "time": "2026-11-23 01:23",
-    "src": "V2EX",
-    "summary": "刚吃早饭，在业主家和瓦工嬢嬢在闲聊，她抛出的问题，因为这是她每天都能遇到的问题，也是很多普通人每天能遇到问题 因为前几天黎曼猜想在网上吵得火热，我跑去问 ai，说千禧年七大猜想都被 ai 证明，对于物理世界有啥影响不，省流版，等你退休，应该",
-    "url": "https://www.v2ex.com/t/1259008#reply0"
-  },
-  {
-    "id": 1677,
-    "cat": "科技",
-    "title": "[生活] 如何体面得拒绝蹭车行为",
-    "title_zh": "",
-    "time": "2026-11-23 01:22",
-    "src": "V2EX",
-    "summary": "从工作城市往返老家。 老婆的表妹，本来只有在节假日买不到票的时候才会蹭车，现在平时周末回去都要蹭车。",
-    "url": "https://www.v2ex.com/t/1259006#reply3"
-  },
-  {
-    "id": 1678,
-    "cat": "科技",
-    "title": "[推广] GPT codex plus 订阅会员官方正版代充值，欢迎 V 友咨询",
-    "title_zh": "",
-    "time": "2026-11-23 01:20",
-    "src": "V2EX",
-    "summary": "充您自己的帐号，可以续费，不绑定任何 ID 和卡。OpenAI 官方直充，长期稳定使用，全程质保包售后服务。GPT Plus 订阅代充值 128 元/月，半小时内充好，可开正规公司发票。(正版 plus 订阅代充，不需要的话请嘴下留情)GP",
-    "url": "https://www.v2ex.com/t/1259005#reply0"
-  },
-  {
-    "id": 1679,
-    "cat": "科技",
-    "title": "[职场话题] [求助帖] 三年前 nodejs 全栈开发转行，现想转回 AI agent 开发还有戏吗？工作好找吗？",
-    "title_zh": "",
-    "time": "2026-11-23 01:20",
-    "src": "V2EX",
-    "summary": "一本毕业 9 年，之前一直做 nodejs 开发，三年前转行做了 daytrader。",
-    "url": "https://www.v2ex.com/t/1259004#reply0"
-  },
-  {
-    "id": 1680,
-    "cat": "科技",
-    "title": "[程序员] 充值了 gemini pro，登录 Antigravity 提示地区不可用。。",
-    "title_zh": "",
-    "time": "2026-11-23 01:18",
-    "src": "V2EX",
-    "summary": "刚充值 99 刀一年的 pro，登录 Antigravity，提示“Your current account is not eligible for Antigravity, because it is not currently avai",
-    "url": "https://www.v2ex.com/t/1259003#reply8"
-  },
-  {
-    "id": 1681,
-    "cat": "科技",
-    "title": "[问与答] 到底应不应该使用 AI 进行 Debug 反馈",
-    "title_zh": "",
-    "time": "2026-11-23 01:17",
-    "src": "V2EX",
-    "summary": "最近用的一个软件 MiXplorer 出现了两次卡死，杀后台也不管用的情况我就让 dsh 连上手机（已 root）尝试分析了一下问题一句话总结：MiXplorer 打开网络存储的缩略图时，会把自己的内容封装成代理 FD（AppFuse）；如",
-    "url": "https://www.v2ex.com/t/1259002#reply1"
-  },
-  {
-    "id": 1682,
-    "cat": "科技",
-    "title": "华为OSTA星芒 O1 Pro 评测：一台真正为 AI 而生的鸿蒙手机",
-    "title_zh": "",
-    "time": "2026-11-23 00:57",
+    "time": "2026-12-06 07:00",
     "src": "爱范儿",
-    "summary": "面向 AI，面向世界，面向未来#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690613?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
+    "summary": "音乐会自己说话#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698533?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
   },
   {
-    "id": 1683,
-    "cat": "科技",
-    "title": "早报｜曝苹果明年下半年发布iPhone 20与智能眼镜/丘成桐：AI证明黎曼猜想，数学进入新纪元/GTA6带动主机溢价，PS5 Pro涨至近1.6万元",
-    "title_zh": "",
-    "time": "2026-11-23 00:25",
-    "src": "爱范儿",
-    "summary": "· 曝小米汽车欧洲团队再添一名前小鹏高管 · 神舟二十四号完成发射前最后一次全区合练 · AI 服务器供应商被曝在交货前提价，部分订单涨幅达 45%#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690857?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1684,
-    "cat": "科技",
-    "title": "iPhone 18 大更新，明年春天见！但苹果的挑战才刚刚开始",
-    "title_zh": "",
-    "time": "2026-11-22 22:19",
-    "src": "爱范儿",
-    "summary": "更多的新品，也不能消除苹果的 AI 焦虑#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690832?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1685,
-    "cat": "世界",
-    "title": "Democrats win largest House majority since 1992 after flipping North Carolina seat",
-    "title_zh": "民主党夺下北卡罗来纳州席位 众议院多数优势创1992年以来之最。",
-    "time": "2026-11-23 01:23",
-    "src": "BBC World",
-    "summary": "Democrats have now won at least 258 seats in the midterms compared to Republicans, who hold at least 173 seats.",
-    "url": "https://www.bbc.co.uk/news/articles/c6vg29g7dlyno?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1686,
-    "cat": "世界",
-    "title": "Russian warship sinks in Benghazi after suspected Ukrainian drone attack",
-    "title_zh": "疑遭乌克兰无人机袭击 俄罗斯军舰在班加西沉没。",
-    "time": "2026-11-22 21:33",
-    "src": "Guardian",
-    "summary": "<p>No one has claimed responsibility for the strike on the vessel, which had docked on its way back to Russia</p><p>A Ru",
-    "url": "https://www.theguardian.com/world/2026/nov/22/blast-russian-ship-suspected-drone-attack-benghazi-libya"
-  },
-  {
-    "id": 1687,
-    "cat": "世界",
-    "title": "Race to replant five South African baobabs after export blocked",
-    "title_zh": "出口受阻 南非争分夺秒重植五棵猴面包树。",
-    "time": "2026-11-19 11:03",
-    "src": "Guardian",
-    "summary": "<p>The trees, intended for an unnamed buyer in Georgia, were reportedly dug up without the necessary permits</p><p>Envir",
-    "url": "https://www.theguardian.com/environment/2026/nov/19/baobab-five-trees-south-africa-dug-up-export-blocked-georgia-aoe"
-  },
-  {
-    "id": 1688,
-    "cat": "世界",
-    "title": "One in four women globally unable to refuse sex within marriage, says UN",
-    "title_zh": "联合国：全球四分之一女性在婚姻中无法拒绝性要求。",
-    "time": "2026-11-19 04:00",
-    "src": "Guardian",
-    "summary": "<p>Almost half of women in west and central Africa cannot withhold consent, with girls worst affected, UNFPA finds</p><p",
-    "url": "https://www.theguardian.com/global-development/2026/nov/19/women-girls-rights-rape-sexual-violence-africa-marriage-unfpa"
-  },
-  {
-    "id": 1689,
+    "id": 1991,
     "cat": "财经",
-    "title": "S&P 500 futures rebound sharply to rise 2%, kick-starting shortened week after tech rout: Live updates",
-    "title_zh": "标普500期货大幅反弹涨2%，科技股重挫后开启缩短交易周【实时更新】",
-    "time": "2026-11-23 01:08",
+    "title": "From drugmakers to IVF clinics, cyberattacks put sensitive patient data at risk",
+    "title_zh": "",
+    "time": "2026-12-06 06:00",
     "src": "CNBC",
-    "summary": "Last week, the major indexes tumbled as worries about the artificial intelligence trade continued to spook investors, de",
-    "url": "https://www.cnbc.com/2026/11/22/stock-market-today-live-updates.html"
+    "summary": "A growing list of healthcare cyber breaches this year shows how often sensitive patient records can end up in hackers’ h",
+    "url": "https://www.cnbc.com/2026/12/06/cyber-attacks-health-pharma-patients.html"
   },
   {
-    "id": 1690,
-    "cat": "世界",
-    "title": "Mexican special forces arrest drug kingpin &apos;Chapo Isidro&apos;",
-    "title_zh": "",
-    "time": "2026-11-21 18:30",
-    "src": "DW News",
-    "summary": "The alleged leader of the Beltran Leyva gang and one of the FBI&apos;s most wanted fugitives, known as \"Chapo Isidro,\" w",
-    "url": "https://www.dw.com/en/mexican-special-forces-arrest-drug-kingpin-chapo-isidro/a-80010745?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1691,
-    "cat": "世界",
-    "title": "WHO chief calls for peace amid heavy fighting in Ebola-hit DR Congo region",
-    "title_zh": "",
-    "time": "2026-11-23 00:39",
-    "src": "Al Jazeera",
-    "summary": "Fighting near a DRC hospital disrupts Ebola efforts, putting patients and workers at &#039;grave risk&#039;, WHO warns.",
-    "url": "https://www.aljazeera.com/news/2026/11/23/who-chief-calls-for-peace-amid-heavy-fighting-in-ebola-hit-dr-congo-region?traffic_source=rss"
-  },
-  {
-    "id": 1692,
-    "cat": "世界",
-    "title": "South Korea’s stock market tumbles as AI bubble fears mount",
-    "title_zh": "",
-    "time": "2026-11-23 00:18",
-    "src": "Al Jazeera",
-    "summary": "The Kospi falls more than 3 percent as markets across the region brace for losses.",
-    "url": "https://www.aljazeera.com/news/2026/11/23/south-koreas-stock-market-tumbles-as-ai-bubble-fears-mount?traffic_source=rss"
-  },
-  {
-    "id": 1693,
-    "cat": "世界",
-    "title": "Cameroon’s ex-rebels caught between hiding and broken promises",
-    "title_zh": "",
-    "time": "2026-11-23 00:03",
-    "src": "Al Jazeera",
-    "summary": "Cameroon’s former rebels face arrest fears and failed reintegration.",
-    "url": "https://www.aljazeera.com/news/2026/11/23/cameroons-ex-rebels-caught-between-hiding-and-broken-promises?traffic_source=rss"
-  },
-  {
-    "id": 1694,
-    "cat": "世界",
-    "title": "Iran war live: Tankers set ablaze in Hormuz as IRGC warns of unrest threat",
-    "title_zh": "",
-    "time": "2026-11-22 23:59",
-    "src": "Al Jazeera",
-    "summary": "Iran&#039;s navy claims tankers contravening its rules were set ablaze, while the IRGC said &#039;enemies&#039; sought t",
-    "url": "https://www.aljazeera.com/news/liveblog/2026/11/22/iran-war-live-tankers-set-ablaze-in-hormuz-as-irgc-warns-of-unrest-threat?traffic_source=rss"
-  },
-  {
-    "id": 1695,
-    "cat": "世界",
-    "title": "Mystery of the red stream in Turkiye",
-    "title_zh": "",
-    "time": "2026-11-22 23:57",
-    "src": "Al Jazeera",
-    "summary": "The Degirmendere Stream in Rize, Turkiye has turned red and prompted investigations by local authorities.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/mystery-of-the-red-stream-in-turkiye?traffic_source=rss"
-  },
-  {
-    "id": 1696,
-    "cat": "世界",
-    "title": "Lion on the loose in Turkiye sparks fear among residents",
-    "title_zh": "",
-    "time": "2026-11-22 23:40",
-    "src": "Al Jazeera",
-    "summary": "Lion on the loose in Turkiye sparks fear among residents",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/lion-on-the-loose-in-turkiye-sparks-fear-among-residents?traffic_source=rss"
-  },
-  {
-    "id": 1697,
-    "cat": "世界",
-    "title": "Trump criticises Schumer amid push for new Democrat leadership in US Senate",
-    "title_zh": "",
-    "time": "2026-11-22 23:22",
-    "src": "Al Jazeera",
-    "summary": "Schumer, who has led the Democrats since 2017, faces a challenge from Chris Van Hollen in his bid for majority leader.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/trump-criticises-schumer-amid-push-for-new-democrat-leadership-in-us-senate?traffic_source=rss"
-  },
-  {
-    "id": 1698,
-    "cat": "世界",
-    "title": "Trump to host private dinner for largest owners of his meme coin",
-    "title_zh": "",
-    "time": "2026-11-22 22:37",
-    "src": "Al Jazeera",
-    "summary": "Sunday&#039;s dinner is the third event for top holders of the $Trump meme coin, launched shortly before his inauguratio",
-    "url": "https://www.aljazeera.com/news/2026/11/22/trump-to-host-private-dinner-for-largest-owners-of-his-meme-coin?traffic_source=rss"
-  },
-  {
-    "id": 1699,
-    "cat": "世界",
-    "title": "一周科技盘点丨全球唯一、世界首个、蝉联榜首，我国多领域创新成果密集涌现 - 中国科技网",
-    "title_zh": "",
-    "time": "2026-11-23 01:20",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMicEFVX3lxTE1PTHNsNE03SllIcXJKNDl2RVljLUJjc1ZzdGlaLWVNNFB6alNHczI2Y2Vkcl",
-    "url": "https://news.google.com/rss/articles/CBMicEFVX3lxTE1PTHNsNE03SllIcXJKNDl2RVljLUJjc1ZzdGlaLWVNNFB6alNHczI2Y2VkclRJZVpJNlFqSlJpOEhDcWZXSk5rT3huRk5jWVR5N2JyX2xwRC1Dc0EtWlljNklJZWt2NXcyWEpQVUYzRGI?oc=5"
-  },
-  {
-    "id": 1700,
-    "cat": "世界",
-    "title": "中国文旅在伦敦世界旅游交易会受青睐 - 人民日报",
-    "title_zh": "",
-    "time": "2026-11-22 19:54",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMif0FVX3lxTE9fSjBPbm4xdU5ucHJVaFVmU0g4RnJOUlBNeGZITXpjRV9oemFnQ01XVUlucC",
-    "url": "https://news.google.com/rss/articles/CBMif0FVX3lxTE9fSjBPbm4xdU5ucHJVaFVmU0g4RnJOUlBNeGZITXpjRV9oemFnQ01XVUlucC1qa000ZmJwbGJJTnZQWWNqSXBka2JCV2pVQ29VQzJhLVo3UjhINlZobXBobnp0OHVBaVhnRlYwNEY3azkyQ2FNbms0TmxYSTd0WEU?oc=5"
-  },
-  {
-    "id": 1701,
-    "cat": "世界",
-    "title": "世界机器人大赛甘肃赛区选拔赛 800多名少年线上比拼脑力 - 每日甘肃网",
-    "title_zh": "",
-    "time": "2026-11-23 00:36",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMic0FVX3lxTE9SSWN4aGozb1pBVkNTdmtTM05CbG5NX1oybUJPQzV2SzVJRlh2dmgxUXVEM2",
-    "url": "https://news.google.com/rss/articles/CBMic0FVX3lxTE9SSWN4aGozb1pBVkNTdmtTM05CbG5NX1oybUJPQzV2SzVJRlh2dmgxUXVEM2F1cTFlbFpiNkdyX0Jmdi1EbFNzN1dsZXlQMXFocW5NdnctUzFzOWlsdHQ4cjVOSTg0ZUNhaVItLVE3RFpfaW8?oc=5"
-  },
-  {
-    "id": 1702,
-    "cat": "世界",
-    "title": "不断释放APEC深圳会议的“热效应” - 七一网",
-    "title_zh": "",
-    "time": "2026-11-23 00:18",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMibkFVX3lxTE5DZjFQeHgyc09aRlplRWRIeUVCelAwbDJOblF5SGx0eVJWZmlLZFVlbTBuVG",
-    "url": "https://news.google.com/rss/articles/CBMibkFVX3lxTE5DZjFQeHgyc09aRlplRWRIeUVCelAwbDJOblF5SGx0eVJWZmlLZFVlbTBuVGswbExBY2NXNjJjODhMd0lqSmU5RjdpbU9ZTGtveXVFVVk5SVNFSHREaUFJNC1UVUVBaU0ydGZic2p3?oc=5"
-  },
-  {
-    "id": 1703,
-    "cat": "世界",
-    "title": "张雪：希望培养世界冠军；京东汽车与张雪机车合作再升级 - 21财经",
-    "title_zh": "",
-    "time": "2026-11-23 00:42",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMijwFBVV95cUxQS284LVR6MElEZ210NldHTVRNRHh5UUMtNEg1R3BWWkcxTTlzdEFHcjN2NF",
-    "url": "https://news.google.com/rss/articles/CBMijwFBVV95cUxQS284LVR6MElEZ210NldHTVRNRHh5UUMtNEg1R3BWWkcxTTlzdEFHcjN2NFQwTHhGTXlOTUZ2QnNIR0NXUDhMMngyNEZWckliem9CYkhtVkd2cjZTeF9qVVVDdDhiN0dIdlJWVzVHaXlnYl9lSUtueUMyMzBJM3JZdkFuSGRSR2pndXZ4X3NYOA?oc=5"
-  },
-  {
-    "id": 1704,
-    "cat": "世界",
-    "title": "专访世界粮食计划署气候韧性司长：应对气候冲击，如何跑在灾害前面？ - ThePaper.cn",
-    "title_zh": "",
-    "time": "2026-11-23 01:03",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiYEFVX3lxTE4zMVlTR0tNSlVncmhfZW5WNXg3bWpxRXZjNWxnZXJxcElUdzJzSS1HbGYxeD",
-    "url": "https://news.google.com/rss/articles/CBMiYEFVX3lxTE4zMVlTR0tNSlVncmhfZW5WNXg3bWpxRXZjNWxnZXJxcElUdzJzSS1HbGYxeDg5LTBHWncyVmQ0VTNjUkZ4OWVzejRTR29CeUtiTXVESzA5N0ZfU3g2bHZEUQ?oc=5"
-  },
-  {
-    "id": 1637,
-    "cat": "科技",
-    "title": "本周看什么 | 最近值得一看的 10 部作品",
-    "title_zh": "",
-    "time": "2026-11-20 17:54",
-    "src": "少数派",
-    "summary": "📅本周新预告《克里夫·布斯的惊险再冒险》终极预告11月18日，《好莱坞往事》续集电影《克里夫·布斯的惊险再冒险》发布了终极预告，将于11月25日在北美上映，12月23日上线Netflix。大卫·芬奇执 ...<a href=&#34;htt",
-    "url": "https://sspai.com/post/119337"
-  },
-  {
-    "id": 1638,
-    "cat": "科技",
-    "title": "游戏史最高分，不负 13 年的等待：《GTA 6》游玩体验",
-    "title_zh": "",
-    "time": "2026-11-20 15:34",
-    "src": "少数派",
-    "summary": "编注：本文首发于「篝火营地」，原作者多边形。少数派经授权后转载，仅对文章格式略作调整。原标题：《侠盗猎车手6》游戏评测：10分｜篝火。作为RockstarGames时隔13年推出的《侠盗猎车手》系列新 ...<a href=&#34;htt",
-    "url": "https://sspai.com/post/119327"
-  },
-  {
-    "id": 1639,
-    "cat": "科技",
-    "title": "Anthropic 到 2028 年使用的电力 98% 来自化石燃料",
-    "title_zh": "",
-    "time": "2026-11-22 23:32",
-    "src": "solidot",
-    "summary": "美国的 AI 数据中心越来越依赖自己的发电设施供电，而这些发电设施基本上绝大多数使用化石燃料。目前规划中的数据中心发电设施装机容量高达 177 GW——足以满足美国 65% 家庭的用电需求。研究人员调查了刚刚上市的 AI 公司 Anthro",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85959]]>"
-  },
-  {
-    "id": 1640,
-    "cat": "科技",
-    "title": "[Claude] 一朋友 提出的关于稳定访问 Claude 的设想",
-    "title_zh": "",
-    "time": "2026-11-22 18:56",
-    "src": "V2EX",
-    "summary": "通过 VR 访问一下 claude，其实也是很好的选项，meta 的系统很干净，不存在泄露 sim 卡 或者国产芯片信息，只要网络稳定妥妥的。",
-    "url": "https://www.v2ex.com/t/1258977#reply2"
-  },
-  {
-    "id": 1641,
-    "cat": "科技",
-    "title": "[分享创造] [开源] 想让闲置的 Windows 电脑重新上桌，我做了 Pierdesk",
-    "title_zh": "",
-    "time": "2026-11-22 17:28",
-    "src": "V2EX",
-    "summary": "大家好，我是 Pierdesk 的作者。",
-    "url": "https://www.v2ex.com/t/1258976#reply0"
-  },
-  {
-    "id": 1642,
-    "cat": "科技",
-    "title": "[推广] 做了一个服装参考图库：1000+ 套写实穿搭，还能把照片转成线稿来临摹",
-    "title_zh": "",
-    "time": "2026-11-22 17:26",
-    "src": "V2EX",
-    "summary": "这是什么",
-    "url": "https://www.v2ex.com/t/1258975#reply0"
-  },
-  {
-    "id": 1643,
-    "cat": "科技",
-    "title": "[问与答] deepseek 和哪家终端 CLI 工具搭配效果最好",
-    "title_zh": "",
-    "time": "2026-11-22 17:00",
-    "src": "V2EX",
-    "summary": "公司提供的是 DS flash，个人比较喜欢用终端，想了解下现在哪个终端 cli 和 DS flash 搭配效果比较好，尝试了 dsh tui 和 omp，omp 用的比较多，加了 skill 和约束还是不太行，个人用的是 gpt，所以不太",
-    "url": "https://www.v2ex.com/t/1258974#reply1"
-  },
-  {
-    "id": 1644,
-    "cat": "科技",
-    "title": "[推广] Seedance 2.5 Flash 实测解析：速度翻倍、成本降 34%",
-    "title_zh": "",
-    "time": "2026-11-22 16:53",
-    "src": "V2EX",
-    "summary": "2026 年 11 月，字节跳动在 Seedance 2.5 系列中推出了轻量加速版——Seedance 2.5 Flash",
-    "url": "https://www.v2ex.com/t/1258973#reply0"
-  },
-  {
-    "id": 1645,
-    "cat": "科技",
-    "title": "[分享创造] 做了个微信小程序「熊熊时间工具」，来试试盲按 10 秒",
-    "title_zh": "",
-    "time": "2026-11-22 16:37",
-    "src": "V2EX",
-    "summary": "最开始是看到网上很多人在玩时间感知挑战：不看秒表，凭感觉判断时间到了没。我觉得这个玩法挺有意思，就做了「熊熊时间工具」，想让更多人打开微信就能玩一局。",
-    "url": "https://www.v2ex.com/t/1258972#reply0"
-  },
-  {
-    "id": 1646,
-    "cat": "科技",
-    "title": "[分享创造] 用 Deepseek 从 0 开始 3 小时，造了个轮子，iOS 代理工具",
-    "title_zh": "",
-    "time": "2026-11-22 15:55",
-    "src": "V2EX",
-    "summary": "造了个轮子，iOS 版本的 VPN 客户端，类似 v2ray,clash也上架成功了~https://github.com/ji4ozhu-wq/wproxy",
-    "url": "https://www.v2ex.com/t/1258970#reply5"
-  },
-  {
-    "id": 1647,
-    "cat": "科技",
-    "title": "[推广] 做了个免费的 GTA 6 风格 AI 滤镜：上传一张自拍，出加载页风格的人像",
-    "title_zh": "",
-    "time": "2026-11-22 15:55",
-    "src": "V2EX",
-    "summary": "GTA 6 发售这几天，推特和小红书上全是那种“GTA 加载页风格”的自拍——大家基本都是拿着同一套提示词去 ChatGPT/Gemini 里一张张跑，每次还要自己描述构图和配色。",
-    "url": "https://www.v2ex.com/t/1258969#reply0"
-  },
-  {
-    "id": 1648,
-    "cat": "科技",
-    "title": "科技爱好者周刊（第 419 期）：机房来了，写字楼走了",
-    "title_zh": "",
-    "time": "2026-11-13 00:08",
-    "src": "阮一峰周刊",
-    "summary": "这里记录每周值得分享的科技内容，周五发布。...",
-    "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-419.html"
-  },
-  {
-    "id": 1649,
-    "cat": "科技",
-    "title": "理想造了一颗登上台积电讲台的芯片，却希望你在开车时彻底忘掉它",
-    "title_zh": "",
-    "time": "2026-11-20 10:39",
-    "src": "爱范儿",
-    "summary": "最好的智驾芯片，是让你彻底忘掉它。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690596?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1650,
-    "cat": "科技",
-    "title": "首款鸿蒙 AI 手机发布：华为全新子品牌 OSTA 星芒有一个「增援未来计划」",
-    "title_zh": "",
-    "time": "2026-11-20 09:17",
-    "src": "爱范儿",
-    "summary": "在手机里打开了一个关于 AI 的「平行宇宙」#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690642?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1651,
-    "cat": "科技",
-    "title": "给 Gemini 道歉，请自觉排队",
-    "title_zh": "",
-    "time": "2026-11-20 09:03",
-    "src": "爱范儿",
-    "summary": "Gemini 4 真的越来越好用了。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690572?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1652,
-    "cat": "世界",
-    "title": "COP31 fails to reach major climate deal as talks expose deep divisions",
-    "title_zh": "",
-    "time": "2026-11-22 18:17",
-    "src": "BBC World",
-    "summary": "The talks fail to make breakthrough on tackling climate change after a row about mentioning fossil fuels.",
-    "url": "https://www.bbc.co.uk/news/articles/cqwy06zrd26lo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1653,
-    "cat": "世界",
-    "title": "What's next after no deal at COP31 climate talks?",
-    "title_zh": "",
-    "time": "2026-11-22 18:57",
-    "src": "BBC World",
-    "summary": "The COP31 climate summit in Turkey has formally come to an end after countries failed to agree a deal.",
-    "url": "https://www.bbc.co.uk/news/videos/cr1ewge81q4qo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1654,
-    "cat": "世界",
-    "title": "Explosion on Russian ship at Libya port caused by suspected drone attack, officials say",
-    "title_zh": "",
-    "time": "2026-11-22 19:26",
-    "src": "BBC World",
-    "summary": "Libya's eastern government says the ship had stopped for fuel and supplies on its way back to Russia.",
-    "url": "https://www.bbc.co.uk/news/articles/cr894gjz0j0yo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1655,
-    "cat": "世界",
-    "title": "'Danger seems greater all the time': Ukrainians search for missing after Russian strikes",
-    "title_zh": "",
-    "time": "2026-11-22 17:57",
-    "src": "BBC World",
-    "summary": "The BBC's Sarah Rainsford reports from the scene of a collapsed residential building in Ukraine's Kyiv region.",
-    "url": "https://www.bbc.co.uk/news/videos/cre3dvd1k9y1o?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1656,
-    "cat": "世界",
-    "title": "Russia-bound ship towed away after it was attacked in Gulf of Finland",
-    "title_zh": "",
-    "time": "2026-11-22 17:18",
-    "src": "BBC World",
-    "summary": "Finnish defence forces say that Ukraine was likely behind the drone strike on Saturday. Kyiv has yet to comment.",
-    "url": "https://www.bbc.co.uk/news/articles/cj752ddve27ko?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1657,
-    "cat": "世界",
-    "title": "US Army to detonate tonnes of unstable explosives in Iowa despite court order",
-    "title_zh": "",
-    "time": "2026-11-22 18:29",
-    "src": "BBC World",
-    "summary": "The Army says \"swift action\" is necessary to protect its personnel and nearby communities around its ammunition plant in",
-    "url": "https://www.bbc.co.uk/news/articles/cvglrx764gdxo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1658,
-    "cat": "世界",
-    "title": "Russian ship hit in Benghazi by suspected Ukrainian drone attack, say Libyan officials",
-    "title_zh": "",
-    "time": "2026-11-22 18:50",
-    "src": "Guardian",
-    "summary": "<p>No one has claimed responsibility for the strike on the vessel, which had docked on its way back to Russia</p><p>A su",
-    "url": "https://www.theguardian.com/world/2026/nov/22/blast-russian-ship-suspected-drone-attack-benghazi-libya"
-  },
-  {
-    "id": 1659,
+    "id": 1992,
     "cat": "财经",
-    "title": "Director of National Intelligence Jay Clayton warns Americans of &apos;bumps in the road&apos; after tech outages",
+    "title": "AI is changing engineering’s grunt work. Could that help solve its skills shortage?",
     "title_zh": "",
-    "time": "2026-11-22 17:14",
+    "time": "2026-12-06 06:00",
     "src": "CNBC",
-    "summary": "Clayton’s warning comes ahead of Thanksgiving travel, after separate outages disrupted air travel, Microsoft 365 and som",
-    "url": "https://www.cnbc.com/2026/11/22/jay-clayton-tech-outages-faa-microsoft-thanksgiving.html"
+    "summary": "The increasing use of technologies like AI, drones and digital twins is changing the engineering profession.",
+    "url": "https://www.cnbc.com/2026/12/06/ai-engineering-jobs-career-work.html"
   },
   {
-    "id": 1660,
-    "cat": "财经",
-    "title": "Employees at Eric Trump-backed robot startup lose health benefits as company&apos;s cash crunch deepens",
-    "title_zh": "",
-    "time": "2026-11-22 18:55",
-    "src": "CNBC",
-    "summary": "Foundation is pursuing an emergency bridge loan and has been in talks with VC firms as it waits for a $150 million inves",
-    "url": "https://www.cnbc.com/2026/11/22/foundation-future-industries-health-benefits-payroll-base-group.html"
-  },
-  {
-    "id": 1661,
-    "cat": "世界",
-    "title": "Liverpool thrash 10-man Man United in nightmare start for Pochettino",
-    "title_zh": "",
-    "time": "2026-11-22 18:44",
-    "src": "Al Jazeera",
-    "summary": "Leny Yoro&#039;s red card for Manchester United after just eight minutes paved the way for a 4-0 football defeat at Anfi",
-    "url": "https://www.aljazeera.com/sports/2026/11/22/liverpool-thrash-10-man-man-united-in-nightmare-start-for-pochettino?traffic_source=rss"
-  },
-  {
-    "id": 1662,
-    "cat": "世界",
-    "title": "Civilians killed in RSF drone strikes in Sudan",
-    "title_zh": "",
-    "time": "2026-11-22 18:12",
-    "src": "Al Jazeera",
-    "summary": "Several civilians have been killed and several buildings damaged in drone strikes by Sudan’s Rapid Support Forces.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/civilians-killed-in-rsf-drone-strikes-in-sudan?traffic_source=rss"
-  },
-  {
-    "id": 1663,
-    "cat": "世界",
-    "title": "Suspected drone attack causes explosion on Russian ship in Libya",
-    "title_zh": "",
-    "time": "2026-11-22 18:11",
-    "src": "Al Jazeera",
-    "summary": "A Russian ship has been struck in a suspected drone attack while docked at Libya’s Benghazi naval base.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/suspected-drone-attack-causes-explosion-on-russian-ship-in-libya?traffic_source=rss"
-  },
-  {
-    "id": 1664,
-    "cat": "世界",
-    "title": "UN climate talks collapse without a deal",
-    "title_zh": "",
-    "time": "2026-11-22 18:04",
-    "src": "Al Jazeera",
-    "summary": "The longest UN climate summit in history ended without a deal in Turkiye, the first such failure since 2009.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/un-climate-talks-collapse-without-a-deal?traffic_source=rss"
-  },
-  {
-    "id": 1665,
-    "cat": "世界",
-    "title": "Cox’s Bazar: Rohingya Life in Exile",
-    "title_zh": "",
-    "time": "2026-11-22 18:02",
-    "src": "Al Jazeera",
-    "summary": "Rohingya families face hunger, loss and an uncertain future during Ramadan.",
-    "url": "https://www.aljazeera.com/video/al-jazeera-world/2026/11/22/coxs-bazar-rohingya-life-in-exile?traffic_source=rss"
-  },
-  {
-    "id": 1666,
-    "cat": "世界",
-    "title": "Virginia reports first measles-linked death of 2026 in child younger than 5",
-    "title_zh": "",
-    "time": "2026-11-22 18:00",
-    "src": "Al Jazeera",
-    "summary": "The death comes within days of health experts stripping the US of its measles elimination status, amid uptick in cases.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/virginia-reports-first-measles-linked-death-of-2026-in-child-younger-than-5?traffic_source=rss"
-  },
-  {
-    "id": 1667,
-    "cat": "世界",
-    "title": "India-Pakistan cricket rivalry brings World Cup atmosphere to Qatar",
-    "title_zh": "",
-    "time": "2026-11-22 17:46",
-    "src": "Al Jazeera",
-    "summary": "India and Pakistan’s A teams meet at the Asia Cup Rising Stars. The packed stands show the rivalry remains as intense.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/india-pakistan-cricket-rivalry-brings-world-cup-atmosphere-to-qatar?traffic_source=rss"
-  },
-  {
-    "id": 1668,
-    "cat": "世界",
-    "title": "Russian vessel hit by suspected sea drone at Libya’s Benghazi naval base",
-    "title_zh": "",
-    "time": "2026-11-22 17:12",
-    "src": "Al Jazeera",
-    "summary": "There was no immediate reaction from Russia, and no one has claimed responsibility for the suspected attack.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/suspected-drone-strike-hits-russian-vessel-in-libya?traffic_source=rss"
-  },
-  {
-    "id": 1669,
-    "cat": "世界",
-    "title": "广州连续10年稳居世界一线城市 - 广州市人民政府",
-    "title_zh": "",
-    "time": "2026-11-22 01:27",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMidEFVX3lxTFBPUk9NamxNZkpyWnZpS0l0bl9yZzk1UmMzUGp2enBFYTJGXzUzb19tdExpaW",
-    "url": "https://news.google.com/rss/articles/CBMidEFVX3lxTFBPUk9NamxNZkpyWnZpS0l0bl9yZzk1UmMzUGp2enBFYTJGXzUzb19tdExpaWROODJkWVhuZnphY05MR0wya3JRMUZ0N1lnUy1PZWhtOEg5dF9kR3JHV1JTSE1sUHZtRUczT2VyWkxaWFdmb2w4?oc=5"
-  },
-  {
-    "id": 1670,
-    "cat": "世界",
-    "title": "连续三年拿下MXGP世界摩托车越野锦标赛举办权 资阳要以一场赛撬动一座城丨市州观察 - 四川新闻",
-    "title_zh": "",
-    "time": "2026-11-22 13:04",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiY0FVX3lxTE1VbXZoNGlIT2laVjRzTFNCMDJEM0ZhZVRsbjFwR3dFSEZ1NXNwako4M0JWUH",
-    "url": "https://news.google.com/rss/articles/CBMiY0FVX3lxTE1VbXZoNGlIT2laVjRzTFNCMDJEM0ZhZVRsbjFwR3dFSEZ1NXNwako4M0JWUHY4U3VnNFphcVFMNGFvdUZfOHZ2RERjSmk4am9HYXBCZ3pBZ2hhYjNIYjQ4aUdyOA?oc=5"
-  },
-  {
-    "id": 1671,
-    "cat": "世界",
-    "title": "世界数据组织医疗健康专委会在京启动运行 近百家单位联合组建 - 观点网",
-    "title_zh": "",
-    "time": "2026-11-22 15:49",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiYEFVX3lxTE5yZUJvbDVMM0t1LTd6bVVmOHFSbkpGQlB5TFBpdWQzdEltZkxiZzNPS2tvZl",
-    "url": "https://news.google.com/rss/articles/CBMiYEFVX3lxTE5yZUJvbDVMM0t1LTd6bVVmOHFSbkpGQlB5TFBpdWQzdEltZkxiZzNPS2tvZlVvSV9yQzEyRzVrVU5xbnhnNTR3WVdiZUV4dWUyc29LQ0RQbWZNSTZ2NkV1Yw?oc=5"
-  },
-  {
-    "id": 1672,
-    "cat": "世界",
-    "title": "2026“世界电视日”大视听产业系列活动武汉启幕 - 中国新闻网",
-    "title_zh": "",
-    "time": "2026-11-22 02:17",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiaEFVX3lxTE5IYmVhZDRnRGtWMUhXN2dVR0p2RXY2WFdwX3kxaF9Zb2ltRmpqblp2LUY3Yz",
-    "url": "https://news.google.com/rss/articles/CBMiaEFVX3lxTE5IYmVhZDRnRGtWMUhXN2dVR0p2RXY2WFdwX3kxaF9Zb2ltRmpqblp2LUY3YzNSOUgtTjVDMTlWNW8tSkcxQ2N6ZldhTUJxR2lzUTlyT0JqdTBnWmo5a29nSFlZdXY2YzA2?oc=5"
-  },
-  {
-    "id": 1598,
-    "cat": "科技",
-    "title": "浮屏：截图即可「上岛」，还能帮你记录生活",
-    "title_zh": "",
-    "time": "2026-11-20 10:47",
-    "src": "少数派",
-    "summary": "浮屏是我一个人开发的应用。它最初只是为了解决一杯柠檬水的取餐码问题，后来慢慢长成了一个记录生活小片段的工具。<a href=&#34;https://sspai.com/post/118879&#34; target=&#34;_blank",
-    "url": "https://sspai.com/post/118879"
-  },
-  {
-    "id": 1599,
-    "cat": "科技",
-    "title": "派早报：Google 推出 Gemini 4 Neon 模型，网易 UU 远程将于 12 月推出付费会员等",
-    "title_zh": "",
-    "time": "2026-11-20 08:34",
-    "src": "少数派",
-    "summary": "Google Play 将强制要求应用适配折叠屏，微软宣布 Microsoft To Do 将于明年 6 月全面停用等。<a href=&#34;https://sspai.com/post/119311&#34; target=&#34;",
-    "url": "https://sspai.com/post/119311"
-  },
-  {
-    "id": 1600,
-    "cat": "科技",
-    "title": "Waymo 无人驾驶出租车因旧金山洪水而陷入困境",
-    "title_zh": "",
-    "time": "2026-11-22 20:01",
-    "src": "solidot",
-    "summary": "无人驾驶汽车暂时还无法应付洪水淹没道路的情况：今年早些时候 Waymo 的无人驾驶出租车因亚特兰大的洪水而受困；本周旧金山遭遇强降雨，多处街道被淹，这也导致了多辆 Waymo 汽车受困。Golden Gate Park Panhandle",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85958]]>"
-  },
-  {
-    "id": 1601,
-    "cat": "科技",
-    "title": "地球捕获了一颗迷你月球",
-    "title_zh": "",
-    "time": "2026-11-22 18:31",
-    "src": "solidot",
-    "summary": "地球引力在今年四月捕获了一颗迷你小行星。这颗直径约 2 米的迷你月球将在地球轨道上一直停留到 12 月初，之后它将摆脱地球引力继续沿着绕太阳的轨道运行。由于其极其微小且暗淡，天文学家花了数周时间才确认它并非报废的人造卫星或卫星碎片。负责跟踪",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85957]]>"
-  },
-  {
-    "id": 1602,
-    "cat": "科技",
-    "title": "丰田尼桑本田同意标准化零部件以降低成本",
-    "title_zh": "",
-    "time": "2026-11-22 18:05",
-    "src": "solidot",
-    "summary": "日本三大汽车制造商丰田、尼桑和本田同意推进零部件标准化以降低制造成本。短期内标准化工作将从三个方面入手：统一钢材的质量标准、规范塑料和树脂的相关技术要求，统一线束的颜色编码方案。未来标准化范围将扩大至整车的更多零部件。选择这三个方面作为首批",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85956]]>"
-  },
-  {
-    "id": 1603,
-    "cat": "科技",
-    "title": "[grok] grok 这东西太烂了啊",
-    "title_zh": "",
-    "time": "2026-11-22 13:05",
-    "src": "V2EX",
-    "summary": "说了一个东西，直接开始给我改代码了，让他回退他改的，结果把我本地未提交的也给回退 head 状态了",
-    "url": "https://www.v2ex.com/t/1258944#reply0"
-  },
-  {
-    "id": 1604,
-    "cat": "科技",
-    "title": "[问与答] GPT plus139 冲来的算不算便宜",
-    "title_zh": "",
-    "time": "2026-11-22 13:04",
-    "src": "V2EX",
-    "summary": "",
-    "url": "https://www.v2ex.com/t/1258943#reply3"
-  },
-  {
-    "id": 1605,
-    "cat": "科技",
-    "title": "[Apple] quantumult x 的春天吗?支持 mieru",
-    "title_zh": "",
-    "time": "2026-11-22 12:57",
-    "src": "V2EX",
-    "summary": "Quantumult X build 968 起支持 mieru 的 TCP、TLS 和 REALITY 节点",
-    "url": "https://www.v2ex.com/t/1258942#reply0"
-  },
-  {
-    "id": 1606,
-    "cat": "科技",
-    "title": "[分享创造] MD Publisher：写一篇 Markdown，一次排好微信 / 知乎 / 掘金三家版式",
-    "title_zh": "",
-    "time": "2026-11-22 12:46",
-    "src": "V2EX",
-    "summary": "写技术文章用 Markdown 的人都遇到过最后一步的麻烦：文章写完了，代码块、表格、公式都有，粘贴到公众号编辑器里格式就垮了——代码丢了背景色、表格塌成纯文本、图片要一张张重新传。手工修的时间有时比最后校对还长。知乎和掘金对 Markdo",
-    "url": "https://www.v2ex.com/t/1258941#reply0"
-  },
-  {
-    "id": 1607,
-    "cat": "科技",
-    "title": "[分享创造] [开源] 给 Antigravity 写了个零依赖本地 Token 透视插件：上下文水位、Compact 预警、订阅 ROI 与本地 Lite DLP",
-    "title_zh": "",
-    "time": "2026-11-22 12:41",
-    "src": "V2EX",
-    "summary": "重度用 Antigravity 写代码一段时间后，有几个痛点一直很膈应：",
-    "url": "https://www.v2ex.com/t/1258940#reply0"
-  },
-  {
-    "id": 1608,
-    "cat": "科技",
-    "title": "[程序员] Google 黑五 1 年 100 刀，GPT 的土区 499plus 还续吗？",
-    "title_zh": "",
-    "time": "2026-11-22 12:37",
-    "src": "V2EX",
-    "summary": "各位看呢",
-    "url": "https://www.v2ex.com/t/1258938#reply4"
-  },
-  {
-    "id": 1609,
-    "cat": "科技",
-    "title": "[分享创造] 做了个小网站，整理 CZ、Vitalik 等 Web3 人物的公开访谈",
-    "title_zh": "",
-    "time": "2026-11-22 12:28",
-    "src": "V2EX",
-    "summary": "最近业余时间做了个小网站，叫 PeopleAtlas：",
-    "url": "https://www.v2ex.com/t/1258936#reply0"
-  },
-  {
-    "id": 1610,
-    "cat": "科技",
-    "title": "[分享发现] [分享发现] 表格截图转 PPT，我踩过的几个坑",
-    "title_zh": "",
-    "time": "2026-11-22 12:20",
-    "src": "V2EX",
-    "summary": "表格看起来结构简单，实际转换比流程图更容易出问题。",
-    "url": "https://www.v2ex.com/t/1258935#reply0"
-  },
-  {
-    "id": 1611,
-    "cat": "世界",
-    "title": "South Korea education minister resigns over exam cheating scandal",
-    "title_zh": "韩国教育部长因考试舞弊丑闻辞职",
-    "time": "2026-11-22 09:20",
-    "src": "BBC World",
-    "summary": "Choi Kyo-jin admits last-minute measures to stop AI-assisted cheating during the college entrance exam caused chaos.",
-    "url": "https://www.bbc.co.uk/news/articles/cw3dgk29d37no?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1612,
-    "cat": "世界",
-    "title": "Russia-bound ship still on fire after attack in Gulf of Finland",
-    "title_zh": "驶往俄罗斯船只芬兰湾遇袭后仍持续燃烧",
-    "time": "2026-11-22 11:25",
-    "src": "BBC World",
-    "summary": "Finnish defence forces say that Ukraine was likely behind the drone attack on the vessel.",
-    "url": "https://www.bbc.co.uk/news/articles/cj752ddve27ko?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1613,
-    "cat": "世界",
-    "title": "Three killed and dozens missing after fire at Indonesian factory",
-    "title_zh": "印尼一工厂发生火灾 致3人死亡数十人失踪",
-    "time": "2026-11-22 06:05",
-    "src": "BBC World",
-    "summary": "At least three people were killed and 36 are still missing after a fire at a confectionary factory.",
-    "url": "https://www.bbc.co.uk/news/articles/cw8dvg5pgm0eo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1614,
-    "cat": "世界",
-    "title": "Italian jeweller and businessman Paolo Bulgari dies aged 89",
-    "title_zh": "意大利珠宝商兼企业家保罗·宝格丽逝世 享年89岁",
-    "time": "2026-11-22 07:12",
-    "src": "BBC World",
-    "summary": "In a statement to Italian media, his family remember him as \"the greatest jeweller of our time\".",
-    "url": "https://www.bbc.co.uk/news/articles/c8e39qk5vrpdo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1615,
-    "cat": "世界",
-    "title": "California’s coastal communities on alert as biggest waves in years hit state",
-    "title_zh": "多年一遇最大巨浪袭击加州，沿海社区高度戒备。",
-    "time": "2026-11-20 09:03",
-    "src": "Guardian",
-    "summary": "<p>Hazard warnings issued throughout week after powerful swells and waves of more than 9 metres recorded</p><p>Multiple",
-    "url": "https://www.theguardian.com/us-news/2026/nov/20/california-coastal-communities-alert-big-waves-hit-state"
-  },
-  {
-    "id": 1616,
-    "cat": "世界",
-    "title": "Bank of England directors illegally profited from post-abolition enslavement in Cuba",
-    "title_zh": "英格兰银行董事曾从古巴禁奴后的奴役中非法牟利。",
-    "time": "2026-11-22 08:00",
-    "src": "Guardian",
-    "summary": "<p>New research finds that the British-led Cobre Mining Company helped industrialise Manchester via copper deposits and",
-    "url": "https://www.theguardian.com/news/2026/nov/22/bank-of-england-directors-illegally-profited-enslavement-cuba"
-  },
-  {
-    "id": 1617,
-    "cat": "财经",
-    "title": "Pizza chains are under pressure. GLP-1 use is only one part of the problem",
-    "title_zh": "",
-    "time": "2026-11-22 13:00",
-    "src": "CNBC",
-    "summary": "Domino's, Papa Johns and Pizza Hut face weaker demand, more delivery competition and changing eating habits, including G",
-    "url": "https://www.cnbc.com/2026/11/22/pizza-chains-sales-glp-1-demand.html"
-  },
-  {
-    "id": 1618,
-    "cat": "财经",
-    "title": "Saudi Arabia, Bahrain report new attacks as Iran says it remains open to a deal with U.S.",
-    "title_zh": "",
-    "time": "2026-11-22 13:25",
-    "src": "CNBC",
-    "summary": "Saudi Arabia said it destroyed a drone launched by Iran-backed Houthis, while Bahrain said an industrial facility was hi",
-    "url": "https://www.cnbc.com/2026/11/22/saudi-houthi-bahrain-iran-attacks-araghchi-talks.html"
-  },
-  {
-    "id": 1619,
-    "cat": "财经",
-    "title": "As prediction markets grow, so do the number of short sellers counting on DraftKings to fall",
-    "title_zh": "",
-    "time": "2026-11-22 12:15",
-    "src": "CNBC",
-    "summary": "S3 estimates DraftKings short interest rose 17% since the NFL season began as prediction market volumes continue to marc",
-    "url": "https://www.cnbc.com/2026/11/22/draftkings-short-interest-prediction-markets.html"
-  },
-  {
-    "id": 1620,
-    "cat": "世界",
-    "title": "Dozens missing as deadly fire hits Indonesian candy factory",
-    "title_zh": "印尼糖果厂发生致命火灾，数十人失踪",
-    "time": "2026-11-22 06:14",
-    "src": "DW News",
-    "summary": "A fire at a confectionery factory in Indonesia&apos;s Banten province has killed at least three people. Dozens are also",
-    "url": "https://www.dw.com/en/dozens-missing-as-deadly-fire-hits-indonesian-candy-factory/a-80012342?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1621,
-    "cat": "世界",
-    "title": "Saudi Arabia intercepts drone, missile as Houthis report attack on Sanaa",
-    "title_zh": "沙特拦截无人机与导弹 胡塞武装称萨那遭袭",
-    "time": "2026-11-22 13:16",
-    "src": "Al Jazeera",
-    "summary": "Houthi media say several people were injured in an attack on an oil company as Saudi air defences down a drone.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/houthis-report-attack-on-sanaa-as-saudi-arabia-intercepts-drone?traffic_source=rss"
-  },
-  {
-    "id": 1622,
-    "cat": "世界",
-    "title": "Children in besieged Gaza struggle to find life-saving insulin for diabetes",
-    "title_zh": "围困之下 加沙糖尿病儿童难觅救命胰岛素",
-    "time": "2026-11-22 13:15",
-    "src": "Al Jazeera",
-    "summary": "Insulin and blood glucose testing supplies become increasingly difficult to obtain in war-torn Gaza.",
-    "url": "https://www.aljazeera.com/features/2026/11/22/children-in-besieged-gaza-struggle-to-find-life-saving-insulin-for-diabetes?traffic_source=rss"
-  },
-  {
-    "id": 1623,
-    "cat": "世界",
-    "title": "US Congress helped end the Vietnam War. Can it stop the Iran war?",
-    "title_zh": "美国国会曾助力终结越战 如今能否阻止伊朗战争？",
-    "time": "2026-11-22 12:31",
-    "src": "Al Jazeera",
-    "summary": "Congress forbade funding for the Vietnam War, contributing to the fall of the South Vietnamese government in Saigon.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/us-congress-helped-end-the-vietnam-war-can-it-stop-the-iran?traffic_source=rss"
-  },
-  {
-    "id": 1624,
-    "cat": "世界",
-    "title": "Bruno Fernandes says contract talks on hold as Man United battle poor start",
-    "title_zh": "布鲁诺·费尔南德斯称续约谈判搁置 曼联苦陷开局低迷",
-    "time": "2026-11-22 12:22",
-    "src": "Al Jazeera",
-    "summary": "The Manchester United captain&#039;s current deal expires at the end of the season, though the club has an option to ext",
-    "url": "https://www.aljazeera.com/sports/2026/11/22/bruno-fernandes-manchester-united-contract-talks-premier-league-football?traffic_source=rss"
-  },
-  {
-    "id": 1625,
-    "cat": "世界",
-    "title": "Israeli settlers attack several Palestinian villages in occupied West Bank",
-    "title_zh": "以色列定居者袭击约旦河西岸被占领土多个巴勒斯坦村庄",
-    "time": "2026-11-22 12:19",
-    "src": "Al Jazeera",
-    "summary": "Attacks in Ramallah, el-Bireh provinces included the burning of 12 vehicles and spray-painting racist slogans on homes.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/israeli-settlers-attack-several-palestinian-villages-in-occupied-west-bank?traffic_source=rss"
-  },
-  {
-    "id": 1626,
-    "cat": "世界",
-    "title": "What’s behind Iran’s escalation of attacks in the Gulf?",
-    "title_zh": "伊朗升级海湾袭击行动的背后原因是什么？",
-    "time": "2026-11-22 11:46",
-    "src": "Al Jazeera",
-    "summary": "Tehran has ramped up attacks as the US naval blockade and sanctions campaign hurt the country economically.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/whats-behind-irans-escalation-of-attacks-in-the-gulf?traffic_source=rss"
-  },
-  {
-    "id": 1627,
-    "cat": "世界",
-    "title": "Why have UN efforts to regulate ‘killer robots’ stalled?",
-    "title_zh": "联合国规范“杀人机器人”的努力为何陷入停滞？",
-    "time": "2026-11-22 11:44",
-    "src": "Al Jazeera",
-    "summary": "CWC countries agree to &#039;elaborate&#039; on potential accord regulating autonomous weapons in two years, prompting c",
-    "url": "https://www.aljazeera.com/news/2026/11/22/why-have-un-efforts-to-regulate-killer-robots-stalled?traffic_source=rss"
-  },
-  {
-    "id": 1628,
-    "cat": "世界",
-    "title": "Russian ship attacked by drone in Baltic Sea off Finland",
-    "title_zh": "一艘俄船只在芬兰附近波罗的海海域遭无人机袭击",
-    "time": "2026-11-22 11:15",
-    "src": "Al Jazeera",
-    "summary": "Russian ship attacked by drone in Baltic Sea off Finland",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/russian-ship-attacked-by-drone-in-baltic-sea-off-finland?traffic_source=rss"
-  },
-  {
-    "id": 1629,
-    "cat": "世界",
-    "title": "刘海星出席习近平新时代中国特色社会主义思想海外研究国际论坛开幕式 - 中央对外联络部",
-    "title_zh": "",
-    "time": "2026-11-22 11:08",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMicEFVX3lxTFBsdmxKTFRGRmZQU3ZzU0tFYmZTb0ZjTG1Femk4Mjd0WktGTWNZdktFY2w5c3",
-    "url": "https://news.google.com/rss/articles/CBMicEFVX3lxTFBsdmxKTFRGRmZQU3ZzU0tFYmZTb0ZjTG1Femk4Mjd0WktGTWNZdktFY2w5c3JCRmJxNDhyX1JHMkVMX2Uwak41QVR5QjZ0b2pkb1YxQzdpdjFuNXZqMHJ0YWhwN2ltRVFOQ2tNZmpnNWs?oc=5"
-  },
-  {
-    "id": 1630,
-    "cat": "世界",
-    "title": "当AI走向物理世界，通信为什么越来越重要？ - 麻省理工科技评论",
-    "title_zh": "",
-    "time": "2026-11-22 12:55",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiV0FVX3lxTFBPcFZURnZwRENycmdMNEtWSEVRSHJsRV9jOXpDNERCWFpmODI2eGRYY0hlWE",
-    "url": "https://news.google.com/rss/articles/CBMiV0FVX3lxTFBPcFZURnZwRENycmdMNEtWSEVRSHJsRV9jOXpDNERCWFpmODI2eGRYY0hlWEpmSklNaG84WXo1Uy1nQ2dTbmVQeEZ4b0k4NVNiQVIyZ3Bydw?oc=5"
-  },
-  {
-    "id": 1631,
-    "cat": "世界",
-    "title": "江永新华书店开展“童心阅世界 好书共分享”世界儿童日读书交流会 - 红网",
-    "title_zh": "",
-    "time": "2026-11-22 09:20",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiYkFVX3lxTFBmOUdXTEVRbnM3VXZHWkx3NG1NTTYyMkVwbTNPdkRYN0QwYkd0dzZvRDNDN2",
-    "url": "https://news.google.com/rss/articles/CBMiYkFVX3lxTFBmOUdXTEVRbnM3VXZHWkx3NG1NTTYyMkVwbTNPdkRYN0QwYkd0dzZvRDNDN2xpMjlsVUNwdHNna2dKZGtlYVQ4NnVveDJLaFg4RmpTNzlPWjg3Y2d3djFwcGRR?oc=5"
-  },
-  {
-    "id": 1632,
-    "cat": "世界",
-    "title": "冰雪大世界建设进行时 哈尔滨今年还有这些亮点 - 中国新闻网",
-    "title_zh": "",
-    "time": "2026-11-22 08:28",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiaEFVX3lxTE9BcVlvZVowRGV6NFZCSHlac2hPazdweEtVVVBQamV6Z1lidG5aV3NCM1JVWU",
-    "url": "https://news.google.com/rss/articles/CBMiaEFVX3lxTE9BcVlvZVowRGV6NFZCSHlac2hPazdweEtVVVBQamV6Z1lidG5aV3NCM1JVWUd2Uk5UUGZoRm5oWkNIakttNWlPb3YySEZVQVJEUlZSSkRmekMzV0tFLXN1OEFDaUVkMGtu?oc=5"
-  },
-  {
-    "id": 1633,
-    "cat": "世界",
-    "title": "新华社评论员：担当大国责任，共建美好世界 - 七一网",
-    "title_zh": "",
-    "time": "2026-11-22 00:29",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMimAFBVV95cUxNMWNzQWo1VHVNOTZMNzdmU1JMdDU3b1I5UnM3TTE4cnBGYlh2bzFhN3l6VG",
-    "url": "https://news.google.com/rss/articles/CBMimAFBVV95cUxNMWNzQWo1VHVNOTZMNzdmU1JMdDU3b1I5UnM3TTE4cnBGYlh2bzFhN3l6VGhpYy1pYTR3Zlcxa3luZjZSNUV4SHAtZXg0UTVpUVkwX25HTVljMFNfaUQ1aC1PVWhaNXhNSDBEZDczeTVIYWZIS0lZRkhaOE9BLUtsZXh4enBHbkF2TDVwTTdOVFMyUnYtQllfNg?oc=5"
-  },
-  {
-    "id": 1634,
-    "cat": "世界",
-    "title": "陈茂波：香港可在世界湾区合作中作出独特贡献 - 观点网",
-    "title_zh": "",
-    "time": "2026-11-22 12:39",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiYkFVX3lxTE9mOGRIMmtSQmFucm5nTWdxcGx0WU1TTFo5YmtRVUw0R3VuVURjOWR6Ynd4T1",
-    "url": "https://news.google.com/rss/articles/CBMiYkFVX3lxTE9mOGRIMmtSQmFucm5nTWdxcGx0WU1TTFo5YmtRVUw0R3VuVURjOWR6Ynd4T1h3Nl9CbWJXZVE1UVhpQ3FQdUg4VE1mUlRkcWFXeEkyRkpJT3ZSTkJ4QkNXYnl3?oc=5"
-  },
-  {
-    "id": 1635,
-    "cat": "世界",
-    "title": "当“深圳标准”成为世界“通用语言” - 深圳卫视",
-    "title_zh": "",
-    "time": "2026-11-22 07:43",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiXEFVX3lxTE5CY3R3ZGhvdnhjcVQ0N2dMOXhfeHppV2ZEU29oRWkzZnVSY1dhMFJuOHRvaV",
-    "url": "https://news.google.com/rss/articles/CBMiXEFVX3lxTE5CY3R3ZGhvdnhjcVQ0N2dMOXhfeHppV2ZEU29oRWkzZnVSY1dhMFJuOHRvaVlSSW1nVE5iNUtLSjN6cXVYNGlEMG1EdVBYWWExcU1NcmlJa0dGTEFB?oc=5"
-  },
-  {
-    "id": 1636,
-    "cat": "世界",
-    "title": "解码奇迹之城：中国创新如何惠及全球消费者？ - 央广网",
-    "title_zh": "",
-    "time": "2026-11-22 11:29",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMic0FVX3lxTE92ZGNHdWt0eWlaUTdpUmdoY1l2OVNvRTVRLWNFYVBFS0VTVVctMGdoT0Q5MU",
-    "url": "https://news.google.com/rss/articles/CBMic0FVX3lxTE92ZGNHdWt0eWlaUTdpUmdoY1l2OVNvRTVRLWNFYVBFS0VTVVctMGdoT0Q5MUloc1lfX2kxaTRVYjNHZnNyenB1b1ZUQlQ5RUhrd3VmNnJzX3NkcHNHX3dNTW5aVmFrZ2dZNVdtOWtxNER4enM?oc=5"
-  },
-  {
-    "id": 1558,
-    "cat": "科技",
-    "title": "从深圳到上海，少数派的共创故事还在继续",
-    "title_zh": "",
-    "time": "2026-11-22 09:05",
-    "src": "少数派",
-    "summary": "11月20日，2026虹桥国际科技周在上海举行。作为聚焦科技创新、产业协作与未来趋势的交流平台，本届科技周汇聚了来自不同领域的创新者、创业者与行业观察者。少数派也在现场带来了主题论坛分享，与参与者一起 ...<a href=&#34;htt",
-    "url": "https://sspai.com/post/119318"
-  },
-  {
-    "id": 1559,
-    "cat": "科技",
-    "title": "[程序员] 关于 Agy 无法将远程 Mac 作为开发宿主机，大家目前有优雅的解决方案吗？",
-    "title_zh": "",
-    "time": "2026-11-22 07:18",
-    "src": "V2EX",
-    "summary": "手头有一台 Mac mini，之前一直将其作为固定的远程代码开发服务器, 主力代码生成使用 Codex, 修修补补用 Codebuddy 的 ds 4.1F。之前用 Jio 开了一个 Gemini 账号, 但因为 Antigravity I",
-    "url": "https://www.v2ex.com/t/1258894#reply1"
-  },
-  {
-    "id": 1560,
-    "cat": "科技",
-    "title": "[Google Gemini] Antigravity Gemini 4 Carbon High 降智了吗",
-    "title_zh": "",
-    "time": "2026-11-22 07:10",
-    "src": "V2EX",
-    "summary": "周初时重度使用 Carbon High 体验良好，虽然思考过程在 Antigravity 中的展示不如 Claude，但是完成复杂任务没有出错，回答问题也是基本没有情绪，语言简洁，这一点类似 Claude Opus5.5；",
-    "url": "https://www.v2ex.com/t/1258892#reply0"
-  },
-  {
-    "id": 1561,
-    "cat": "科技",
-    "title": "[投资] 那波炒黄金的兄弟们，还好么",
-    "title_zh": "",
-    "time": "2026-11-22 07:00",
-    "src": "V2EX",
-    "summary": "加油啊，坚持住。",
-    "url": "https://www.v2ex.com/t/1258890#reply1"
-  },
-  {
-    "id": 1562,
-    "cat": "科技",
-    "title": "[分享创造] 创建了几个 muse 账户，有谁想玩吗",
-    "title_zh": "",
-    "time": "2026-11-22 06:37",
-    "src": "V2EX",
-    "summary": "可以直接浏览器上访问 muse.ai",
-    "url": "https://www.v2ex.com/t/1258889#reply5"
-  },
-  {
-    "id": 1563,
-    "cat": "科技",
-    "title": "[程序员] google 账号改地区总是被驳回",
-    "title_zh": "",
-    "time": "2026-11-22 06:14",
-    "src": "V2EX",
-    "summary": "十几年的 google 老账号，看到 neon 这么火，想订阅一下，发现所在地区是中国，无法订阅，已经发起申请了十几遍的更改地区的请求，全部以证据不足驳回来了，IP 还算纯净吧，请教各位大佬还有什么办法吗？",
-    "url": "https://www.v2ex.com/t/1258887#reply10"
-  },
-  {
-    "id": 1564,
-    "cat": "科技",
-    "title": "[推广] 美术作品版权登记现在能自己在线提交了，39 元起",
-    "title_zh": "",
-    "time": "2026-11-22 06:14",
-    "src": "V2EX",
-    "summary": "帮合作的客户发个帖。",
-    "url": "https://www.v2ex.com/t/1258886#reply0"
-  },
-  {
-    "id": 1565,
-    "cat": "科技",
-    "title": "[问与答] 分享 Gemini、反重力不在支持区域走过的坑，关键是购买的区域，还有隐私区域。",
-    "title_zh": "",
-    "time": "2026-11-22 06:05",
-    "src": "V2EX",
-    "summary": "之前付了 Google One，结果反重力还是普通套餐，折腾了老半天。",
-    "url": "https://www.v2ex.com/t/1258882#reply1"
-  },
-  {
-    "id": 1566,
-    "cat": "科技",
-    "title": "[问与答] 2026 年，有哪些「一句话生成 XX」的产品真的活下来了？",
-    "title_zh": "",
-    "time": "2026-11-22 05:53",
-    "src": "V2EX",
-    "summary": "好奇这个产品形态是否真的可持续。",
-    "url": "https://www.v2ex.com/t/1258881#reply1"
-  },
-  {
-    "id": 1567,
-    "cat": "科技",
-    "title": "Claude 的黎曼猜想证明获 Lean 官方认证，马斯克直呼惊人成就",
-    "title_zh": "",
-    "time": "2026-11-22 01:35",
-    "src": "爱范儿",
-    "summary": "AI 恐怖如斯#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690820?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1568,
-    "cat": "科技",
-    "title": "伟大的 GTA 6，「不好玩」的 GTA 6",
-    "title_zh": "",
-    "time": "2026-11-22 01:34",
-    "src": "爱范儿",
-    "summary": "我都遵纪守法了，还能叫 GTA 吗？#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690801?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1569,
-    "cat": "世界",
-    "title": "New draft deal aims to avert collapse of talks at COP31 climate summit",
-    "title_zh": "",
-    "time": "2026-11-22 06:54",
-    "src": "BBC World",
-    "summary": "The UN COP31 meeting in Turkey enters a second day of overtime as countries struggle to reach an agreement.",
-    "url": "https://www.bbc.co.uk/news/articles/cq7827z2841zo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1570,
-    "cat": "世界",
-    "title": "Zelensky says Crimean Bridge strikes 'fair response' as he meets UK's Streeting",
-    "title_zh": "",
-    "time": "2026-11-21 13:17",
-    "src": "BBC World",
-    "summary": "Ukraine's president says Kyiv acted after 109 separate Russian aerial attacks on bridges in Ukraine.",
-    "url": "https://www.bbc.co.uk/news/articles/c6wy0qj7w5zqo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1571,
-    "cat": "世界",
-    "title": "Russia-bound ship attacked in Gulf of Finland",
-    "title_zh": "",
-    "time": "2026-11-21 19:20",
-    "src": "BBC World",
-    "summary": "Finnish defence forces say that Ukraine was likely behind the drone attack on the vessel.",
-    "url": "https://www.bbc.co.uk/news/articles/cj752ddve27ko?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1572,
-    "cat": "世界",
-    "title": "Mexican drug lord on FBI's 10 most wanted list arrested in shoot-out",
-    "title_zh": "",
-    "time": "2026-11-22 01:25",
-    "src": "BBC World",
-    "summary": "Fausto Isidro \"Chapo Idisro\" Meza Flores, who is accused of drug trafficking and torture, is detained after gun fight wi",
-    "url": "https://www.bbc.co.uk/news/articles/ckz749ey0r75o?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1573,
-    "cat": "世界",
-    "title": "FBI reportedly investigating apparent hack of its criminal database",
-    "title_zh": "",
-    "time": "2026-11-22 00:10",
-    "src": "BBC World",
-    "summary": "The National Crime Information Center database is used by federal and local law enforcement to share information.",
-    "url": "https://www.bbc.co.uk/news/articles/cvze7de86pk3o?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1574,
-    "cat": "世界",
-    "title": "Denmark accuses Russia of plotting to assassinate US-Ukrainian rapper",
-    "title_zh": "",
-    "time": "2026-11-21 10:26",
-    "src": "BBC World",
-    "summary": "The Russian embassy in Denmark has denied the allegation, which has led to Russia's defence attaché being expelled.",
-    "url": "https://www.bbc.co.uk/news/articles/cmde1lj4yjxno?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1575,
-    "cat": "世界",
-    "title": "Dozens missing after fire at Indonesian factory",
-    "title_zh": "",
-    "time": "2026-11-22 06:05",
-    "src": "BBC World",
-    "summary": "At least three people were killed and four injured in a fire at a confectionary factory over the weekend.",
-    "url": "https://www.bbc.co.uk/news/articles/cw8dvg5pgm0eo?at_medium=RSS&amp;at_campaign=rss"
-  },
-  {
-    "id": 1576,
-    "cat": "世界",
-    "title": "Fears grow that US will put Nobel-winning judge under sanctions after Myanmar genocide ruling",
-    "title_zh": "缅甸种族灭绝裁决后，外界担忧美国将对诺奖得主法官实施制裁",
-    "time": "2026-11-18 09:58",
-    "src": "Guardian",
-    "summary": "<p>A ruling against Myanmar could set precedent for court’s judgment on Israel’s actions in Gaza</p><p>Fears are growing",
-    "url": "https://www.theguardian.com/world/2026/nov/18/us-sanctions-icj-judges-myanmar-genocide-ruling-israel-gaza-court"
-  },
-  {
-    "id": 1577,
-    "cat": "世界",
-    "title": "Alleged Mexican drug cartel boss ‘El Chapo Isidro’ arrested in special forces raid",
-    "title_zh": "疑似大毒枭“矮子伊西德罗”在墨西哥特种部队突袭行动中被捕",
-    "time": "2026-11-21 17:46",
-    "src": "Guardian",
-    "summary": "<p>Fausto Isidro Meza Flores was one of FBI’s most wanted fugitives and evaded capture for more than a decade</p><p>The",
-    "url": "https://www.theguardian.com/world/2026/nov/21/alleged-mexican-drug-cartel-boss-el-chapo-isidro-meza-flores-arrested"
-  },
-  {
-    "id": 1578,
-    "cat": "世界",
-    "title": "Haitians excited but uneasy as El Salvador troops fight gangs",
-    "title_zh": "萨尔瓦多军队打击黑帮，海地民众喜忧参半",
-    "time": "2026-11-21 11:00",
-    "src": "Guardian",
-    "summary": "<p>Foreign combatants in Port-au-Prince welcomed by many after years of gang control but some fear offensive could exace",
-    "url": "https://www.theguardian.com/world/2026/nov/21/excitement-unease-haiti-el-salvador-troops-gangs-war-bukele"
-  },
-  {
-    "id": 1579,
-    "cat": "财经",
-    "title": "Quantum computing’s first real-world payoff may come in energy, not drug discovery",
-    "title_zh": "量子计算首个实际回报或在能源领域而非药物研发",
-    "time": "2026-11-22 06:00",
-    "src": "CNBC",
-    "summary": "Quantum computing firms are testing energy-grid optimization, solar materials and hydrogen catalysts as they pursue prac",
-    "url": "https://www.cnbc.com/2026/11/22/quantum-computing-energy-applications.html"
-  },
-  {
-    "id": 1580,
-    "cat": "世界",
-    "title": "Russian helicopter suspected of violating Finnish airspace",
-    "title_zh": "俄罗斯直升机涉嫌侵犯芬兰领空。",
-    "time": "2026-11-21 17:08",
-    "src": "DW News",
-    "summary": "Finland&apos;s Defense Ministry thinks the incursion is linked to a drone strike earlier Saturday on a Russian cargo shi",
-    "url": "https://www.dw.com/en/russian-helicopter-suspected-of-violating-finnish-airspace/a-80010133?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1581,
-    "cat": "世界",
-    "title": "EU and Indonesia sign trade deal",
-    "title_zh": "欧盟与印尼签署贸易协定。",
-    "time": "2026-11-21 15:21",
-    "src": "DW News",
-    "summary": "A deal covering 730 million people promises lower tariffs and new investment opportunities as the European Union seeks t",
-    "url": "https://www.dw.com/en/eu-and-indonesia-sign-trade-deal/a-80010099?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1582,
-    "cat": "世界",
-    "title": "New EU budget proposal aims at tax gobal tech giants",
-    "title_zh": "欧盟新预算提案拟对全球科技巨头征税。",
-    "time": "2026-11-21 14:58",
-    "src": "DW News",
-    "summary": "European Council President Antonio Costa has proposed a smaller EU budget for 2028-2034, including a 3% tax on major dig",
-    "url": "https://www.dw.com/en/new-eu-budget-proposal-aims-at-tax-gobal-tech-giants/a-80009255?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1583,
-    "cat": "世界",
-    "title": "Russia strikes Zelenskyy&apos;s hometown, killing 2",
-    "title_zh": "俄罗斯袭击泽连斯基家乡 致2人死亡。",
-    "time": "2026-11-21 14:44",
-    "src": "DW News",
-    "summary": "The attacks follow Russian President Vladimir Putin&apos;s vow of a \"painful\" response to Ukraine&apos;s attacks this we",
-    "url": "https://www.dw.com/en/russia-strikes-zelenskyy-s-hometown-killing-2/a-80009458?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1584,
-    "cat": "世界",
-    "title": "Anthropic researcher uses AI to solve math&apos;s greatest riddle",
-    "title_zh": "Anthropic研究员用AI破解数学界最大谜题。",
-    "time": "2026-11-21 10:29",
-    "src": "DW News",
-    "summary": "The proposed breakthrough could reshape mathematical research, but still needs independent verification. It&apos;s the l",
-    "url": "https://www.dw.com/en/anthropic-researcher-uses-ai-to-solve-math-s-greatest-riddle/a-80008428?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1585,
-    "cat": "世界",
-    "title": "Man convicted of arson over deadly 2025 Palisades fire in Los Angeles",
-    "title_zh": "男子因纵火引发2025年洛杉矶帕利塞德致命大火被定罪。",
-    "time": "2026-11-21 07:10",
-    "src": "DW News",
-    "summary": "A 30-year-old man has been convicted of causing one of the most destructive wildfires in the history of Los Angeles. The",
-    "url": "https://www.dw.com/en/man-convicted-of-arson-over-deadly-2025-palisades-fire-in-los-angeles/a-80007933?maca=en-rss-en-world-4025-rdf"
-  },
-  {
-    "id": 1586,
-    "cat": "世界",
-    "title": "Why Somalia’s president turned against his former ally, the UAE",
-    "title_zh": "索马里总统为何与昔日盟友阿联酋反目",
-    "time": "2026-11-22 06:59",
-    "src": "Al Jazeera",
-    "summary": "Behind Somalia&#039;s break with the UAE lies a domestic power struggle with regional leaders close to Abu Dhabi.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/why-somalias-president-turned-against-his-former-ally-the-uae?traffic_source=rss"
-  },
-  {
-    "id": 1587,
-    "cat": "世界",
-    "title": "The European revolt may be coming to the UK",
-    "title_zh": "欧洲“反抗浪潮”或将蔓延至英国",
-    "time": "2026-11-22 06:59",
-    "src": "Al Jazeera",
-    "summary": "There is enough justified anger among the British youth to spark a wave of mass protests.",
-    "url": "https://www.aljazeera.com/opinions/2026/11/22/the-european-revolt-may-be-coming-to-the-uk?traffic_source=rss"
-  },
-  {
-    "id": 1588,
-    "cat": "世界",
-    "title": "Kansas City Current defeat Washington Spirit 2-1 to lift first NWSL title",
-    "title_zh": "堪萨斯城潮流队2比1击败华盛顿精神队 首夺NWSL总冠军",
-    "time": "2026-11-22 06:40",
-    "src": "Al Jazeera",
-    "summary": "Trinity Rodman left in tears after scoring Spirit&#039;s only goal as DiBernardo and Debinha give Current a closely foug",
-    "url": "https://www.aljazeera.com/sports/2026/11/22/kansas-city-current-nwsl-2026-final-washington-spirit-womens-soccer?traffic_source=rss"
-  },
-  {
-    "id": 1589,
-    "cat": "世界",
-    "title": "What Sandpapergate reveals about Australian cricket",
-    "title_zh": "澳大利亚板球“砂纸门”事件说明了什么",
-    "time": "2026-11-22 06:32",
-    "src": "Al Jazeera",
-    "summary": "A toxic culture of winning at any cost has been hiding behind the myth of ‘mateship’.",
-    "url": "https://www.aljazeera.com/opinions/2026/11/22/what-sandpapergate-reveals-about-australian-cricket?traffic_source=rss"
-  },
-  {
-    "id": 1590,
-    "cat": "世界",
-    "title": "Kenya’s internet metering bill raises privacy and affordability concerns",
-    "title_zh": "肯尼亚网络计量收费法案引发隐私与资费担忧",
-    "time": "2026-11-22 05:38",
-    "src": "Al Jazeera",
-    "summary": "Kenya’s proposed internet metering law has prompted concerns over privacy, surveillance and rising connectivity costs.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/kenyas-internet-metering-bill-raises-privacy-and-affordability-concerns?traffic_source=rss"
-  },
-  {
-    "id": 1591,
-    "cat": "世界",
-    "title": "Displaced Darfur families face volatile winter as Sudan aid cuts bite",
-    "title_zh": "苏丹援助削减 达尔富尔流离失所家庭面临动荡寒冬",
-    "time": "2026-11-22 05:21",
-    "src": "Al Jazeera",
-    "summary": "Sudan&#039;s displacement crisis could worsen with winter approaching.",
-    "url": "https://www.aljazeera.com/features/2026/11/22/displaced-from-darfur-sudan-families-face-volatile-winter-as-aid-cuts-loom?traffic_source=rss"
-  },
-  {
-    "id": 1592,
-    "cat": "世界",
-    "title": "ICE agents detain two people at Seattle airport",
-    "title_zh": "美国移民与海关执法局在西雅图机场拘留两人",
-    "time": "2026-11-22 05:06",
-    "src": "Al Jazeera",
-    "summary": "Masked ICE agents detained two people on a crowded airport jet bridge in Seattle as passengers were boarding a flight.",
-    "url": "https://www.aljazeera.com/video/newsfeed/2026/11/22/ice-agents-detain-two-people-at-seattle-airport?traffic_source=rss"
-  },
-  {
-    "id": 1593,
-    "cat": "世界",
-    "title": "Fossil fuel impasse pushes COP31 climate talks into second day of overtime",
-    "title_zh": "化石燃料僵局未解 COP31气候谈判进入第二天“加时",
-    "time": "2026-11-22 04:51",
-    "src": "Al Jazeera",
-    "summary": "COP31 President ​Murat Kurum asks negotiators to consider a last-minute proposal in attempt to reach an agreement.",
-    "url": "https://www.aljazeera.com/news/2026/11/22/fossil-fuel-impasse-pushes-cop31-climate-talks-into-second-day-of-overtime?traffic_source=rss"
-  },
-  {
-    "id": 1594,
-    "cat": "世界",
-    "title": "国际人士表示中俄美元首会晤凝聚共识推动建设更美好世界 - 央视网",
-    "title_zh": "",
-    "time": "2026-11-21 12:28",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMieEFVX3lxTE44QTdLdTZfT24xZHJoajliVks5YmhOU1VsSGJ3WjdrdktJNUUwMEtBXzVzWX",
-    "url": "https://news.google.com/rss/articles/CBMieEFVX3lxTE44QTdLdTZfT24xZHJoajliVks5YmhOU1VsSGJ3WjdrdktJNUUwMEtBXzVzWXZFcUc0SERzSXVBYi0yZWlzME00MjNCR1M5Q3M5ZEJiWnZXb0ZqRGdSQldHMGw4MzJtU3lRSlBqcG9WZEczTEhpZDBPRg?oc=5"
-  },
-  {
-    "id": 1595,
-    "cat": "世界",
-    "title": "蔚来官宣NWM 3.0世界模型！11月25日正式发布：智驾技术再迭代 - 驱动之家",
-    "title_zh": "",
-    "time": "2025-11-25 08:00",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiWEFVX3lxTE5rbnhOYmR6NVVUbThrazY1azd2alVqWHZ1cXIwRHBxMFNpekRaa0hfeTBaOF",
-    "url": "https://news.google.com/rss/articles/CBMiWEFVX3lxTE5rbnhOYmR6NVVUbThrazY1azd2alVqWHZ1cXIwRHBxMFNpekRaa0hfeTBaOFA3eU9ubmw3V1EyelNiY0FMMndjOWVicTBtb2dyR2RrU19QTWE?oc=5"
-  },
-  {
-    "id": 1596,
-    "cat": "世界",
-    "title": "中美俄“三巨头”坐在了一起，世界正滑向大国共管吗？ - BBC",
-    "title_zh": "",
-    "time": "2026-11-19 00:19",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBhblFNMVBjQlZ1WTk2NW1feFEzY0RQUUxfSnhvYjVXVXVwel9zRXBMb25TbU",
-    "url": "https://news.google.com/rss/articles/CBMiZ0FVX3lxTFBhblFNMVBjQlZ1WTk2NW1feFEzY0RQUUxfSnhvYjVXVXVwel9zRXBMb25TbUpITjMydWtka3JRQ2FEN0kxUVI0cVdmN1JmMHMxWUphSWFZMC1tQW1rRnZtNGtZM0pjbmPSAWxBVV95cUxPOUxrTHJnSVhFTlFCc0JacXlfRzBvSjcteWtEcXBxZVRrcktCR3V5WGs1Q3VvY2VLWFpVTmE2S1BaQVRCdFdaZy1VcDBBLThDVVpSYmdveG5CMmRyQXZkVnJXZ3FRODlZUmFHWWs?oc=5"
-  },
-  {
-    "id": 1597,
-    "cat": "世界",
-    "title": "总理：世界复杂多变 不应由两三个大国决定命运 - 8world",
-    "title_zh": "",
-    "time": "2026-11-21 09:32",
-    "src": "Google新闻·世界",
-    "summary": "<a href=\"https://news.google.com/rss/articles/CBMiZEFVX3lxTFBsdEZMeS1UMFpONFVzNTlzbUJ2TnVPekd4VkhDc29uQXZWb1FIUWxFTHY1T2",
-    "url": "https://news.google.com/rss/articles/CBMiZEFVX3lxTFBsdEZMeS1UMFpONFVzNTlzbUJ2TnVPekd4VkhDc29uQXZWb1FIUWxFTHY1T2VlN0J1azZsUDk5VGZwTktScGVuemNWLU9rWWFyUEZmamMxY1hCSV9Ja2p1QnIzc3I?oc=5"
-  },
-  {
-    "id": 1557,
-    "cat": "科技",
-    "title": "触屏只是它最不起眼的升级｜MacBook PROLED 评测",
-    "title_zh": "",
-    "time": "2026-11-20 04:00",
-    "src": "爱范儿",
-    "summary": "触屏不是她的全部#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690404?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1550,
-    "cat": "科技",
-    "title": "地球 28 光年外发现一个三星系统",
-    "title_zh": "",
-    "time": "2026-11-21 22:40",
-    "src": "solidot",
-    "summary": "天文学家在距离地球 28 光年处发现了一个三星系统，挑战了对恒星演化的现有观念。该系统被命名为 Welopōʻa，包括两颗白矮星和一颗红矮星。白矮星是类太阳恒星耗尽燃料后的高致密残骸，而红矮星则比太阳暗淡得多。天文学家是在红矮星周围寻找行星",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85955]]>"
-  },
-  {
-    "id": 1551,
-    "cat": "科技",
-    "title": "人类免疫系统衰老在 40 岁和 60 岁后会加速",
-    "title_zh": "",
-    "time": "2026-11-21 22:25",
-    "src": "solidot",
-    "summary": "生死之旅从来不是平坦的。人体的衰老会呈现突然的跳跃加速，科学家正试图弄清楚衰老加速在细胞层面是何时发生的。发表在《Nature Communications》期刊上的一项研究调查了人类免疫系统，发现免疫系统衰老有两次突然加速。新加坡研究人员",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85954]]>"
-  },
-  {
-    "id": 1552,
-    "cat": "科技",
-    "title": "夜空中的人造卫星轨迹",
-    "title_zh": "",
-    "time": "2026-11-21 22:05",
-    "src": "solidot",
-    "summary": "新西兰天文摄影师 Brendan Larsen 在今年 9 月的一个晚上，历时逾两个小时拍摄了 578 张夜空照片。随后通过后期拼接呈现出如今地球轨道上卫星的密集程度。他在 Photoshop 中叠加了这些照片，剔除了恒星，只保留卫星运行轨",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85953]]>"
-  },
-  {
-    "id": 1553,
-    "cat": "财经",
-    "title": "Anthropic’s record IPO collides with tech’s worst week on Wall Street since 2020",
-    "title_zh": "Anthropic创纪录IPO撞上2020年以来华尔街科技股最惨一周",
-    "time": "2026-11-21 16:40",
-    "src": "CNBC",
-    "summary": "Anthropic held its historic Nasdaq debut a day before Nvidia's stock closed out its longest weekly losing streak since 2",
-    "url": "https://www.cnbc.com/2026/11/21/anthropic-ipo-tech-selloff.html"
-  },
-  {
-    "id": 1554,
-    "cat": "财经",
-    "title": "Trump says there could be a &apos;positive spin&apos; from the latest FBI database hack",
-    "title_zh": "特朗普称FBI最新数据库遭黑客攻击或现“积极转机",
-    "time": "2026-11-21 16:57",
-    "src": "CNBC",
-    "summary": "This would make the second recent intrusion into the FBI system.",
-    "url": "https://www.cnbc.com/2026/11/21/trump-fbi-database-hack.html"
-  },
-  {
-    "id": 1555,
-    "cat": "财经",
-    "title": "International first class is over for U.S. airlines. Enter the mega business-class cabin",
-    "title_zh": "美国航司国际头等舱时代落幕，巨型商务舱登场",
-    "time": "2026-11-21 12:00",
-    "src": "CNBC",
-    "summary": "Airlines are opting to build giant business-class cabins with ever-more luxurious suites.",
-    "url": "https://www.cnbc.com/2026/11/21/us-airlines-first-class-business-class.html"
-  },
-  {
-    "id": 1556,
-    "cat": "财经",
-    "title": "An ‘illusion of glitz and glamour’: Inside California’s modern-day gold rush, where miners can bring in millions",
-    "title_zh": "浮华幻象”：揭秘加州现代淘金热，矿工可狂揽数百万",
-    "time": "2026-11-21 14:05",
-    "src": "CNBC",
-    "summary": "The price of gold has sparked a modern-day gold rush in California. Small-scale miners are investing time, physical labo",
-    "url": "https://www.cnbc.com/make-it/2026/11/21/california-mining-modern-gold-rush.html"
-  },
-  {
-    "id": 1535,
-    "cat": "科技",
-    "title": "这群在鸿蒙写应用的年轻人，只想做点「用得上」的",
-    "title_zh": "",
-    "time": "2026-11-21 12:00",
-    "src": "少数派",
-    "summary": "上周末，今年正式被列入「全国普通高校学科竞赛排行榜」的2026鸿蒙高校创新赛在南京大学迎来全国总决赛颁奖典礼。华为董事、终端BGCEO何刚出席现场致辞并为获奖选手颁奖。他在现场表示，HarmonyOS ...<a href=&#34;htt",
-    "url": "https://sspai.com/post/119291"
-  },
-  {
-    "id": 1536,
-    "cat": "科技",
-    "title": "人类数学家匆忙发布广义黎曼猜想的证明手稿",
-    "title_zh": "",
-    "time": "2026-11-21 19:09",
-    "src": "solidot",
-    "summary": "今年 9 月 OpenAI 宣布解决 Navier-Stokes 问题时引发了广泛争议，原因是当时有数学家正致力于解决该问题，而且已经取得了突破。现在 Anthropic 数学家发表几十万页的文档声称证明了黎曼猜想。数学家 Alessand",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85952]]>"
-  },
-  {
-    "id": 1537,
-    "cat": "科技",
-    "title": "GTA 6 首日销售额达到创纪录的 37.9 亿美元",
-    "title_zh": "",
-    "time": "2026-11-21 18:48",
-    "src": "solidot",
-    "summary": "GTA 6 开发商 Rockstar Games 母公司 Take-Two Interactive 披露，游戏的预购加上首日销售额达到创纪录的了 37.9 亿美元。这是娱乐产品历史上金额最高的首日收入，超过了《复仇者联盟 4：终局之战》的全",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85951]]>"
-  },
-  {
-    "id": 1538,
-    "cat": "科技",
-    "title": "为勒索软件受害者提供解密服务的公司只是付钱给勒索软件组织",
-    "title_zh": "",
-    "time": "2026-11-21 18:11",
-    "src": "solidot",
-    "summary": "位于美国佛罗里达州的 RansomwareHelp.com 向勒索软件受害者提供解密服务，它通过其官网督促受害者不要支付赎金，声称它的先进解密工具能将数据、服务器和系统 100% 恢复到原始状态，受害者不需要向勒索软件组织屈服。Ransom",
-    "url": "<![CDATA[https://www.solidot.org/story?sid=85950]]>"
-  },
-  {
-    "id": 1539,
+    "id": 1985,
     "cat": "科技",
     "title": "科技爱好者周刊（第 420 期）：最分心的一年",
     "title_zh": "",
@@ -1950,53 +190,1813 @@
     "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-420.html"
   },
   {
-    "id": 1540,
+    "id": 1986,
     "cat": "科技",
-    "title": "科技爱好者周刊（第 418 期）：如果科技停止在21世纪初",
+    "title": "刚刚，OpenAI和Anthropic罕见联手声明：AI发现互联网密码学底层弱点，暂不构成威胁",
     "title_zh": "",
-    "time": "2026-11-05 23:43",
+    "time": "2026-12-05 23:42",
+    "src": "爱范儿",
+    "summary": "人类原本为量子计算时代准备的安全方案，如今也因为 AI 的到来，不得不提前启用。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698991?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1987,
+    "cat": "财经",
+    "title": "Former Army Maj. Nidal Hasan executed by firing squad at Fort Hood, where he killed 13 people",
+    "title_zh": "美军前少校哈桑在胡德堡被行刑队处决，曾在此杀害13人",
+    "time": "2026-12-05 21:33",
+    "src": "CNBC",
+    "summary": "The U.S. Army executed Nidal Hasan by firing squad at 2 p.m. EST on Saturday at Fort Hood, Texas. The Supreme Court deni",
+    "url": "https://www.cnbc.com/2026/12/05/nidal-hasan-executed-firing-squad-fort-hood.html"
+  },
+  {
+    "id": 1988,
+    "cat": "财经",
+    "title": "The Path: A mother&apos;s fight to treat Angelman Syndrome",
+    "title_zh": "前行之路：一位母亲为治疗天使综合征的抗争",
+    "time": "2026-12-05 00:25",
+    "src": "CNBC",
+    "summary": "Allyson Berent joins Becky Quick on The Path to discuss her push to expand access to an experimental treatment for Angel",
+    "url": "https://www.cnbc.com/2026/12/04/the-path-a-mothers-fight-to-treat-angelman-syndrome.html"
+  },
+  {
+    "id": 1989,
+    "cat": "财经",
+    "title": "Bitcoin drop just triggered a chart pattern that portends further losses",
+    "title_zh": "比特币暴跌触发不祥技术形态，或迎进一步下跌",
+    "time": "2026-12-05 14:00",
+    "src": "CNBC",
+    "summary": "Bitcoin’s 50-day moving average fell below its 200-day on Friday after the cryptocurrency fell below the $50k mark.",
+    "url": "https://www.cnbc.com/2026/12/05/bitcoin-drop-just-triggered-a-chart-pattern-that-portends-further-losses.html"
+  },
+  {
+    "id": 1977,
+    "cat": "科技",
+    "title": "比特币币值跌至 4.1 万美元左右",
+    "title_zh": "",
+    "time": "2026-12-05 22:02",
+    "src": "solidot",
+    "summary": "因最近几天与椭圆曲线加密标准相关的传言，基于椭圆曲线等加密技术的加密货币比特币的币值出现了巨幅震荡。虽然没有发生加密货币资产被盗或交易所出现问题，比特币币值跌至了 4.1 万美元左右，24 小时内有 36.2 亿美元的头寸被清算。投资者将世",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86088]]>"
+  },
+  {
+    "id": 1978,
+    "cat": "科技",
+    "title": "天问二号完成首次小行星采样",
+    "title_zh": "",
+    "time": "2026-12-05 21:30",
+    "src": "solidot",
+    "summary": "国家航天局报告，天问二号探测器于 2026 年 12 月 5 日对小行星 2016HO3 实施首次采样，成功获取到小行星样品。当天 07 时 30 分，探测器在距离小行星 30 米高度，通过自主导航与控制完成与小行星转动速度、姿态匹配和采样",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86087]]>"
+  },
+  {
+    "id": 1979,
+    "cat": "科技",
+    "title": "加州居民有权要求与大公司的真人客服对话",
+    "title_zh": "",
+    "time": "2026-12-05 21:13",
+    "src": "solidot",
+    "summary": "根据名为《The Right to Human Customer Service Act》的法律，从 2027 年 1 月 1 日起，加州居民将有权要求与真人客服进行通话。企业必须在用户提出与人工客服对话请求后的 15 分钟内给予响应，或者",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86086]]>"
+  },
+  {
+    "id": 1980,
+    "cat": "科技",
+    "title": "鸿蒙星光盛典把排面留给伙伴",
+    "title_zh": "",
+    "time": "2026-12-05 15:42",
+    "src": "爱范儿",
+    "summary": "好底座托举好应用，好伙伴成就好生态，当每一份微光汇成星河，万千共建者正“在一起，向未来”，奔赴更广阔的鸿蒙新世界！#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698898?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1981,
+    "cat": "财经",
+    "title": "Bitcoin trades below $41,000, cut in half in one month from AI encryption fears",
+    "title_zh": "比特币跌破4.1万美元，AI加密安全担忧致其一个月内腰斩。",
+    "time": "2026-12-05 15:23",
+    "src": "CNBC",
+    "summary": "Bitcoin appears to be facing an existential crisis from the threat of artificial intelligence cracking its encryption an",
+    "url": "https://www.cnbc.com/2026/12/05/bitcoin-ai-encryption-quantum-risk.html"
+  },
+  {
+    "id": 1982,
+    "cat": "财经",
+    "title": "Nvidia CEO Huang told House lawmakers he couldn’t recall key details about Megaspeed, closed-hearing transcripts show",
+    "title_zh": "闭门听证会记录显示，黄仁勋称记不清Megaspeed关键细节。",
+    "time": "2026-12-05 13:52",
+    "src": "CNBC",
+    "summary": "During his testimony, Huang told House lawmakers \"I do not recall\" nearly 140 times, and \"I don't know,\" more than 120 t",
+    "url": "https://www.cnbc.com/2026/12/05/nvidia-ceo-huang-said-he-couldnt-recall-key-details-about-megaspeed.html"
+  },
+  {
+    "id": 1983,
+    "cat": "财经",
+    "title": "Trump just signed a law to speed up energy projects. What it means for consumers and businesses",
+    "title_zh": "特朗普签署法案加快能源项目建设，消费者和企业将受何影响。",
+    "time": "2026-12-05 16:58",
+    "src": "CNBC",
+    "summary": "A new measure signed into law by President Donald Trump could speed up the federal permitting timeline. These groups are",
+    "url": "https://www.cnbc.com/2026/12/05/baaja-permitting-law-energy-data-centers.html"
+  },
+  {
+    "id": 1984,
+    "cat": "财经",
+    "title": "Buy these stocks before 2026 ends, Bank of America says",
+    "title_zh": "美国银行：2026年底前买入这些股票。",
+    "time": "2026-12-05 13:55",
+    "src": "CNBC",
+    "summary": "Bank of America named a slew of stocks that have plenty of upside before the quarter ends.",
+    "url": "https://www.cnbc.com/2026/12/05/stocks-to-buy-before-2026-ends.html"
+  },
+  {
+    "id": 1968,
+    "cat": "科技",
+    "title": "具透 Plus：向后量子密码学的提前迁移；Android 生态推进侧载应用身份验证",
+    "title_zh": "",
+    "time": "2026-12-05 17:01",
+    "src": "少数派",
+    "summary": "<p>[......]</p><a href=&#34;https://sspai.com/prime/story/inside-release-notes-261205&#34; target=&#34;_blank&#34;>查看全文<",
+    "url": "https://sspai.com/prime/story/inside-release-notes-261205"
+  },
+  {
+    "id": 1969,
+    "cat": "科技",
+    "title": "浏览器扩展合集：实用而有趣的浏览器扩展，我们又为你找到了这 7 款",
+    "title_zh": "",
+    "time": "2026-12-05 15:57",
+    "src": "少数派",
+    "summary": "我们又为你搜集了 7 款值得一试的浏览器扩展，其中既有派友自荐和社区分享的小工具，也有最近冒头的新面孔。<a href=&#34;https://sspai.com/post/120053&#34; target=&#34;_blank&#",
+    "url": "https://sspai.com/post/120053"
+  },
+  {
+    "id": 1970,
+    "cat": "科技",
+    "title": "椭圆曲线加密标准 ECC P-256 确认存在弱点",
+    "title_zh": "",
+    "time": "2026-12-05 20:52",
+    "src": "solidot",
+    "summary": "知名加密技术和隐私专家 Bruce Schneier 称他从可靠来源确认，椭圆曲线加密标准 ECC P-256 存在弱点。所谓存在弱点即其安全性低于预期，比预计的更容易破解。Google Chrome 已经宣布从 2027 年 3 月 15",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86085]]>"
+  },
+  {
+    "id": 1971,
+    "cat": "科技",
+    "title": "Meta 允许美国青少年退出 Instagram 算法推荐信息流",
+    "title_zh": "",
+    "time": "2026-12-05 19:21",
+    "src": "solidot",
+    "summary": "作为 Meta 与美国各州总检察长就青少年安全问题达成的和解协议的一部分，美国大多数州 13-17 岁 Instagram 用户可以选择退出算法推荐内容，他们可将默认的主页（Home）和 Reels 信息流设置为仅显示所关注账号发布的内容，",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86084]]>"
+  },
+  {
+    "id": 1972,
+    "cat": "财经",
+    "title": "Trump names Michael Waltz as White House press secretary",
+    "title_zh": "",
+    "time": "2026-12-05 12:01",
+    "src": "CNBC",
+    "summary": "Michael Waltz, the current U.S. Ambassador to the U.N., was named by President Donald Trump as the next White House pres",
+    "url": "https://www.cnbc.com/2026/12/05/trump-names-michael-waltz-as-white-house-press-secretary.html"
+  },
+  {
+    "id": 1973,
+    "cat": "财经",
+    "title": "Jensen Huang’s drubbing in Washington has open-source AI developers on edge",
+    "title_zh": "",
+    "time": "2026-12-05 12:00",
+    "src": "CNBC",
+    "summary": "Nvidia's Jensen Huang has been a champion of open-source AI. His scandal has the community concerned about the technolog",
+    "url": "https://www.cnbc.com/2026/12/05/jensen-huang-dc-hearings-china-open-weight-ai-models.html"
+  },
+  {
+    "id": 1974,
+    "cat": "财经",
+    "title": "AI is changing the labor market — even if it’s not killing jobs",
+    "title_zh": "",
+    "time": "2026-12-05 13:00",
+    "src": "CNBC",
+    "summary": "AI has not caused massive U.S. job losses, but data shows it is changing hiring, job hunting and how employees spend the",
+    "url": "https://www.cnbc.com/2026/12/05/ai-job-market-hiring-workplace-changes.html"
+  },
+  {
+    "id": 1975,
+    "cat": "财经",
+    "title": "Hormuz disruption has cost Qatar &apos;billions and billions of dollars,&apos; energy minister tells CNBC",
+    "title_zh": "",
+    "time": "2026-12-05 12:15",
+    "src": "CNBC",
+    "summary": "The Energy Minister, who is also CEO of QatarEnergy, said key expansions are being delayed because equipment cannot be s",
+    "url": "https://www.cnbc.com/2026/12/05/hormuz-disruption-cost-qatar-billions-of-dollars-energy-minister.html"
+  },
+  {
+    "id": 1976,
+    "cat": "财经",
+    "title": "An Army firing squad is set to execute Nidal Hasan for fatally shooting 13 at Fort Hood",
+    "title_zh": "",
+    "time": "2026-12-05 13:21",
+    "src": "CNBC",
+    "summary": "The execution is scheduled to take place at 1 p.m. CST at the Texas military base in front of around 70 witnesses, inclu",
+    "url": "https://www.cnbc.com/2026/12/05/nidal-hasan-army-firing-squad-fort-hood-shooting.html"
+  },
+  {
+    "id": 1963,
+    "cat": "科技",
+    "title": "科技爱好者周刊（第 421 期）：AI 的疯狂造富",
+    "title_zh": "",
+    "time": "2026-11-27 00:10",
     "src": "阮一峰周刊",
     "summary": "这里记录每周值得分享的科技内容，周五发布。...",
-    "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-418.html"
+    "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html"
   },
   {
-    "id": 1541,
+    "id": 1964,
     "cat": "科技",
-    "title": "美股一夜崩盘，AI 泡沫真要破了？",
+    "title": "每天不到一块给 AI 钱单独开个工位，终于不用和它抢鼠标了",
     "title_zh": "",
-    "time": "2026-11-21 03:30",
+    "time": "2026-12-05 04:00",
     "src": "爱范儿",
-    "summary": "AI 泡沫要破了吗#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690789?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
+    "summary": "给每个人都配一台「云端真电脑」，国内最像Muse的居然是中国电信的Agent#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698821?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
   },
   {
-    "id": 1542,
+    "id": 1965,
     "cat": "科技",
-    "title": "刚刚，曝黎曼猜想被证明，Claude 立大功",
+    "title": "用了 AI 之后，我变得不幸福了",
     "title_zh": "",
-    "time": "2026-11-21 01:29",
+    "time": "2026-12-05 02:03",
     "src": "爱范儿",
-    "summary": "AI 恐怖如斯 #欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690750?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
+    "summary": "年轻人的 AI 困境#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698631?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
   },
   {
-    "id": 1543,
-    "cat": "科技",
-    "title": "AI Agent 元年，苹果是最后一个入局的巨头",
-    "title_zh": "",
-    "time": "2026-11-20 01:17",
-    "src": "爱范儿",
-    "summary": "苹果急了#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
-    "url": "https://www.ifanr.com/1690510?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign="
-  },
-  {
-    "id": 1544,
+    "id": 1966,
     "cat": "财经",
-    "title": "S&P 500 correction: Five forces behind the market sell-off",
-    "title_zh": "标普500指数回调：市场抛售背后的五大推手。",
-    "time": "2026-11-21 11:29",
+    "title": "Huang transcript shows Nvidia CEO unaware of key company details, unsure why Megaspeed was blacklisted",
+    "title_zh": "黄仁勋证词曝光：英伟达CEO不知关键公司细节，不明Megaspeed为何被列黑名单",
+    "time": "2026-12-05 03:02",
     "src": "CNBC",
-    "summary": "The S&P 500 and Dow Jones Industrial Average closed in correction territory, off 10% from their records. The Nasdaq Comp",
-    "url": "https://www.cnbc.com/2026/11/20/sp-500-correction-market-sell-off.html"
+    "summary": "Highlights of the transcript from Nvidia CEO Jensen Huang's closed-door House testimony",
+    "url": "https://www.cnbc.com/2026/12/04/jensen-huang-testimony-transcript-live-updates.html"
+  },
+  {
+    "id": 1967,
+    "cat": "财经",
+    "title": "China has the world’s highest carbon emissions. It’s also the world&apos;s biggest exporter of green technology — by miles",
+    "title_zh": "中国碳排放全球居首，却也是遥遥领先的全球最大绿色技术出口国",
+    "time": "2026-12-05 06:00",
+    "src": "CNBC",
+    "summary": "China’s vast carbon emissions and its enormous push into green technology paint a complex picture.",
+    "url": "https://www.cnbc.com/2026/12/05/china-clean-tech-exports-carbon-emissions.html"
+  },
+  {
+    "id": 1955,
+    "cat": "科技",
+    "title": "早报｜马斯克：人形机器人明年底量产/五月天演唱会登陆Vision Pro/《旅行青蛙》撤回停运安排",
+    "title_zh": "",
+    "time": "2026-12-05 00:28",
+    "src": "爱范儿",
+    "summary": "· Anthropic 将通过快速纳入机制进入纳斯达克 100 指数 · 《旅行青蛙·中国之旅》撤回停运安排，保留玩家记录 · 一汽-大众确认大众 CC 停产#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间",
+    "url": "https://www.ifanr.com/1698837?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1956,
+    "cat": "财经",
+    "title": "Huang transcript shows Nvidia CEO unaware of key company details: Live updates",
+    "title_zh": "黄仁勋证词实录曝光：英伟达CEO不知晓公司关键细节｜实时更新",
+    "time": "2026-12-05 01:31",
+    "src": "CNBC",
+    "summary": "Follow live updates on the release of the transcript of Nvidia CEO Jensen Huang's closed-door House testimony.",
+    "url": "https://www.cnbc.com/2026/12/04/jensen-huang-testimony-transcript-live-updates.html"
+  },
+  {
+    "id": 1957,
+    "cat": "财经",
+    "title": "Bitcoin faces a race against time to prepare for quantum threat",
+    "title_zh": "比特币与时间赛跑 应对量子威胁刻不容缓",
+    "time": "2026-12-04 21:28",
+    "src": "CNBC",
+    "summary": "The challenge for Bitcoin is not just cracking the quantum problem, but getting its decentralized community to agree on",
+    "url": "https://www.cnbc.com/2026/12/04/bitcoin-faces-a-race-against-time-to-prepare-for-quantum-threat.html"
+  },
+  {
+    "id": 1958,
+    "cat": "财经",
+    "title": "Jensen Huang to testify at closed-door House Intelligence hearing Dec. 10, committee says",
+    "title_zh": "众议院情报委员会：黄仁勋将于12月10日出席闭门听证会作证",
+    "time": "2026-12-04 22:49",
+    "src": "CNBC",
+    "summary": "Nvidia CEO Jensen Huang is embroiled in a scandal over an affair with a suspected Chinese spy who was an executive at Me",
+    "url": "https://www.cnbc.com/2026/12/04/jensen-huang-nvidia-testimony-congress-intelligence.html"
+  },
+  {
+    "id": 1959,
+    "cat": "财经",
+    "title": "Dow drops nearly 400 points, Nasdaq loses 2% as Nvidia leads tech sell-off",
+    "title_zh": "英伟达领跌科技股抛售潮 道指大跌近400点 纳指重挫2%",
+    "time": "2026-12-04 21:25",
+    "src": "CNBC",
+    "summary": "The S&P 500 fell on Friday as pressure grew on artificial intelligence stocks.",
+    "url": "https://www.cnbc.com/2026/12/03/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1960,
+    "cat": "财经",
+    "title": "OpenAI tells employees it must ‘lean into the pressures’ of being public company",
+    "title_zh": "OpenAI告知员工：必须“直面”作为上市公司的压力",
+    "time": "2026-12-04 20:51",
+    "src": "CNBC",
+    "summary": "Brockman's memo comes as OpenAI is gearing up for a potentially massive IPO that is expected to take place next year.",
+    "url": "https://www.cnbc.com/2026/12/04/openai-tells-employees-it-must-lean-into-the-pressures-of-being-public-company.html"
+  },
+  {
+    "id": 1961,
+    "cat": "财经",
+    "title": "10-year Treasury yield slides after unexpected November decline in jobs",
+    "title_zh": "11月就业人数意外下滑 10年期美债收益率应声走低",
+    "time": "2026-12-04 21:11",
+    "src": "CNBC",
+    "summary": "Treasury yields were lower on Friday as the economy unexpectedly lost 6,000 jobs in November.",
+    "url": "https://www.cnbc.com/2026/12/04/treasury-yields-bonds-fed.html"
+  },
+  {
+    "id": 1962,
+    "cat": "财经",
+    "title": "Next week&apos;s Fed meeting, inflation data could be the year&apos;s last major catalysts. Here&apos;s what&apos;s ahead",
+    "title_zh": "下周美联储会议与通胀数据或成年内最后重大催化剂：前瞻一览",
+    "time": "2026-12-04 21:09",
+    "src": "CNBC",
+    "summary": "By the end of next week, investors are hoping for more clarity on the interest rate outlook entering 2027.",
+    "url": "https://www.cnbc.com/2026/12/04/stock-market-next-week-outlook-for-dec-7-11-2026.html"
+  },
+  {
+    "id": 1943,
+    "cat": "科技",
+    "title": "Bernie Sanders 呼吁对亿万富翁征税",
+    "title_zh": "",
+    "time": "2026-12-05 01:06",
+    "src": "solidot",
+    "summary": "美国参议员 Bernie Sanders 认为当今世界最大的问题是极少数人掌握着惊人的财富和权力，呼吁对亿万富翁征税。1987 年最富有 0.0001% 群体所拥有的财富，相当于全球 GDP 的 3%。这 3000 个家庭的财富之后增长至全",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86083]]>"
+  },
+  {
+    "id": 1944,
+    "cat": "科技",
+    "title": "男子在吃了牛排芝士三明治后疑因 AGS 过敏反应死亡",
+    "title_zh": "",
+    "time": "2026-12-04 23:55",
+    "src": "solidot",
+    "summary": "密苏里州的一名 35 岁左右的男子吃了一顿牛排芝士三明治晚餐，他身体健康，但过了 6 小时他就因为剧痛惊醒，之后就去世了。医学专家没能确定其具体死因，但所有证据显示他死于 AGS 过敏反应导致的致命休克。当地的一种硬蜱孤星蜱（lone st",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86082]]>"
+  },
+  {
+    "id": 1945,
+    "cat": "科技",
+    "title": "全球暖化增加闪电的频率",
+    "title_zh": "",
+    "time": "2026-12-04 23:17",
+    "src": "solidot",
+    "summary": "根据发表在《Earth’s Future》期刊上的一项研究，随着全球暖化闪电的频率可能会增至原来的两倍以上。而闪电会增加火灾、基础设施受损以及人被雷击的风险。研究人员借助机器学习技术，利用历史天气数据，预测了随着气候变暖，落地闪电的频率将会",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86081]]>"
+  },
+  {
+    "id": 1946,
+    "cat": "科技",
+    "title": "英国 AI 大臣建议英国人开设两个银行账号",
+    "title_zh": "",
+    "time": "2026-12-04 22:17",
+    "src": "solidot",
+    "summary": "英国 AI 大臣 Kanishka Narayan 建议英国民众开设第二个银行账号以应对 AI 辅助的网络攻击或由此导致的 IT 故障，避免出问题后无法取款。Narayan 称他自己就有两个银行账号去增强应对风险的能力，建议其他人也这么做。",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86080]]>"
+  },
+  {
+    "id": 1947,
+    "cat": "财经",
+    "title": "S&P 500 falls 1%, Nasdaq slides 2% as investors move out of Nvidia and other AI stocks: Live updates",
+    "title_zh": "标普500指数跌1%，纳指挫2%，投资者撤离英伟达等AI股：实时更新",
+    "time": "2026-12-04 18:34",
+    "src": "CNBC",
+    "summary": "The S&P 500 fell on Friday as pressure grew on artificial intelligence stocks.",
+    "url": "https://www.cnbc.com/2026/12/03/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1948,
+    "cat": "财经",
+    "title": "John Bolton, former Trump advisor, sentenced to six months in prison for retaining defense info",
+    "title_zh": "特朗普前顾问博尔顿因持有国防信息被判入狱六个月",
+    "time": "2026-12-04 19:25",
+    "src": "CNBC",
+    "summary": "Prosecutors sought a prison term of five years for John Bolton, the former Trump White House advisor who once served as",
+    "url": "https://www.cnbc.com/2026/12/04/john-bolton-sentencing-trump-defense-information.html"
+  },
+  {
+    "id": 1949,
+    "cat": "财经",
+    "title": "Odds that Jensen Huang departs Nvidia again rise after congressional testimony",
+    "title_zh": "黄仁勋国会作证后，其离开英伟达的几率再度上升",
+    "time": "2026-12-04 18:58",
+    "src": "CNBC",
+    "summary": "Huang faced tough questions from both sides of the aisle over his relationship with former Megaspeed executive Alice Hua",
+    "url": "https://www.cnbc.com/2026/12/04/odds-jensen-huang-departs-nvidia-again-rise-after-testimony.html"
+  },
+  {
+    "id": 1950,
+    "cat": "财经",
+    "title": "Trump says he ‘saw nothing criminal’ in Huang’s testimony, wants Congress to wrap hearings",
+    "title_zh": "特朗普称黄仁勋证词中“未发现任何违法行为”，希望国会尽快结束听证会",
+    "time": "2026-12-04 16:50",
+    "src": "CNBC",
+    "summary": "Nvidia CEO Jensen Huang was grilled by senators about his affair with a suspected Chinese spy whose company is under inv",
+    "url": "https://www.cnbc.com/2026/12/04/trump-jensen-huang-nvidia-china.html"
+  },
+  {
+    "id": 1951,
+    "cat": "财经",
+    "title": "Junk bond yields top 18% as CCC stress grows. What it means for fund investors",
+    "title_zh": "CCC级信用压力加剧，垃圾债收益率突破18%：这对基金投资者意味着什么",
+    "time": "2026-12-04 18:25",
+    "src": "CNBC",
+    "summary": "CCC and below junk bonds are yielding over 18% as spreads widen, while higher-quality BB debt remains more resilient. He",
+    "url": "https://www.cnbc.com/2026/12/04/junk-bond-ccc-yields-bond-funds.html"
+  },
+  {
+    "id": 1952,
+    "cat": "财经",
+    "title": "Potential government shutdown could derail holiday travel",
+    "title_zh": "政府停摆风险或打乱假日出行计划",
+    "time": "2026-12-04 18:59",
+    "src": "CNBC",
+    "summary": "Over half of Americans with holiday travel plans said they would change or cancel those plans if the government shuts do",
+    "url": "https://www.cnbc.com/2026/12/04/government-shutdown-holiday-travel.html"
+  },
+  {
+    "id": 1953,
+    "cat": "财经",
+    "title": "McDonald&apos;s stock could be on the verge of a major turnaround",
+    "title_zh": "麦当劳股价或迎来重大转机",
+    "time": "2026-12-04 18:00",
+    "src": "CNBC",
+    "summary": "McDonald's shares have rebounded 26% from their October low.",
+    "url": "https://www.cnbc.com/2026/12/04/mcdonalds-stock-could-be-on-the-verge-of-a-major-turnaround.html"
+  },
+  {
+    "id": 1954,
+    "cat": "财经",
+    "title": "Bitcoin drops below $50,000 for the first time in 2 years on fears AI will crack its encryption",
+    "title_zh": "市场担忧AI破解其加密技术，比特币两年来首次跌破5万美元",
+    "time": "2026-12-04 18:17",
+    "src": "CNBC",
+    "summary": "Bitcoin saw its \"largest capitulation day ever,\" on Thursday, according to data platform Glassnode, with holders realizi",
+    "url": "https://www.cnbc.com/2026/12/04/bitcoin-price-today-quantum-fears.html"
+  },
+  {
+    "id": 1927,
+    "cat": "科技",
+    "title": "本周看什么 | 最近值得一看的 9 部作品",
+    "title_zh": "",
+    "time": "2026-12-04 18:39",
+    "src": "少数派",
+    "summary": "☕️TL;DR近期佳作推荐：[电影]辩护倒数、[法剧]保罗、[动画]愚者之夜、[电影]每时每刻、[纪录片]泰森、[纪录片]马修·派瑞：老友最后的传记、🔦[纪录片]守护解放西·传承季、[真人秀]只是异性 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/120038"
+  },
+  {
+    "id": 1928,
+    "cat": "科技",
+    "title": "怀旧手记｜惠普 OmniBook 900B：1999 年的美系轻薄笔记本",
+    "title_zh": "",
+    "time": "2026-12-04 14:48",
+    "src": "少数派",
+    "summary": "为什么绝大部分人，包括我对于惠普早期的笔记本印象几乎都是 Evo、NX、NC 呢？惠普自家的 OmniBook 系列在「千禧年」之后哪去了？<a href=&#34;https://sspai.com/post/119145&#34; ta",
+    "url": "https://sspai.com/post/119145"
+  },
+  {
+    "id": 1929,
+    "cat": "科技",
+    "title": "世界最大野生动物通道在加州启用",
+    "title_zh": "",
+    "time": "2026-12-04 18:17",
+    "src": "solidot",
+    "summary": "世界最大的野生动物通道周三在加州 Agoura 山启用。该通道为动物提供了一条跨越了 101 公路（U.S. Highway 101）的安全通道，101 公路日均车流量约 30 万辆，经常发生与野生动物相关的车祸。这条耗资 1.14 亿美元",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86078]]>"
+  },
+  {
+    "id": 1930,
+    "cat": "科技",
+    "title": "亚马逊限制销售 AI 玩具",
+    "title_zh": "",
+    "time": "2026-12-04 17:31",
+    "src": "solidot",
+    "summary": "在多项调查发现 AI 玩具会向儿童提供危险或性暗示信息之后，亚马逊宣布 AI 儿童玩具在其平台上架前需通过 一个旨在增强安全性的预审批要求。AI 玩具商家必须先提供证据证明该玩具：(1)符合相关隐私保护法律和适合儿童年龄的设计规范，（2）具",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86077]]>"
+  },
+  {
+    "id": 1931,
+    "cat": "科技",
+    "title": "Mastodon 5.0 释出",
+    "title_zh": "",
+    "time": "2026-12-04 16:26",
+    "src": "solidot",
+    "summary": "去中心化联邦宇宙微博客平台 Mastodon 释出了 v5.0 版本。主要变化包括：UI 调整，核心功能更容易找到，发布器以居中弹窗的形式展现；内容审核工具转移到单一页面；性能修正，在删除账号时减少向其它服务器发送的通知数量；用户可在侧边栏",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86076]]>"
+  },
+  {
+    "id": 1932,
+    "cat": "科技",
+    "title": "比特币币值跌至 5 万美元",
+    "title_zh": "",
+    "time": "2026-12-04 15:53",
+    "src": "solidot",
+    "summary": "NSA 等机构以及 OpenAI、Anthropic、Google 和微软等公司都在呼吁立即转向后量子加密，引发了公众对目前使用的加密系统存在弱点的担忧，在此背景下加密货币比特币跌至了两年来的最低点。比特币币值跌至 5 万美元左右。美国白宫",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86075]]>"
+  },
+  {
+    "id": 1933,
+    "cat": "科技",
+    "title": "工信部起草人形机器人人机关系伦理标准",
+    "title_zh": "",
+    "time": "2026-12-04 15:33",
+    "src": "solidot",
+    "summary": "工信部发布了关于公开征求《人形机器人 电气安全要求》等 9 项强制性国家标准制修订计划项目意见的公示，其中一个标准是关于人形机器人的伦理设计要求，该标准旨在遏制人类与人形机器人之间的过度情感陪伴，机器人需定期提醒用户它并非人类，在与人类进行",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86074]]>"
+  },
+  {
+    "id": 1934,
+    "cat": "科技",
+    "title": "AI 已经能「开盒」所有人",
+    "title_zh": "",
+    "time": "2026-12-04 08:48",
+    "src": "爱范儿",
+    "summary": "AI 已经不知不觉中，改变了人类社会里太多的规则#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698594?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1935,
+    "cat": "财经",
+    "title": "U.S. payrolls unexpectedly fell by 6,000 in November; unemployment rate at 4%",
+    "title_zh": "美国11月非农就业人数意外减少6000，失业率为4%",
+    "time": "2026-12-04 13:30",
+    "src": "CNBC",
+    "summary": "Nonfarm payrolls were expected to grow by 86,000 in November while the unemployment rate held at 4.1%, according to the",
+    "url": "https://www.cnbc.com/2026/12/04/jobs-report-november-2026-.html"
+  },
+  {
+    "id": 1936,
+    "cat": "财经",
+    "title": "Nasdaq futures fall sharply as OpenAI reportedly struggles to meet revenue targets: Live updates",
+    "title_zh": "传OpenAI营收目标承压，纳指期货大幅下挫——实时更新",
+    "time": "2026-12-04 13:15",
+    "src": "CNBC",
+    "summary": "The Wall Street Journal reported that OpenAI was struggling to meet its internal revenue targets for the fourth quarter.",
+    "url": "https://www.cnbc.com/2026/12/03/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1937,
+    "cat": "财经",
+    "title": "Bitcoin flirts with breaking $50,000 mark after &apos;largest capitulation&apos; ever",
+    "title_zh": "史上最大投降式抛售”过后，比特币逼近跌破5万美元关口",
+    "time": "2026-12-04 12:04",
+    "src": "CNBC",
+    "summary": "Bitcoin saw its \"largest capitulation day ever,\" on Thursday, according to data platform Glassnode, with holders realizi",
+    "url": "https://www.cnbc.com/2026/12/04/bitcoin-price-today-quantum-fears.html"
+  },
+  {
+    "id": 1938,
+    "cat": "财经",
+    "title": "Stocks making the biggest moves premarket: CoreWeave, Arm, Nvidia & more",
+    "title_zh": "美股盘前最大异动个股：CoreWeave、Arm、英伟达等",
+    "time": "2026-12-04 13:20",
+    "src": "CNBC",
+    "summary": "Follow along as CNBC highlights the biggest stock moves of the day.",
+    "url": "https://www.cnbc.com/2026/12/04/stocks-moving-the-most-today-live-updates.html"
+  },
+  {
+    "id": 1939,
+    "cat": "财经",
+    "title": "Jensen Huang’s brutal congressional hearing was just the start for Nvidia. Here’s what comes next",
+    "title_zh": "黄仁勋的严酷国会听证只是英伟达考验的开始，接下来会怎样？",
+    "time": "2026-12-04 12:26",
+    "src": "CNBC",
+    "summary": "The pressure is set to continue, with Commerce Secretary Howard Lutnick due to testify under oath before the Senate Bank",
+    "url": "https://www.cnbc.com/2026/12/04/jensen-huang-hearing-nvidia-tech-download.html"
+  },
+  {
+    "id": 1940,
+    "cat": "财经",
+    "title": "Here are Friday&apos;s biggest analyst calls: SpaceX, Nvidia, Apple, Tesla, Ford, Monster, Biogen & more",
+    "title_zh": "周五重磅分析师观点：SpaceX、英伟达、苹果、特斯拉、福特、魔爪饮料、渤健等",
+    "time": "2026-12-04 13:26",
+    "src": "CNBC",
+    "summary": "Here are the biggest calls on Wall Street on Friday.",
+    "url": "https://www.cnbc.com/2026/12/04/friday-biggest-analyst-calls-like-spacex-ford.html"
+  },
+  {
+    "id": 1941,
+    "cat": "财经",
+    "title": "Bitcoin sell-off tests Trump Media’s new $200 million loan",
+    "title_zh": "比特币抛售潮考验特朗普媒体新获的2亿美元贷款",
+    "time": "2026-12-04 11:52",
+    "src": "CNBC",
+    "summary": "Bitcoin's plunge exposed a risk in Trump Media's newly refinanced debt, where one of the lenders could liquidate the bit",
+    "url": "https://www.cnbc.com/2026/12/04/bitcoin-sell-off-tests-trump-media-new-200-million-loan.html"
+  },
+  {
+    "id": 1942,
+    "cat": "财经",
+    "title": "Tesla CEO Elon Musk warns of Cybercab risks: ‘Taxi life is a hard life’",
+    "title_zh": "特斯拉CEO马斯克警示Cybercab风险：“做出租车这一行很艰难",
+    "time": "2026-12-04 12:21",
+    "src": "CNBC",
+    "summary": "Musk told Tesla shareholders that the company isn't quite ready to sell its Cybercab driverless vehicles to the masses.",
+    "url": "https://www.cnbc.com/2026/12/03/tesla-ceo-elon-musk-warns-of-cybercab-risk-taxi-life-is-a-hard-life.html"
+  },
+  {
+    "id": 1917,
+    "cat": "科技",
+    "title": "为了不让阅读输给短视频，我做了「每次只读 100 字」的阅读器",
+    "title_zh": "",
+    "time": "2026-12-04 11:06",
+    "src": "少数派",
+    "summary": "为什么阅读总是输给短视频我曾经多次在刷短视频刷到疲倦时问自己，如果今天拿一本书来读，哪怕只读一页，会怎么样。我也不止一次在社交媒体上刷到这样的帖子：一边沉迷短视频，一边又反思自己为什么不能少刷一点。短 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/119956"
+  },
+  {
+    "id": 1918,
+    "cat": "科技",
+    "title": "今年冬季中国气温总体偏高",
+    "title_zh": "",
+    "time": "2026-12-04 14:51",
+    "src": "solidot",
+    "summary": "中国气象局说，南方多地近期无明显冷空气，叠加暖湿气流北上，以及多阴雨天气造成夜间不能有效降温等因素，导致南方多地天气回暖。此外，受厄尔尼诺影响，预计今年冬季，中国气温总体偏高，但冷暖起伏大，冷空气过程和寒潮频次偏多，呈前冬冷、后冬暖，12",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86073]]>"
+  },
+  {
+    "id": 1919,
+    "cat": "科技",
+    "title": "鬣蜥的一种免疫蛋白能抑制多种蚊媒病毒",
+    "title_zh": "",
+    "time": "2026-12-04 14:43",
+    "src": "solidot",
+    "summary": "根据发表在《科学》期刊上的一项研究，蜥体内含有一种此前未知的免疫蛋白能有望抑制多种导致蚊媒疾病的病毒。尽管抗病毒免疫已在哺乳动物中得到广泛研究，但人们对其他动物如何抵御病毒感染却知之甚少。例如有鳞爬行动物（或称有鳞类）包含 1 万 2000",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86072]]>"
+  },
+  {
+    "id": 1920,
+    "cat": "科技",
+    "title": "2026 数码趋势盘点：消费电子的黄金时代结束了",
+    "title_zh": "",
+    "time": "2026-12-04 07:05",
+    "src": "爱范儿",
+    "summary": "好日子真的会过去#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698489?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1921,
+    "cat": "财经",
+    "title": "Nasdaq futures drop 2.5% as OpenAI reportedly struggles to meet revenue targets: Live updates",
+    "title_zh": "据报道OpenAI难以实现营收目标，纳指期货跌2.5%｜实时更新",
+    "time": "2026-12-04 07:26",
+    "src": "CNBC",
+    "summary": "The Wall Street Journal reported that OpenAI was struggling to meet its internal revenue targets for the fourth quarter.",
+    "url": "https://www.cnbc.com/2026/12/03/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1922,
+    "cat": "财经",
+    "title": "U.S. soldiers&apos; accounts reportedly dispute Army findings on deadly Iranian drone strike in Kuwait",
+    "title_zh": "据报道，美军士兵证词与陆军关于科威特伊朗无人机致命袭击的结论相矛盾",
+    "time": "2026-12-04 06:57",
+    "src": "CNBC",
+    "summary": "U.S. soldiers who survived Iranian attacks described poor military defense and chaotic medical response, contrasting wit",
+    "url": "https://www.cnbc.com/2026/12/04/iran-war-trump-hormuz-oil-.html"
+  },
+  {
+    "id": 1923,
+    "cat": "财经",
+    "title": "Top Chinese golf courses shut abruptly in &apos;biggest scale&apos; crackdown",
+    "title_zh": "史上最大规模”整治来袭，中国多家顶级高尔夫球场突然停业",
+    "time": "2026-12-04 05:17",
+    "src": "CNBC",
+    "summary": "Golf has long had a tenuous relationship with Beijing, which has sought to build international champions while restricti",
+    "url": "https://www.cnbc.com/2026/12/04/china-golf-course-shutdown.html"
+  },
+  {
+    "id": 1924,
+    "cat": "财经",
+    "title": "A piracy ring nabbed nearly $13 million in crypto from streaming ads. Its leader got 10 years in prison",
+    "title_zh": "盗版团伙靠流媒体广告敛财近1300万美元加密货币，头目获刑10年",
+    "time": "2026-12-04 06:19",
+    "src": "CNBC",
+    "summary": "The leader of a Vietnamese streaming piracy ring was sentenced to 10 years in prison after taking in nearly $13 million",
+    "url": "https://www.cnbc.com/2026/12/04/hianime-piracy-vietnam-sentence.html"
+  },
+  {
+    "id": 1925,
+    "cat": "财经",
+    "title": "India’s central bank hikes rates by a sharper-than-expected 50 basis points as inflation risks rise",
+    "title_zh": "通胀风险上升，印度央行超预期加息50个基点",
+    "time": "2026-12-04 06:03",
+    "src": "CNBC",
+    "summary": "India's retail inflation in October reached 6.09%, and several economists expect it to remain elevated at this level til",
+    "url": "https://www.cnbc.com/2026/12/04/rbi-india-rates-economy-inflation.html"
+  },
+  {
+    "id": 1926,
+    "cat": "财经",
+    "title": "Traders are placing multimillion-dollar bets on a year-end stock market melt-up, Susquehanna says",
+    "title_zh": "海纳国际集团（Susquehanna）：交易员豪掷数百万美元押注年底股市暴涨行情",
+    "time": "2026-12-04 04:57",
+    "src": "CNBC",
+    "summary": "Options traders are piling into bullish bets on U.S. equities, positioning for a year-end rally as underinvested hedge f",
+    "url": "https://www.cnbc.com/2026/12/04/traders-bets-stock-market-gains-susquehanna.html"
+  },
+  {
+    "id": 1907,
+    "cat": "科技",
+    "title": "派早报：微信适配液态玻璃和 iPhone Duo 等",
+    "title_zh": "",
+    "time": "2026-12-04 08:30",
+    "src": "少数派",
+    "summary": "Apple 公布 2026 年度应用榜单，OpenAI 的近期动态等。<a href=&#34;https://sspai.com/post/119998&#34; target=&#34;_blank&#34;>查看全文</a>",
+    "url": "https://sspai.com/post/119998"
+  },
+  {
+    "id": 1908,
+    "cat": "科技",
+    "title": "科技爱好者周刊（第 422 期）：Anthropic 员工如何看待 AI",
+    "title_zh": "",
+    "time": "2026-12-04 00:08",
+    "src": "阮一峰周刊",
+    "summary": "这里记录每周值得分享的科技内容，周五发布。...",
+    "url": "http://www.ruanyifeng.com/blog/2026/12/weekly-issue-422.html"
+  },
+  {
+    "id": 1909,
+    "cat": "科技",
+    "title": "早报｜防范量子计算破解密码，八家巨头呼吁升级标准/MiniMax M4发布，跑通国产算力训推/曝Meta考虑重新做手机",
+    "title_zh": "",
+    "time": "2026-12-04 00:24",
+    "src": "爱范儿",
+    "summary": "· 比特币跌破 5.3 万美元，17 年前的 200 枚 BTC 突然转移 · OPPO 与阿里巴巴深化 AI 合作，将探索个人智能体跨应用协作 · 全球 NAND 闪存营收单季创新高，出货容量环比只增 6%#欢迎关注爱范儿官方微信公众号：",
+    "url": "https://www.ifanr.com/1698418?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1910,
+    "cat": "财经",
+    "title": "‘You sold out your country’: Six takeaways from the Nvidia CEO’s Senate hearing",
+    "title_zh": "你出卖了自己的国家”：英伟达CEO参议院听证会六大要点。",
+    "time": "2026-12-03 22:08",
+    "src": "CNBC",
+    "summary": "Huang received harsh treatment from senators of both parties, even as Trump chimed in from Truth Social to praise the Nv",
+    "url": "https://www.cnbc.com/2026/12/03/jensen-huang-senate-testimony-takeaways.html"
+  },
+  {
+    "id": 1911,
+    "cat": "财经",
+    "title": "Anthropic to join Nasdaq-100 Index under fast-entry rules for newly listed companies",
+    "title_zh": "Anthropic将按新上市公司快速纳入规则加入纳斯达克100指数。",
+    "time": "2026-12-04 01:33",
+    "src": "CNBC",
+    "summary": "Anthropic will join the Nasdaq-100 Index in December under an accelerated inclusion process for newly listed companies,",
+    "url": "https://www.cnbc.com/2026/12/03/anthropic-will-join-the-nasdaq-100-on-dec-21.html"
+  },
+  {
+    "id": 1912,
+    "cat": "财经",
+    "title": "Trump says he received phone call from Warsh ahead of Fed meeting",
+    "title_zh": "特朗普称美联储会议前接到沃什来电。",
+    "time": "2026-12-03 22:50",
+    "src": "CNBC",
+    "summary": "Trump said the pair discussed the economy and the labor market.",
+    "url": "https://www.cnbc.com/2026/12/03/trump-says-he-received-phone-call-from-warsh-ahead-of-fed-meeting.html"
+  },
+  {
+    "id": 1913,
+    "cat": "财经",
+    "title": "AI is fueling a cyberattack explosion. The cryptography finding is a &apos;major earthquake&apos;",
+    "title_zh": "AI正引发网络攻击激增，密码学发现堪称“大地震”。",
+    "time": "2026-12-03 23:47",
+    "src": "CNBC",
+    "summary": "Cybersecurity teams are facing rising AI-assisted attacks as Anthropic’s research has added urgency to post-quantum migr",
+    "url": "https://www.cnbc.com/2026/12/03/ai-cybersecurity-post-quantum-encryption.html"
+  },
+  {
+    "id": 1914,
+    "cat": "财经",
+    "title": "S&P 500 futures are flat as traders await big November jobs report: Live updates",
+    "title_zh": "标普500期货持平，交易员静待11月重磅就业报告——实时更新。",
+    "time": "2026-12-04 00:15",
+    "src": "CNBC",
+    "summary": "Traders looked ahead to November's payrolls report, which is due on Friday morning.",
+    "url": "https://www.cnbc.com/2026/12/03/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1915,
+    "cat": "财经",
+    "title": "Tesla Chair Robyn Denholm says company hasn&apos;t reached merger agreement with SpaceX",
+    "title_zh": "特斯拉董事长罗宾·德霍姆：公司尚未与SpaceX达成合并协议。",
+    "time": "2026-12-03 21:37",
+    "src": "CNBC",
+    "summary": "At Tesla's annual shareholders meeting, Chair Robyn Denholm said the automaker hasn't come to terms with SpaceX on a dea",
+    "url": "https://www.cnbc.com/2026/12/03/tesla-sa.html"
+  },
+  {
+    "id": 1916,
+    "cat": "财经",
+    "title": "The big November jobs report will be released Friday. Here&apos;s what to expect",
+    "title_zh": "重磅11月就业报告周五出炉，市场聚焦这些看点。",
+    "time": "2026-12-03 21:28",
+    "src": "CNBC",
+    "summary": "Nonfarm payrolls likely expanded by 86,000 during the month, following the October surge of 165,000.",
+    "url": "https://www.cnbc.com/2026/12/03/jobs-report-november-2026-expectation.html"
+  },
+  {
+    "id": 1893,
+    "cat": "科技",
+    "title": "又一年 App Store Awards 年度应用揭晓，我们和获奖开发者聊了聊",
+    "title_zh": "",
+    "time": "2026-12-03 22:05",
+    "src": "少数派",
+    "summary": "又到年末，一年一度的2026年AppStoreAwards年度应用大奖如期而至。今年，中国大陆地区的AppStore编辑从19款入围作品中选出了五款，四个app奖项分属iPhone、iPad、Mac和 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/119984"
+  },
+  {
+    "id": 1894,
+    "cat": "科技",
+    "title": "水熊虫如何在无水条件下存活 30 年",
+    "title_zh": "",
+    "time": "2026-12-03 22:16",
+    "src": "solidot",
+    "summary": "微生物水熊虫以在极端环境下生存的能力著称，它是已知唯一一种能在太空真空环境生存下来的动物。在缺水或极端温度下，水熊虫能进入被称为 tun 的状态——这是一种假死状态，新陈代谢停滞。在这种状态下，水熊虫能没有水生存数十年。为了解其生存策略，研",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86071]]>"
+  },
+  {
+    "id": 1895,
+    "cat": "科技",
+    "title": "DARPA 测试轨道装配和制造",
+    "title_zh": "",
+    "time": "2026-12-03 22:00",
+    "src": "solidot",
+    "summary": "上周末发射的 Northrop Grumman CRS-25 商业补给任务搭载了 DARPA 资助的一项化学实验，旨在验证在太空中制造材料的可行性。任务名称是 Novel Orbital and Moon Manufacturing, Ma",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86070]]>"
+  },
+  {
+    "id": 1896,
+    "cat": "科技",
+    "title": "美国男性的睾酮水平过去十年略有上升",
+    "title_zh": "",
+    "time": "2026-12-03 21:25",
+    "src": "solidot",
+    "summary": "根据最新研究，美国男性体内的睾酮水平过去十年略有上升。研究人员对逾 4400 名成年男性的数据分析后发现，2021-2023 年间 20 岁以上男性的平均总睾酮水平比 2011-2016 年间的水平高 7.4%。这一结果是在排除了年龄、BM",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86069]]>"
+  },
+  {
+    "id": 1897,
+    "cat": "科技",
+    "title": "亚马逊与 Blue Origin 签订 120 次发射合同",
+    "title_zh": "",
+    "time": "2026-12-03 21:09",
+    "src": "solidot",
+    "summary": "Jeff Bezos 的亚马逊与其私人火箭公司 Blue Origin 周四签订了 120 次发射合同，计划将逾 5000 颗亚马逊下一代宽带卫星送入轨道。发射计划将始于 2029 年，首先是使用现有的 New Glenn 7×2 火箭执行",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86068]]>"
+  },
+  {
+    "id": 1898,
+    "cat": "科技",
+    "title": "2026 苹果年度 App 发布：AI 退居幕后，「古法手搓」获大奖",
+    "title_zh": "",
+    "time": "2026-12-03 16:11",
+    "src": "爱范儿",
+    "summary": "AI 退居幕后，好设计依然是主角。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698237?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1899,
+    "cat": "科技",
+    "title": "新王 MiniMax M4 突袭！3T，谁说国模掉队了？",
+    "title_zh": "",
+    "time": "2026-12-03 15:43",
+    "src": "爱范儿",
+    "summary": "MiniMax 重回牌桌！#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698206?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1900,
+    "cat": "财经",
+    "title": "Jensen Huang testimony recap: Nvidia CEO’s grilling marks beginning of Congress inquiry",
+    "title_zh": "黄仁勋国会作证回顾：英伟达CEO遭犀利质询，国会调查拉开帷幕。",
+    "time": "2026-12-03 19:19",
+    "src": "CNBC",
+    "summary": "Follow Nvidia CEO Jensen Huang's testimony today before the Senate on AI chip export controls, China questions and Nvidi",
+    "url": "https://www.cnbc.com/2026/12/03/nvidia-ceo-jensen-huang-testimony-live-updates.html"
+  },
+  {
+    "id": 1901,
+    "cat": "财经",
+    "title": "Tesla and SpaceX aiming to announce merger by Christmas, sources tell CNBC",
+    "title_zh": "消息人士透露：特斯拉与SpaceX力争圣诞节前宣布合并。",
+    "time": "2026-12-03 19:14",
+    "src": "CNBC",
+    "summary": "Tesla and SpaceX are in \"heated negotiations\" and aiming to agree to a merger by Christmas, sources told CNBC's David Fa",
+    "url": "https://www.cnbc.com/2026/12/03/tesla-spacex-merger-talk.html"
+  },
+  {
+    "id": 1902,
+    "cat": "财经",
+    "title": "Stocks making the biggest moves Thursday: Okta, SentinelOne, Biogen, Hormel Foods, Moderna & more",
+    "title_zh": "周四美股异动股：Okta、SentinelOne、渤健、荷美尔食品、莫德纳等波动最大。",
+    "time": "2026-12-03 17:52",
+    "src": "CNBC",
+    "summary": "Follow along as CNBC highlights the biggest stock moves of the day.",
+    "url": "https://www.cnbc.com/2026/12/03/stocks-moving-the-most-today-live-updates.html"
+  },
+  {
+    "id": 1903,
+    "cat": "财经",
+    "title": "Trump to sign permit reform law that speeds up energy projects, streamlines environmental reviews",
+    "title_zh": "特朗普将签署许可改革法：加速能源项目审批，简化环境评估流程。",
+    "time": "2026-12-03 19:29",
+    "src": "CNBC",
+    "summary": "Trump is scheduled to sign the legislation during an event at the Interior Department that begins at 2:15 p.m. ET.",
+    "url": "https://www.cnbc.com/2026/12/03/trump-energy-permitting-bill.html"
+  },
+  {
+    "id": 1904,
+    "cat": "财经",
+    "title": "Regulator wants to rein in prediction markets&apos; incentive programs, marketing practices",
+    "title_zh": "监管机构拟整治预测市场的激励计划与营销行为。",
+    "time": "2026-12-03 19:08",
+    "src": "CNBC",
+    "summary": "It’s the latest move by the Commodity Futures Trading Commission to rein in prediction markets, even as it supports the",
+    "url": "https://www.cnbc.com/2026/12/03/cftc-prediction-markets-incentives-marketing.html"
+  },
+  {
+    "id": 1905,
+    "cat": "财经",
+    "title": "IBM shares are up on the encryption fears. Why Big Blue could be a winner here",
+    "title_zh": "加密安全担忧下IBM股价上涨：“蓝色巨人”为何有望成为赢家。",
+    "time": "2026-12-03 18:06",
+    "src": "CNBC",
+    "summary": "IBM's security software, enterprise ties and quantum investments could position it to benefit as post-quantum cryptograp",
+    "url": "https://www.cnbc.com/2026/12/03/ibm-shares-are-up-on-the-encryption-fears-why-big-blue-could-be-a-winner-here.html"
+  },
+  {
+    "id": 1906,
+    "cat": "财经",
+    "title": "Amazon buys 120 satellite launches with Bezos’ Blue Origin amid rocket capacity crunch",
+    "title_zh": "火箭运力吃紧之际，亚马逊向贝索斯旗下蓝色起源采购120次卫星发射服务。",
+    "time": "2026-12-03 19:11",
+    "src": "CNBC",
+    "summary": "The company already secured 24 launches with Blue Origin, which is working to return its New Glenn rocket to flight afte",
+    "url": "https://www.cnbc.com/2026/12/03/amazon-blue-origin-new-glenn-launches.html"
+  },
+  {
+    "id": 1875,
+    "cat": "科技",
+    "title": "新玩意 257｜少数派的编辑们最近买了啥？",
+    "title_zh": "",
+    "time": "2026-12-03 20:14",
+    "src": "少数派",
+    "summary": "编注：很多读者都会好奇少数派的编辑们到底平时都「买了啥」。我们希望通过「编辑部的新玩意」介绍编辑部成员们最近在用的新奇产品，让他们自己来谈谈这些新玩意的使用体验究竟如何。内容声明：《新玩意》栏目如含有 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/119988"
+  },
+  {
+    "id": 1876,
+    "cat": "科技",
+    "title": "中国游戏市场收入今年预计突破 3700 亿",
+    "title_zh": "",
+    "time": "2026-12-03 18:06",
+    "src": "solidot",
+    "summary": "根据本周二公布的《游戏科技创新发展报告》今年中国游戏市场实际销售收入有望突破 3700 亿元，约为 2008 年的 20 倍。2025 年中国游戏市场实际销售收入 3507.89 亿元，同比增长 7.68%；今年上半年则达到 1884.5",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86067]]>"
+  },
+  {
+    "id": 1877,
+    "cat": "科技",
+    "title": "Steam 11 月发行游戏逾半数使用生成式 AI",
+    "title_zh": "",
+    "time": "2026-12-03 17:41",
+    "src": "solidot",
+    "summary": "Steam 平台在 2026 年 11 月共发布了 6,081 款新游戏，数量几乎三倍于 2025 年 11 月。其中披露使用生成式 AI 的游戏共有 3,374 款，占到了总数的 55.5%。由于 Steam 平台的 AI 披露是自愿性质",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86066]]>"
+  },
+  {
+    "id": 1878,
+    "cat": "科技",
+    "title": "科学家发现能抑制食欲的新物质",
+    "title_zh": "",
+    "time": "2026-12-03 16:58",
+    "src": "solidot",
+    "summary": "肥胖已成为全球性的慢性健康挑战，预计到 2035 年将影响全球超过 25% 的人口。尽管 GLP-1 受体激动剂（如司美格鲁肽）等肽类疗法在控制食欲和体重方面展现出显著效果，但不同患者的治疗反应存在差异，胃肠道不良反应也较为常见。寻找不依赖",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86065]]>"
+  },
+  {
+    "id": 1879,
+    "cat": "科技",
+    "title": "《堡垒之夜》支持 Linux",
+    "title_zh": "",
+    "time": "2026-12-03 16:47",
+    "src": "solidot",
+    "summary": "受益于 Easy Anti-Cheat (EAC) for Linux v2，《堡垒之夜（Fortnite）》开发商 Epic Games 宣布 Windows 版本的游戏通过 Proton 兼容层支持在 Linux 上运行。玩家可以在 L",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86064]]>"
+  },
+  {
+    "id": 1880,
+    "cat": "科技",
+    "title": "OpenAI 基金会拥有 1670 亿美元资产，为美国资产最雄厚的慈善机构",
+    "title_zh": "",
+    "time": "2026-12-03 15:52",
+    "src": "solidot",
+    "summary": "OpenAI 去年完成了公司架构调整，转变为一家营利性公司以方便筹集资金，原来的非营利组织则变成了 OpenAI 基金会，持有营利性公司 26% 的股权。根据 OpenAI 最新的税务申报文件，基金会所持股份的价值约为 1670 亿美元。这",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86063]]>"
+  },
+  {
+    "id": 1881,
+    "cat": "科技",
+    "title": "币安律师通过小额比特币支付向黑客递交法庭命令",
+    "title_zh": "",
+    "time": "2026-12-03 15:05",
+    "src": "solidot",
+    "summary": "币安律师找到了一种方法向没人知道位置的黑客递交法院命令：将其写进比特币区块链。周二早晨，一个比特币地址向 23,000 多个地址发送了小额款项；这些地址全都与 10 月针对币安的一起黑客攻击事件相关，币安被盗走了逾 60 亿美元的加密货币，",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86062]]>"
+  },
+  {
+    "id": 1882,
+    "cat": "科技",
+    "title": "刚刚！微信完美适配 iPhone Duo，终于没有「公摊面积」",
+    "title_zh": "",
+    "time": "2026-12-03 11:58",
+    "src": "爱范儿",
+    "summary": "告别屏幕公摊#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698183?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1883,
+    "cat": "科技",
+    "title": "跨越油电边界，奔驰造出了一套「最适合奔驰车主」的智能系统",
+    "title_zh": "",
+    "time": "2026-12-03 09:31",
+    "src": "爱范儿",
+    "summary": "智能从来不是电动车的专利，也不只有一种标准答案。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698142?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1884,
+    "cat": "科技",
+    "title": "刚刚，OpenAI、Anthropic罕见联手，八大巨头紧急呼吁升级密码体系",
+    "title_zh": "",
+    "time": "2026-12-03 08:05",
+    "src": "爱范儿",
+    "summary": "从 HTTP 全面转向 HTTPS 花了整整十余年时间，留给人类的时间不多了。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698121?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1885,
+    "cat": "财经",
+    "title": "Nvidia’s chips helped train a Chinese satellite’s AI. Then Iran used it to attack the U.S.",
+    "title_zh": "英伟达芯片助中国卫星训练AI 伊朗随后用它攻击美国",
+    "time": "2026-12-03 11:47",
+    "src": "CNBC",
+    "summary": "Nvidia chips were used to train an Iranian-owned satellite's AI, according to documents reviewed by CNBC. The satellite",
+    "url": "https://www.cnbc.com/2026/12/03/nvidia-china-iran-satellite-attack.html"
+  },
+  {
+    "id": 1886,
+    "cat": "财经",
+    "title": "Bitcoin plunges 13% as quantum security worries grow",
+    "title_zh": "量子安全担忧升温 比特币暴跌13%",
+    "time": "2026-12-03 13:13",
+    "src": "CNBC",
+    "summary": "Cryptocurrencies are built on cryptography. The industry has been concerned about advancements in AI or quantum computin",
+    "url": "https://www.cnbc.com/2026/12/03/bitcoin-btc-crypto-quantum-security-risks.html"
+  },
+  {
+    "id": 1887,
+    "cat": "财经",
+    "title": "Tech companies give markets a scare about encryption. What investors need to know",
+    "title_zh": "科技公司加密风波惊扰市场 投资者须知要点",
+    "time": "2026-12-03 13:08",
+    "src": "CNBC",
+    "summary": "A leak from Anthropic is posing theoretical threats to next-gen cryptographic standards",
+    "url": "https://www.cnbc.com/2026/12/02/anthropic-cryptography-post-quantum-security.html"
+  },
+  {
+    "id": 1888,
+    "cat": "财经",
+    "title": "Stock futures decline on Nvidia drop, encryption security concerns: Live updates",
+    "title_zh": "英伟达股价下跌叠加加密安全担忧 股指期货走低【实时更新】",
+    "time": "2026-12-03 13:33",
+    "src": "CNBC",
+    "summary": "Stock futures were lower Thursday, weighed by a decline in Nvidia as well as concerns that artificial intelligence could",
+    "url": "https://www.cnbc.com/2026/12/02/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1889,
+    "cat": "财经",
+    "title": "&apos;Do not ignore this’: Tech giants urge post-quantum encryption after NSA cybersecurity warning",
+    "title_zh": "切勿忽视”：美国安局网络安全警告后 科技巨头力推后量子加密",
+    "time": "2026-12-03 11:46",
+    "src": "CNBC",
+    "summary": "Tech giants issued a call on Thursday for firms to adopt stronger encryption to resist quantum computers after a breakth",
+    "url": "https://www.cnbc.com/2026/12/03/tech-microsoft-anthropic-quantum-crypto-nsa-warning.html"
+  },
+  {
+    "id": 1890,
+    "cat": "财经",
+    "title": "Here are Thursday&apos;s biggest analyst calls: Nvidia, Micron, Apple, Citi, AT&T, Klarna, Chime, UnitedHealth & more",
+    "title_zh": "周四最重磅分析师评级：英伟达、美光、苹果、花旗、AT&T、Klarna、Chime、联合健康等",
+    "time": "2026-12-03 13:23",
+    "src": "CNBC",
+    "summary": "Here are Thursday's biggest calls on Wall Street.",
+    "url": "https://www.cnbc.com/2026/12/03/big-wall-street-calls-with-stocks-like-nvidia.html"
+  },
+  {
+    "id": 1891,
+    "cat": "财经",
+    "title": "Nobel Peace Prize chair removed after unprecedented snub by Norwegian government",
+    "title_zh": "遭挪威政府史无前例冷落 诺贝尔和平奖委员会主席被撤换",
+    "time": "2026-12-03 12:09",
+    "src": "CNBC",
+    "summary": "Norway has ousted the chair of the Nobel Peace Prize committee, Jørgen Watne Frydnes, in an unprecedented move.",
+    "url": "https://www.cnbc.com/2026/12/03/norway-nobel-peace-chair-trump-slammed-prize.html"
+  },
+  {
+    "id": 1892,
+    "cat": "财经",
+    "title": "Hershey to buy protein-bar maker Built for $2.8 billion",
+    "title_zh": "好时28亿美元收购蛋白棒制造商Built",
+    "time": "2026-12-03 12:58",
+    "src": "CNBC",
+    "summary": "Hershey has agreed to buy protein-bar maker Built for $2.8 billion in cash, the chocolate and candy giant said on Thursd",
+    "url": "https://www.cnbc.com/2026/12/03/hershey-to-buy-protein-bar-maker-built-for-2point8-billion.html"
+  },
+  {
+    "id": 1864,
+    "cat": "科技",
+    "title": "Oura Ring 5 体验：一枚替代不了手表的戒指",
+    "title_zh": "",
+    "time": "2026-12-03 12:01",
+    "src": "少数派",
+    "summary": "设备换了一代又一代，真正决定生活走向的，始终还是屏幕之外的我自己。<a href=&#34;https://sspai.com/post/119957&#34; target=&#34;_blank&#34;>查看全文</a>",
+    "url": "https://sspai.com/post/119957"
+  },
+  {
+    "id": 1865,
+    "cat": "科技",
+    "title": "NSA 建议立即转向后量子加密",
+    "title_zh": "",
+    "time": "2026-12-03 13:47",
+    "src": "solidot",
+    "summary": "NSA 发表新闻稿，建议立即加速转向后量子加密技术，否则敏感信息可能面临泄露风险，关键任务系统可能受到干扰。NSA 称，Frontier SI 等公司接触美国政府，披露了目前使用的加密系统的安全问题。现代技术都依赖加密技术去实现安全通信和构",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86060]]>"
+  },
+  {
+    "id": 1866,
+    "cat": "科技",
+    "title": "小行星 Bennu 发现含磷化合物",
+    "title_zh": "",
+    "time": "2026-12-03 13:10",
+    "src": "solidot",
+    "summary": "研究人员在小行星贝努(Bennu)的样本中发现生命分子的关键组成部分——含磷化合物，为其可能形成过程提供了证据。研究结果表明，这些化合物可能是通过贝努行星体上的地质过程形成。含磷化合物常见于地球上的有机分子中，包括ATP(三磷酸腺苷)、DN",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86059]]>"
+  },
+  {
+    "id": 1867,
+    "cat": "科技",
+    "title": "科技爱好者周刊（第 419 期）：机房来了，写字楼走了",
+    "title_zh": "",
+    "time": "2026-11-13 00:08",
+    "src": "阮一峰周刊",
+    "summary": "这里记录每周值得分享的科技内容，周五发布。...",
+    "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-419.html"
+  },
+  {
+    "id": 1868,
+    "cat": "科技",
+    "title": "入职要老板审批，上班是个「e 人」，豆包工作 AI 同事让我们离不开了",
+    "title_zh": "",
+    "time": "2026-12-03 04:41",
+    "src": "爱范儿",
+    "summary": "编辑部的活现在都让它揽下来了#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1698035?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1869,
+    "cat": "科技",
+    "title": "ChatGPT 四岁了，OpenAI 却迎来最糟糕的一年",
+    "title_zh": "",
+    "time": "2026-12-03 01:46",
+    "src": "爱范儿",
+    "summary": "OpenAI 需要再创造一次 ChatGPT#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697716?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1870,
+    "cat": "财经",
+    "title": "&apos;I did not believe Megaspeed was diverting chips to China,&apos; Jensen Huang says ahead of public hearing",
+    "title_zh": "黄仁勋公开听证会前发声：“我不相信Megaspeed将芯片转售至中国",
+    "time": "2026-12-03 03:51",
+    "src": "CNBC",
+    "summary": "Jensen Huang disputed lawmakers' claims about chip diversion by Megaspeed and denied sharing sensitive information with",
+    "url": "https://www.cnbc.com/2026/12/03/jensen-huang-nvidia-congress-testimony.html"
+  },
+  {
+    "id": 1871,
+    "cat": "财经",
+    "title": "Iran threatens to retaliate regionwide if its energy sites are hit",
+    "title_zh": "伊朗威胁：若能源设施遭袭将实施全区域报复",
+    "time": "2026-12-03 05:43",
+    "src": "CNBC",
+    "summary": "Iran threatened to destroy energy infrastructure across the Middle East if Tehran's own facilities were targeted, as cla",
+    "url": "https://www.cnbc.com/2026/12/03/iran-war-trump-hormuz-oil-.html"
+  },
+  {
+    "id": 1872,
+    "cat": "财经",
+    "title": "U.S. lawmakers set to vote on shutting Chinese automakers out of American market",
+    "title_zh": "美国议员拟投票将中国车企挡在美国市场之外",
+    "time": "2026-12-03 05:47",
+    "src": "CNBC",
+    "summary": "The bill, if enacted, would bar Chinese automakers from entering the world's second-largest auto market, as tensions wit",
+    "url": "https://www.cnbc.com/2026/12/03/china-automakers-byd-car-ban-congress-.html"
+  },
+  {
+    "id": 1873,
+    "cat": "财经",
+    "title": "Stock futures mixed after Dow extends gains for a seventh day: Live updates",
+    "title_zh": "道指七连涨 股指期货涨跌不一（实时更新）",
+    "time": "2026-12-03 07:27",
+    "src": "CNBC",
+    "summary": "November's highly anticipated jobs report is due on Friday.",
+    "url": "https://www.cnbc.com/2026/12/02/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1874,
+    "cat": "财经",
+    "title": "Global economy to add 89 million net new jobs by 2032 — but worker skills gap looms",
+    "title_zh": "2032年前全球经济将净增8900万岗位 但劳动者技能缺口隐忧浮现",
+    "time": "2026-12-03 02:44",
+    "src": "CNBC",
+    "summary": "AI will reshape millions of roles by 2032, while 64% of workers may need training to keep pace with changing job demands",
+    "url": "https://www.cnbc.com/2026/12/03/global-economy-jobs-skills-gap.html"
+  },
+  {
+    "id": 1853,
+    "cat": "科技",
+    "title": "派早报：PICO 发布旗舰 MR 头显 Space Pro、富士推出 X-T6 相机等",
+    "title_zh": "",
+    "time": "2026-12-03 07:35",
+    "src": "少数派",
+    "summary": "OpenAI 推出 GPT-6.2 Cyber 网络安全模型、Wine 原生支持 Apple Silicon 等。<a href=&#34;https://sspai.com/post/119930&#34; target=&#34;_bl",
+    "url": "https://sspai.com/post/119930"
+  },
+  {
+    "id": 1854,
+    "cat": "科技",
+    "title": "「豆包版 Vision Pro」发布，能超越苹果吗？",
+    "title_zh": "",
+    "time": "2026-12-03 01:00",
+    "src": "爱范儿",
+    "summary": "戴字节眼镜，看 Seedance 短剧#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697756?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1855,
+    "cat": "科技",
+    "title": "早报｜华为给6.2万人升档涨薪/黄仁勋突然现身GTC大会，回应短暂离职/GTA6获评《时代》年度最佳游戏",
+    "title_zh": "",
+    "time": "2026-12-03 00:08",
+    "src": "爱范儿",
+    "summary": "· 三星否认设备体验部门拟裁员约一万人 · 张雪机车公布员工年货与年终奖，年终奖预计人均 1.5 万元 · 小红书将整治操纵「点点」推荐，涉事品牌可能被限制展示#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时",
+    "url": "https://www.ifanr.com/1697968?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1856,
+    "cat": "财经",
+    "title": "Remembering Warren Buffett: Kevin Warsh, Jamie Dimon and other leaders mourn investing legend: Live updates",
+    "title_zh": "缅怀沃伦·巴菲特：沃什、戴蒙等各界领袖悼念投资传奇——实时更新。",
+    "time": "2026-12-02 20:50",
+    "src": "CNBC",
+    "summary": "Follow live updates on Warren Buffett’s death at 96, tributes to the legendary investor and what comes next for Berkshir",
+    "url": "https://www.cnbc.com/2026/12/01/warren-buffett-death-live-updates.html"
+  },
+  {
+    "id": 1857,
+    "cat": "财经",
+    "title": "Nvidia lawyer Teter testified suspected Chinese spy asked CEO Jensen Huang for job: Meeks",
+    "title_zh": "米克斯：英伟达律师泰特作证称，疑似中国间谍曾向CEO黄仁勋求职。",
+    "time": "2026-12-03 01:23",
+    "src": "CNBC",
+    "summary": "Huang, the embattled CEO of the company at the forefront of the global AI race, is scheduled to publicly testify before",
+    "url": "https://www.cnbc.com/2026/12/02/nvidia-tim-teter-jensen-huang-china-congress.html"
+  },
+  {
+    "id": 1858,
+    "cat": "财经",
+    "title": "Salesforce stock sinks 10% on weak earnings and revenue forecast",
+    "title_zh": "业绩与营收预期疲软，Salesforce股价大跌10%。",
+    "time": "2026-12-02 23:09",
+    "src": "CNBC",
+    "summary": "Salesforce beat on the top and bottom lines but issued a disappointing forecast for the current quarter.",
+    "url": "https://www.cnbc.com/2026/12/02/salesforce-crm-q3-earnings-report-2027.html"
+  },
+  {
+    "id": 1859,
+    "cat": "财经",
+    "title": "Stock futures slide after Dow extends gains for a seventh day: Live updates",
+    "title_zh": "道指七连涨后，美股期货走低——实时更新。",
+    "time": "2026-12-03 00:59",
+    "src": "CNBC",
+    "summary": "November's highly anticipated jobs report is due on Friday.",
+    "url": "https://www.cnbc.com/2026/12/02/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1860,
+    "cat": "财经",
+    "title": "Lutnick says he’s OK with public Senate hearing on Dec. 17: ‘I have nothing to hide’",
+    "title_zh": "卢特尼克：不介意12月17日参议院公开听证会，“我无可隐瞒”。",
+    "time": "2026-12-02 23:16",
+    "src": "CNBC",
+    "summary": "Commerce Secretary Howard Lutnick is scheduled to appear before the Senate banking committee Dec. 17 about Nvidia chip e",
+    "url": "https://www.cnbc.com/2026/12/02/howard-lutnick-nvidia-china-senate-banking.html"
+  },
+  {
+    "id": 1861,
+    "cat": "财经",
+    "title": "Sandisk has fallen hard. Here&apos;s why I&apos;m betting on a bounce",
+    "title_zh": "闪迪股价重挫，我为何押注其反弹。",
+    "time": "2026-12-02 20:06",
+    "src": "CNBC",
+    "summary": "Sandisk shares have fallen more than 70% from their June peak, but signs of improving momentum suggest the stock could b",
+    "url": "https://www.cnbc.com/2026/12/02/sandisk-has-fallen-hard-heres-why-im-betting-on-a-bounce.html"
+  },
+  {
+    "id": 1862,
+    "cat": "财经",
+    "title": "Trump administration proposes first definition for ultraprocessed foods, new school lunch rules",
+    "title_zh": "特朗普政府拟首次定义“超加工食品”，并出台校餐新规。",
+    "time": "2026-12-03 00:39",
+    "src": "CNBC",
+    "summary": "HHS and USDA proposed the first uniform federal research definition for ultraprocessed food.",
+    "url": "https://www.cnbc.com/2026/12/02/ultraprocessed-foods-federal-definition.html"
+  },
+  {
+    "id": 1863,
+    "cat": "财经",
+    "title": "Warren, Wyden question whether Nvidia changed accounting practices to hide suspect chip sales",
+    "title_zh": "沃伦、怀登质疑英伟达是否更改会计做法以掩盖可疑芯片销售。",
+    "time": "2026-12-02 20:08",
+    "src": "CNBC",
+    "summary": "Sens. Elizabeth Warren and Ron Wyden are questioning whether Nvidia changed its accounting practices to conceal chip sal",
+    "url": "https://www.cnbc.com/2026/12/02/warren-wyden-nvidia-accounting-china-chip-smuggling.html"
+  },
+  {
+    "id": 1848,
+    "cat": "科技",
+    "title": "玩家在 Steam 上减少原价购买游戏",
+    "title_zh": "",
+    "time": "2026-12-03 00:49",
+    "src": "solidot",
+    "summary": "对 1500 名美国和英国 Steam 玩家的调查显示，逾三分之二玩家会为了省钱在第三方商店购买游戏，近半数人购买原价游戏数量少于去年。不断上涨的成本促使玩家减少在 Steam 平台上的直接消费，56% 的玩家表示更低的价格是选择其它平台的",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86058]]>"
+  },
+  {
+    "id": 1849,
+    "cat": "科技",
+    "title": "全球暖化让当前超强厄尔尼诺事件的发生频率六倍于工业化前",
+    "title_zh": "",
+    "time": "2026-12-02 23:21",
+    "src": "solidot",
+    "summary": "根据发表在《Environmental Research Letters》期刊上的一项研究，全球暖化让当前超强厄尔尼诺事件的发生频率六倍于工业化前，强度也显著加强。研究人员指出，厄尔尼诺现象已存数百万年，但由于人类的活动它们正在加剧。正在发",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86057]]>"
+  },
+  {
+    "id": 1850,
+    "cat": "科技",
+    "title": "教师在帮助学生解难题上优于 AI",
+    "title_zh": "",
+    "time": "2026-12-02 22:58",
+    "src": "solidot",
+    "summary": "一项研究显示，人类教师在帮助学生解数学难题上优于 AI 工具。参与研究的学生年龄在 16-18 岁之间，来自一所英国的高中后两年制学院（sixth-form college），他们被要求在 20 分钟内完成一系列高难度数学题——问题难度特意",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86056]]>"
+  },
+  {
+    "id": 1851,
+    "cat": "科技",
+    "title": "在 Steam 取消明年 2 月的新品节后，独立游戏商店 itch.io 宣布举办自己的新品节",
+    "title_zh": "",
+    "time": "2026-12-02 21:08",
+    "src": "solidot",
+    "summary": "在 Steam 宣布取消明年 2 月的新品节后，独立游戏商店 itch.io 宣布举办自己的新品节。itch.io 允许开发者使用生成式 AI，但其平台的内容筛选机制比 Steam 更完善，允许玩家过滤掉此类内容。itch.io 的新品节将",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86055]]>"
+  },
+  {
+    "id": 1852,
+    "cat": "科技",
+    "title": "13% 的肺癌患者从未吸过烟",
+    "title_zh": "",
+    "time": "2026-12-02 20:47",
+    "src": "solidot",
+    "summary": "对美国 2023 年新确诊的 18 岁及以上肺癌成年患者的分析显示，13% 的患者从未吸过烟。2023 年有 106,029 名患者新确诊肺癌，平均年龄 69.1 岁，女性 54,514 人，男性 51,515 人，西裔 4,583 人，非",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86054]]>"
+  },
+  {
+    "id": 1838,
+    "cat": "科技",
+    "title": "一日一技｜在 Windows 11 上手动启用新版搜索和运行对话框",
+    "title_zh": "",
+    "time": "2026-12-02 17:31",
+    "src": "少数派",
+    "summary": "告新版运行对话框和新版搜索即将推送，但如果你不打算等……<a href=&#34;https://sspai.com/post/119918&#34; target=&#34;_blank&#34;>查看全文</a>",
+    "url": "https://sspai.com/post/119918"
+  },
+  {
+    "id": 1839,
+    "cat": "科技",
+    "title": "入门到精通：从今天开始成为感冒专家",
+    "title_zh": "",
+    "time": "2026-12-02 14:55",
+    "src": "少数派",
+    "summary": "感冒，这个看似微不足道的小病，似乎却成了人类和疾病斗争的缩影。<a href=&#34;https://sspai.com/post/84574&#34; target=&#34;_blank&#34;>查看全文</a>",
+    "url": "https://sspai.com/post/84574"
+  },
+  {
+    "id": 1840,
+    "cat": "科技",
+    "title": "2026 年美国人口预计历史上首次减少",
+    "title_zh": "",
+    "time": "2026-12-02 18:37",
+    "src": "solidot",
+    "summary": "美国在 2026 年很可能出现史上首次人口萎缩。受特朗普移民政策的影响，人口转折点将比以前预测的提前数十年到来。2023 年美国人口普查局曾预测，美国人口要到 2081 年才会开始萎缩。根据美国企业研究所和布鲁金斯学会对人口流动的最新分析，",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86053]]>"
+  },
+  {
+    "id": 1841,
+    "cat": "科技",
+    "title": "11 月成为有记录以来首个升温突破 2℃ 的月份",
+    "title_zh": "",
+    "time": "2026-12-02 17:35",
+    "src": "solidot",
+    "summary": "欧盟哥白尼气候变化服务中心（C3S）的数据显示，11 月 1 日至 29 日全球平均地表气温比工业化前水平高 2.05℃，使该月成为首个全球平均气温较工业化前水平高出 2℃ 的月份。11 月连续 11 天气温都比工业化前水平高 2℃，其中",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86052]]>"
+  },
+  {
+    "id": 1842,
+    "cat": "科技",
+    "title": "Steam 用户中使用 Linux 比例达到 4.18%",
+    "title_zh": "",
+    "time": "2026-12-02 16:45",
+    "src": "solidot",
+    "summary": "Valve 公布的 2026 年 11 月 Steam 硬件和软件调查显示，玩家运行的操作系统中 Linux 比例达到了 4.18%，比前一个月增长 0.23%。Windows 操作系统的份额略微降至 93.57%，OSX 占 2.25%。",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86051]]>"
+  },
+  {
+    "id": 1843,
+    "cat": "科技",
+    "title": "亚马逊发布其首个开放权重模型 Ergo",
+    "title_zh": "",
+    "time": "2026-12-02 15:13",
+    "src": "solidot",
+    "summary": "亚马逊发布其首个开放权重模型 Ergo，拥有 1.1 万亿个参数，专为长时程智能体任务设计。它使用的许可证禁止为绕过拒绝响应机制而修改模型权重。Ergo 针对亚马逊自研芯片及其 AI 系统进行了深度优化。当运行在亚马逊的 Trainium3",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86048]]>"
+  },
+  {
+    "id": 1844,
+    "cat": "科技",
+    "title": "以前修图靠手艺，现在还能靠小艺？",
+    "title_zh": "",
+    "time": "2026-12-02 10:06",
+    "src": "爱范儿",
+    "summary": "带上 AI 摄影搭子小艺，开启一天广州街拍。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697741?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1845,
+    "cat": "科技",
+    "title": "密码学要完了，你的密码也要完了｜附防范指南",
+    "title_zh": "",
+    "time": "2026-12-02 09:52",
+    "src": "爱范儿",
+    "summary": "对我们来说，改掉简单密码才是正经事#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697692?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1846,
+    "cat": "科技",
+    "title": "这个 299 美元的「钥匙扣」，可能是明年最有趣的 AI 硬件 &#124; AI 器物志",
+    "title_zh": "",
+    "time": "2026-12-02 09:44",
+    "src": "爱范儿",
+    "summary": "是智能怀表，还是电子宠物？#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697668?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1847,
+    "cat": "科技",
+    "title": "阶跃 Step 5 登场，实测后我发现它专治 AI「雷霆大思考」",
+    "title_zh": "",
+    "time": "2026-12-02 09:01",
+    "src": "爱范儿",
+    "summary": "旗舰模型也要卷能效比#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697546?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1826,
+    "cat": "科技",
+    "title": "久违的金属机身，重回 6 英寸的便携感受：Kindle 2026 体验",
+    "title_zh": "",
+    "time": "2026-12-02 11:37",
+    "src": "少数派",
+    "summary": "2026年，亚马逊对Kindle产品线进行了新一轮更新，包括Kindle、KindlePaperwhite和KindleColorsoft。其中最吸引我的，是Kindle基础产品线新增的32GB铝金属 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/119867"
+  },
+  {
+    "id": 1827,
+    "cat": "科技",
+    "title": "派早报：影石发布 Ace Pro 3、Google 调整 Antigravity 用户条款等",
+    "title_zh": "",
+    "time": "2026-12-02 08:56",
+    "src": "少数派",
+    "summary": "123 云盘调整免费下载流量，Meta 推出 Muse Charm 等。<a href=&#34;https://sspai.com/post/119902&#34; target=&#34;_blank&#34;>查看全文</a>",
+    "url": "https://sspai.com/post/119902"
+  },
+  {
+    "id": 1828,
+    "cat": "科技",
+    "title": "沃伦·巴菲特去世，享年 96 岁",
+    "title_zh": "",
+    "time": "2026-12-02 14:38",
+    "src": "solidot",
+    "summary": "伯克希尔·哈撒韦宣布其最大股东和前 CEO 沃伦·巴菲特（Warren Buffett）于 12 月 1 日去世，享年 96 岁。有奥马哈先知（Oracle of Omaha）之称的巴菲特凭借严谨的长期价值投资理念，积累了逾 1600 亿美",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86047]]>"
+  },
+  {
+    "id": 1829,
+    "cat": "科技",
+    "title": "Michael Caine 爵士去世，享年 93 岁",
+    "title_zh": "",
+    "time": "2026-12-02 13:48",
+    "src": "solidot",
+    "summary": "Michael Caine 爵士周二在伦敦去世，享年 93 岁。他的演艺生涯长达 60 年，出演过 160 部电影，早期的知名电影包括了《猛鹰突击兵团（The Eagle Has Landed）》、《汉娜姐妹（Hannah and Her",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86046]]>"
+  },
+  {
+    "id": 1830,
+    "cat": "科技",
+    "title": "骁龙与野生生物影像年赛合作的第 7 年，我看到了影像创作的自由边界被再一次拓宽了",
+    "title_zh": "",
+    "time": "2026-12-02 04:12",
+    "src": "爱范儿",
+    "summary": "创作者越自由，被记录的生命也就越有可能保持它原本的自由。#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697383?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1831,
+    "cat": "科技",
+    "title": "保时捷纯电 718 即将发布，用上模拟换挡，就能留住老车迷吗？",
+    "title_zh": "",
+    "time": "2026-12-02 02:21",
+    "src": "爱范儿",
+    "summary": "究竟会是美好重现还是东施效颦？#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697178?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1832,
+    "cat": "科技",
+    "title": "「股神」巴菲特去世，享年 96 岁：他用一生证明了长期主义",
+    "title_zh": "",
+    "time": "2026-12-02 01:50",
+    "src": "爱范儿",
+    "summary": "再见，股神#欢迎关注爱范儿官方微信公众号：爱范儿（微信号：ifanr），更多精彩内容第一时间为您奉上。",
+    "url": "https://www.ifanr.com/1697143?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1833,
+    "cat": "财经",
+    "title": "Warren Buffett bet on Japan when few others would. It became a $20 billion triumph",
+    "title_zh": "巴菲特当年力排众议押注日本，如今豪取200亿美元大胜。",
+    "time": "2026-12-02 04:21",
+    "src": "CNBC",
+    "summary": "Berkshire has accumulated paper gains of nearly 130%, excluding dividends, from its investments in five Japanese trading",
+    "url": "https://www.cnbc.com/2026/12/02/warren-buffett-berkshire-japan-trading-houses-.html"
+  },
+  {
+    "id": 1834,
+    "cat": "财经",
+    "title": "Nvidia CEO Jensen Huang had ‘willful blindness’ on chips and national security, Mast says",
+    "title_zh": "马斯特：英伟达CEO黄仁勋在芯片与国家安全问题上“蓄意视而不见”。",
+    "time": "2026-12-02 03:32",
+    "src": "CNBC",
+    "summary": "\"We need to know if Nvidia broke export control laws ... and if the administration turned a blind eye,\" said Rep. Ro Kha",
+    "url": "https://www.cnbc.com/2026/12/01/jensen-huang-had-willful-blindness-on-chips-and-national-security-gop-rep-says-after-nvidia-ceo-testimony.html"
+  },
+  {
+    "id": 1835,
+    "cat": "财经",
+    "title": "S&P 500 futures edge lower after stocks begin December on a positive note: Live updates",
+    "title_zh": "美股12月迎来开门红，标普500期货小幅走低：实时更新。",
+    "time": "2026-12-02 06:53",
+    "src": "CNBC",
+    "summary": "The three major averages rose in Tuesday's trading as stocks linked to artificial intelligence climbed to start the new",
+    "url": "https://www.cnbc.com/2026/12/01/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1836,
+    "cat": "财经",
+    "title": "Senate Democrats move to curb Iran war funds as oil slips past U.S. blockade",
+    "title_zh": "伊朗石油突破美国封锁，参议院民主党人推动限制对伊战争资金。",
+    "time": "2026-12-02 06:43",
+    "src": "CNBC",
+    "summary": "Senate Democrats moved to restrict funding for U.S. military operations against Iran as cargoes continued to slip throug",
+    "url": "https://www.cnbc.com/2026/12/02/iran-trump-hormuz-oil-.html"
+  },
+  {
+    "id": 1837,
+    "cat": "财经",
+    "title": "Senate banking chair ‘prepared to compel’ Lutnick to testify on Nvidia after he backs out",
+    "title_zh": "卢特尼克退出作证后，参议院银行委员会主席称“准备强制传唤”其就英伟达问题作证。",
+    "time": "2026-12-02 04:20",
+    "src": "CNBC",
+    "summary": "Lutnick has come under scrutiny over his handling of Nvidia, which is embroiled in controversy over CEO Jensen Huang's r",
+    "url": "https://www.cnbc.com/2026/12/01/lutnick-senate-testimony-nvidia-huang.html"
+  },
+  {
+    "id": 1819,
+    "cat": "科技",
+    "title": "早报｜巴菲特逝世，享年96岁/「词元」「手搓」领衔十大流行语/追觅否认业务停摆两个月",
+    "title_zh": "",
+    "time": "2026-12-01 23:51",
+    "src": "爱范儿",
+    "summary": "· 力箭一号完成首次海上发射，三颗导航增强卫星入轨 · 11 月车企成绩单：上汽销量近 44 万辆，零跑、小鹏交付创新高 · 小米 18 Fold 涨价 1000 元，起售价调至 11999 元#欢迎关注爱范儿官方微信公众号：爱范儿（微信号",
+    "url": "https://www.ifanr.com/1697104?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign"
+  },
+  {
+    "id": 1820,
+    "cat": "财经",
+    "title": "Warren Buffett, the billionaire sage of investing, dies at age 96",
+    "title_zh": "百亿投资泰斗沃伦·巴菲特逝世，享年96岁",
+    "time": "2026-12-02 01:10",
+    "src": "CNBC",
+    "summary": "An affable tycoon and philanthropist, Warren Buffett became one of the world's richest and most respected investors.",
+    "url": "https://www.cnbc.com/2026/12/01/warren-buffett-dies-at-age-96.html"
+  },
+  {
+    "id": 1821,
+    "cat": "财经",
+    "title": "Warren Buffett was the best investor in history. He taught us all the wonders of the stock market",
+    "title_zh": "巴菲特是史上最伟大的投资者，让世人领略了股市的奇妙",
+    "time": "2026-12-02 01:08",
+    "src": "CNBC",
+    "summary": "Warren Buffett taught generations how to follow \"your dreams to great wealth through the stock market,\" CNBC's Jim Crame",
+    "url": "https://www.cnbc.com/2026/12/01/warren-buffett-dies-jim-cramer-tribute.html"
+  },
+  {
+    "id": 1822,
+    "cat": "财经",
+    "title": "No one will achieve what Warren Buffett did &apos;ever again,&apos; says CNBC&apos;s Mike Santoli",
+    "title_zh": "CNBC的桑托利：巴菲特的投资成就后世无人能及",
+    "time": "2026-12-02 00:16",
+    "src": "CNBC",
+    "summary": "CNBC's Mike Santoli and Becky Quick discuss the impact billionaire Warren Buffett had on Wall Street and American invest",
+    "url": "https://www.cnbc.com/video/2026/12/01/no-one-will-achieve-what-warren-buffett-did-ever-again-says-cnbcs-mike-santoli.html"
+  },
+  {
+    "id": 1823,
+    "cat": "财经",
+    "title": "S&P 500 futures are flat after stocks begin December on a positive note: Live updates",
+    "title_zh": "美股12月开门红，标普500期货持平 | 实时报道",
+    "time": "2026-12-02 01:14",
+    "src": "CNBC",
+    "summary": "The three major averages rose in Tuesday's trading as stocks linked to artificial intelligence climbed to start the new",
+    "url": "https://www.cnbc.com/2026/12/01/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1824,
+    "cat": "财经",
+    "title": "House passes BAAJA permitting bill sought by energy, tech sectors",
+    "title_zh": "美众议院通过能源、科技界力推的BAAJA许可法案",
+    "time": "2026-12-01 23:04",
+    "src": "CNBC",
+    "summary": "The bill is highly sought by the energy and technology industries, whose fortunes are linked by the emergence of artific",
+    "url": "https://www.cnbc.com/2026/12/01/baaja-permitting-bill-house-vote-trump.html"
+  },
+  {
+    "id": 1825,
+    "cat": "财经",
+    "title": "Stocks making the biggest moves Tuesday: Rocket Companies, Okta, MongoDB, Marvell, Asana & more",
+    "title_zh": "周二美股异动股：Rocket Companies、Okta、MongoDB、Marvell、Asana等",
+    "time": "2026-12-01 22:23",
+    "src": "CNBC",
+    "summary": "Follow along as CNBC highlights the big stock market moves of the day.",
+    "url": "https://www.cnbc.com/2026/12/01/stocks-moving-the-most-today-live-updates.html"
+  },
+  {
+    "id": 1809,
+    "cat": "科技",
+    "title": "室内环境富含微塑料和纳米塑料",
+    "title_zh": "",
+    "time": "2026-12-01 22:45",
+    "src": "solidot",
+    "summary": "一个研究团队分析了荷兰 Utrecht 市及周边地区 105 个家庭的灰尘样本，发现室内环境富含微塑料和纳米塑料。负责分析了 208 份灰尘样本的微塑料专家 Barbara Scholz-Böttcher 博士表示，每个人都不可避免会接触室",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86045]]>"
+  },
+  {
+    "id": 1810,
+    "cat": "科技",
+    "title": "猛禽能猎杀重达 20 公斤的成年狒狒",
+    "title_zh": "",
+    "time": "2026-12-01 22:17",
+    "src": "solidot",
+    "summary": "科学家长期认为猛禽无法捕捉大型灵长类动物，但灵长类动物学家在撒哈拉沙漠 Ennedi 高原发现的证据显示，猛禽能猎杀体重超过 20 公斤的成年狒狒。Ennedi 高原生活着被称为 Papio anubis 的狒狒种群。研究团队在悬崖底部发现",
+    "url": "<![CDATA[https://www.solidot.org/story?sid=86044]]>"
+  },
+  {
+    "id": 1811,
+    "cat": "财经",
+    "title": "Amazon releases open-weight AI model as potential China crackdown looms",
+    "title_zh": "",
+    "time": "2026-12-01 17:45",
+    "src": "CNBC",
+    "summary": "The introduction comes weeks after a report said the Trump administration was looking at requiring companies to disclose",
+    "url": "https://www.cnbc.com/2026/12/01/aws-ergo-open-weight-ai-model.html"
+  },
+  {
+    "id": 1812,
+    "cat": "财经",
+    "title": "Nvidia’s Jensen Huang says he didn’t believe Alice Huang was a Chinese spy",
+    "title_zh": "",
+    "time": "2026-12-01 19:11",
+    "src": "CNBC",
+    "summary": "Huang's opening statement came before his closed-door testimony before the heads of the House Foreign Affairs and China",
+    "url": "https://www.cnbc.com/2026/12/01/nvidia-jensen-huang-congress-china-testimony.html"
+  },
+  {
+    "id": 1813,
+    "cat": "财经",
+    "title": "Chuck Schumer elected Senate majority leader over Chris Van Hollen",
+    "title_zh": "",
+    "time": "2026-12-01 19:28",
+    "src": "CNBC",
+    "summary": "Democrats will have a solid majority of 56 seats in the Senate in January as a result of several stunning victories over",
+    "url": "https://www.cnbc.com/2026/12/01/senate-democrats-schumer-van-hollen.html"
+  },
+  {
+    "id": 1814,
+    "cat": "财经",
+    "title": "Trump’s immigration crackdown is slowing the economy and shrinking the population, report says",
+    "title_zh": "",
+    "time": "2026-12-01 19:24",
+    "src": "CNBC",
+    "summary": "U.S. GDP growth will be reduced by about 0.2 percentage points this year as fewer immigrants come to the country and mor",
+    "url": "https://www.cnbc.com/2026/12/01/trump-immigration-gdp-population-growth.html"
+  },
+  {
+    "id": 1815,
+    "cat": "财经",
+    "title": "Regeneron has three growth engines, a $17 billion war chest and a pipeline full of promise",
+    "title_zh": "",
+    "time": "2026-12-01 19:05",
+    "src": "CNBC",
+    "summary": "Regeneron’s Dupixent profits surged as Eylea HD and Libtayo grew. New approvals and pipeline readouts could add potentia",
+    "url": "https://www.cnbc.com/2026/12/01/regeneron-stock-outlook.html"
+  },
+  {
+    "id": 1816,
+    "cat": "财经",
+    "title": "Year-end is approaching. JPMorgan likes these stocks going into 2027",
+    "title_zh": "",
+    "time": "2026-12-01 18:11",
+    "src": "CNBC",
+    "summary": "The Wall Street investment bank shares its equity analysts' top ideas across sectors, including technology, industrials",
+    "url": "https://www.cnbc.com/2026/12/01/year-end-is-approaching-jpmorgan-likes-these-stocks-going-into-2027-.html"
+  },
+  {
+    "id": 1817,
+    "cat": "财经",
+    "title": "Stocks making the biggest moves Tuesday: Bloom Energy, Marvell Technology, Cardinal Health, Nvidia & more",
+    "title_zh": "",
+    "time": "2026-12-01 19:00",
+    "src": "CNBC",
+    "summary": "Follow along as CNBC highlights the big stock market moves of the day.",
+    "url": "https://www.cnbc.com/2026/12/01/stocks-moving-the-most-today-live-updates.html"
+  },
+  {
+    "id": 1818,
+    "cat": "财经",
+    "title": "S&P 500 rises as AI trade kicks off December on a positive note: Live updates",
+    "title_zh": "",
+    "time": "2026-12-01 19:30",
+    "src": "CNBC",
+    "summary": "Markets are looking ahead to data on job openings and manufacturing orders.",
+    "url": "https://www.cnbc.com/2026/11/30/stock-market-today-live-updates.html"
+  },
+  {
+    "id": 1791,
+    "cat": "科技",
+    "title": "社区速递 168｜PITAKA 手机壳、苹果年度打分与双十一退烧",
+    "title_zh": "",
+    "time": "2026-12-01 17:08",
+    "src": "少数派",
+    "summary": "除了首页时间流和侧栏的精选展位，少数派Matrix社区还有很多优秀内容因条件所限无法得到有效曝光，因此我们决定重启Matrix周报，并在此基础上添加更多社区内容、作者投稿新玩意呈现给大家。上周社区速递 ...<a href=&#34;htt",
+    "url": "https://sspai.com/post/119862"
   }
 ]

@@ -13,6 +13,15 @@
 import json
 import urllib.request
 
+
+TOOL_META = {
+    'capability': ['ai', 'network'],
+    'risk': 'medium',
+    'rw': 'x',
+    'idempotent': False,
+    'scope': '本机 zf_vision_toolkit 服务(127.0.0.1:8765)转发调用',
+}
+
 TOOL_NAME = 'zf_toolkit'
 
 TOOL_SERVER = 'http://127.0.0.1:8765/call'

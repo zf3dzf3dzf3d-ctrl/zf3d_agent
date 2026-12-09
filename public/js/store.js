@@ -68,21 +68,50 @@ var Store = {
                     if (i >= 0) remaining.splice(i, 1);
                 }).catch(function() {});
             })).then(function() {
-                if (remaining.length) {
-                    try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(remaining)); } catch (e) {}
-                } else {
-                    try { localStorage.removeItem('zf_pending_node_deletes'); } catch (e) {}
-                }
+                // 【fix3#172】关键区加锁：重写/清空与 chatbox 写侧同键互斥，防双窗覆盖
+                var _writeBack = function() {
+                    if (remaining.length) {
+                        try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(remaining)); } catch (e) {}
+                    } else {
+                        try { localStorage.removeItem('zf_pending_node_deletes'); } catch (e) {}
+                    }
+                };
+                var _lockIt = (navigator.locks && navigator.locks.request)
+                    ? navigator.locks.request('zf_pending_node_deletes', function() {
+                        // 【fix3#172】写回在锁回调内同步完成：锁在回调返回的 promise resolve 后才释放
+                        // （此前写在 .then() 锁外 = 锁空转，双窗竞态未真正互斥）
+                        _writeBack();
+                        return Promise.resolve();
+                    })
+                    : _writeBack();
                 // 二次核对：1.5s 后查残留，仍有则重新挂起（覆盖假阳性/晚就绪场景）
                 setTimeout(function() {
                     DB.getNodes().then(function(res) {
                         var ids = (res && res.ok && Array.isArray(res.data)) ? res.data.map(function(n) { return n.id; }) : [];
                         var still = pend.filter(function(id) { return ids.indexOf(id) >= 0; });
                         if (still.length) {
-                            try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(still)); } catch (e) {}
+                            // 【fix3#172】重挂同键加锁，防与 chatbox 写侧并发覆盖
+                            var _relock = (navigator.locks && navigator.locks.request)
+                                ? navigator.locks.request('zf_pending_node_deletes', function() {
+                                    try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(still)); } catch (e) {}
+                                    return Promise.resolve();
+                                })
+                                : (function() {
+                                    try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(still)); } catch (e) {}
+                                    return Promise.resolve();
+                                })();
                         }
                     }).catch(function() {
-                        try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(pend)); } catch (e) {}
+                        // 【fix3#172】兜底重挂同键加锁
+                        var _flock = (navigator.locks && navigator.locks.request)
+                            ? navigator.locks.request('zf_pending_node_deletes', function() {
+                                try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(pend)); } catch (e) {}
+                                return Promise.resolve();
+                            })
+                            : (function() {
+                                try { localStorage.setItem('zf_pending_node_deletes', JSON.stringify(pend)); } catch (e) {}
+                                return Promise.resolve();
+                            })();
                     });
                 }, 1500);
             });
@@ -145,7 +174,7 @@ var Store = {
             try { _closedList = JSON.parse(localStorage.getItem('zf3d_closed_chats') || '{}'); } catch (eCL) { _closedList = {}; }
             nodes = nodes.filter(function(node) {
                 if (_closedList[node.id]) {
-                    console.log('[Store] skip closed node:', node.id);
+                    console.debug('[Store] skip closed node:', node.id);
                     /* 顺手补删 DB 残留（静默，不阻塞恢复） */
                     try { if (typeof DB !== 'undefined' && DB.deleteNode) DB.deleteNode(node.id).catch(function() {}); } catch (eD) {}
                     return false;
@@ -669,7 +698,7 @@ var Store = {
                 });
             }).then(function(r) {
                 if (!r || !r.ok) console.warn('[Store] sync api_keys.json failed');
-                else console.log('[Store] sync api_keys.json ok:', name);
+                else console.debug('[Store] sync api_keys.json ok:', name);
             }).catch(function(e) {
                 console.warn('[Store] sync api_keys.json failed:', e);
             });

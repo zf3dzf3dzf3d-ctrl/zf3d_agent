@@ -7,9 +7,14 @@ POST /api/batch-ask
   - 并发闸门：同时处于 pending 状态的批次条数上限 MAX_ACTIVE=5（裁决：死锁前科，保守起步）
   - 失败隔离：单条入队失败不影响其余，逐条返回状态
   - 单批上限 200 条（防误粘贴超大文本）
-  ⚠ 已知脆弱点（代码师收口C6，暂缓重构）：并发闸门按 value JSON 字符串
-    LIKE '%"status": "pending"%' 计数，依赖 json.dumps 默认空格格式；
-    序列化参数一变即漏计。上线验证后立项改为解析 JSON 精确计数。
+  【显式限额 2026-12-01】对齐 PDF 檄文指控①（无声裁单）：超上限/空白的条目不再
+    静默切片丢弃，全部记入 rejected 清单随响应返回（附录 I.5 推翻条件①——
+    "入口返回所有被拒业务 ID，silent truncation becomes an explicit limit"）。
+    窗位清单超 MAX_ACTIVE 同样返回 windows_dropped 计数，不再无声。
+  【账本精确化 2026-12-01】并发闸门 pending 计数由 LIKE 字符串匹配改为 JSON
+    解析精确计数（旧法依赖 json.dumps 默认空格格式，序列化参数一变即漏计，
+    原文档挂账的已知脆弱点，本次清账）；/status 批次归属同理按 JSON 字段
+    精确匹配（旧 LIKE 子串会被正文恰好含 batch_id 的无关行误计）。
 
 POST /api/batch-ask/status
   body: {batch_id}
@@ -47,22 +52,40 @@ def _post_batch_ask(handler, path, parsed):
     if not isinstance(questions, list) or not questions:
         handler._send_json({'ok': False, 'error': 'questions 必须为非空数组'}, 400)
         return
-    questions = [str(q).strip() for q in questions if str(q).strip()][:MAX_BATCH]
-    if not questions:
-        handler._send_json({'ok': False, 'error': 'questions 全部为空'}, 400)
+    # 【显式限额 2026-12-01】清洗留痕：空白→rejected(empty_after_trim)，
+    # 超 MAX_BATCH→rejected(batch_limit)。不再静默切片 [:MAX_BATCH]——
+    # 每一项业务编号要么被受理，要么拿到带原因的拒收凭据（可据此补发）。
+    cleaned, rejected = [], []
+    for idx, q in enumerate(questions):
+        s = str(q).strip()
+        if not s:
+            rejected.append({'index': idx, 'reason': 'empty_after_trim'})
+        elif len(cleaned) >= MAX_BATCH:
+            rejected.append({'index': idx, 'reason': 'batch_limit', 'limit': MAX_BATCH})
+        else:
+            cleaned.append(s)
+    if not cleaned:
+        handler._send_json({'ok': False, 'error': 'questions 全部为空',
+                            'rejected': rejected, 'rejected_count': len(rejected)}, 400)
         return
+    questions = cleaned
 
-    # 并发闸门：统计当前 monitor_queue 中 pending 条数
+    # 并发闸门：统计当前 monitor_queue 中 pending 条数（JSON 解析精确计数，
+    # 不再依赖 '"status": "pending"' 字面量格式）
     try:
         conn = _get_db()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM app_data WHERE category=? AND value LIKE '%\"status\": \"pending\"%'",
-                        (CATEGORY,))
-            row = cur.fetchone()
+            cur.execute('SELECT value FROM app_data WHERE category=?', (CATEGORY,))
+            active = 0
+            for (v,) in cur.fetchall():
+                try:
+                    if json.loads(v).get('status') == 'pending':
+                        active += 1
+                except Exception:
+                    continue
         finally:
             conn.close()
-        active = int(row[0] if row else 0)
     except Exception:
         traceback.print_exc()
         handler._send_json({'ok': False, 'error': '服务器内部错误（详情见服务端日志）'}, 500)
@@ -73,9 +96,11 @@ def _post_batch_ask(handler, path, parsed):
                            'error': '队列积压 %d 条，超过闸门，请稍后再试' % active}, 429)
         return
 
-    # 分配窗位：轮转分给 ≤MAX_ACTIVE 个 chat_id（前端传入或默认 batch_w1..w5）
-    chat_ids = body.get('chat_ids') or []
-    chat_ids = [str(c) for c in chat_ids if str(c)][:MAX_ACTIVE] or \
+    # 分配窗位：轮转分给 ≤MAX_ACTIVE 个 chat_id（前端传入或默认 batch_w1..w5）；
+    # 超出窗位的清单不再无声丢弃，返回 windows_dropped 计数。
+    raw_chat_ids = [str(c) for c in (body.get('chat_ids') or []) if str(c)]
+    windows_dropped = max(0, len(raw_chat_ids) - MAX_ACTIVE)
+    chat_ids = raw_chat_ids[:MAX_ACTIVE] or \
         ['batch_w%d' % (i + 1) for i in range(MAX_ACTIVE)]
 
     with _batch_lock:
@@ -117,7 +142,11 @@ def _post_batch_ask(handler, path, parsed):
     handler._send_json({'ok': True, 'batch_id': batch_id,
                        'total': len(questions), 'queued': ok_n,
                        'failed': len(questions) - ok_n,
-                       'windows': chat_ids, 'items': items})
+                       'rejected': rejected,            # 显式拒收清单（业务编号+原因）
+                       'rejected_count': len(rejected),
+                       'windows': chat_ids,
+                       'windows_dropped': windows_dropped,
+                       'items': items})
 
 
 @route_post('/api/batch-ask/status')
@@ -135,9 +164,10 @@ def _post_batch_ask_status(handler, path, parsed):
         conn = _get_db()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT key, value FROM app_data WHERE category=? AND value LIKE ? ORDER BY key",
-                        (CATEGORY, '%' + batch_id + '%'))
-            rows = cur.fetchall()
+            # 【账本精确化 2026-12-01】批次归属按 JSON 字段精确匹配；
+            # 旧 LIKE '%batch_id%' 子串匹配会把消息正文恰好含该串的无关行误计。
+            cur.execute('SELECT key, value FROM app_data WHERE category=? ORDER BY key', (CATEGORY,))
+            raw_rows = cur.fetchall()
         finally:
             conn.close()
     except Exception:
@@ -145,14 +175,16 @@ def _post_batch_ask_status(handler, path, parsed):
         handler._send_json({'ok': False, 'error': '服务器内部错误（详情见服务端日志）'}, 500)
         return
     items = []
-    for k, v in rows:
+    for k, v in raw_rows:
         try:
             d = json.loads(v)
-            items.append({'key': k, 'chat_id': d.get('chat_id'),
-                          'message': (d.get('message') or '')[:80],
-                          'status': d.get('status'), 'ts': d.get('timestamp')})
         except Exception:
             continue
+        if d.get('batch_id') != batch_id:
+            continue
+        items.append({'key': k, 'chat_id': d.get('chat_id'),
+                      'message': (d.get('message') or '')[:80],
+                      'status': d.get('status'), 'ts': d.get('timestamp')})
     handler._send_json({'ok': True, 'batch_id': batch_id,
                        'total': len(items),
                        'pending': sum(1 for i in items if i.get('status') == 'pending'),

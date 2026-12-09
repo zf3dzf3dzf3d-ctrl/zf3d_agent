@@ -1,18 +1,45 @@
 {
- "spec": 1,
- "type": "tool",
- "entry": {
-  "py": "main.py"
- },
- "capabilities": [
-  "http.route",
-  "log.write"
- ],
- "depends": [],
- "zfVersion": ">=6.0.0",
- "id": "route.music",
- "name": "i音乐域路由（T2.4 批量·自包含域）",
- "provides": "route_music",
- "description": "T2.4 批量（策划案v4）：i音乐域自包含域逐字节插件化，源=domain_music.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
- "version": "1.0.0"
+  "spec": 3,
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "zfVersion": ">=6.0.0",
+  "id": "route.music",
+  "name": "i音乐域路由（T2.4 批量·自包含域）",
+  "provides": "route_music",
+  "description": "T2.4 批量（策划案v4）：i音乐域自包含域逐字节插件化，源=domain_music.py（含 __file__ 重指适配）；禁用经注册栈回栈恢复静态接线",
+  "version": "1.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "http-routes",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "resources": {
+    "fs": {
+      "mode": "rw",
+      "paths": [
+        "plugins/route.music/**"
+      ]
+    }
+  },
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:8b08ecd241377e50055dc2bac9842ebb3f561ad487920e1c3976c2af9bfe1575",
+    "sig": "cxOdrFNA/fRKsxDchBTP2UdjAWcVvSjNAM5fxB7gIv3XOk3T7z35JxPSo3z5a0pgSIDARDGaKkJKcCo3GMCzBw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "log.write"
+  ]
 }

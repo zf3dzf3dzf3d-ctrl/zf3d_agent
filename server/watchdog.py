@@ -108,7 +108,9 @@ def log(msg):
             os.rename(LOG_FILE, old)
         with open(LOG_FILE, 'a', encoding='utf-8') as f:
             f.write(line + '\n')
-    except Exception:
+    except OSError:
+        # 【except治理 2026-12-06】正当静默：主通道 zf_log.info 已在上方留痕，
+        # 仅文件副通道(轮转/写盘)失败，静默不影响可观测性
         pass
 
 def read_recent_logs(n=30):
@@ -245,7 +247,7 @@ def tail_file(path, max_bytes=8000, max_lines=40):
     except Exception as e:
         return '(读取失败: %s)' % e
 
-STDOUT_LOG = os.path.join(SERVER_DIR, 'server_stdout.log')
+STDOUT_LOG = os.path.join(SERVER_DIR, 'logs', 'server_stdout.log')  # 治理20261206：日志统一入 logs/
 
 def check_server():
     """检查服务器健康状态"""
@@ -334,18 +336,40 @@ RESTART_WINDOW = 3600
 HEARTBEAT_FILE = os.path.join(BASE_DIR, 'server', '.watchdog_heartbeat')
 
 def _load_restart_state():
+    _default = {'fails': [], 'backoff_until': 0}
     try:
         with open(RESTART_STATE_FILE, 'r', encoding='utf-8-sig') as f:
-            return json.load(f)
-    except Exception:
-        return {'fails': [], 'backoff_until': 0}
+            data = json.load(f)
+        # 【形状校验 2026-12-06 alpha·故障注入测试驱动】JSON 合法但形状错（如 fails="xx"）
+        # 会让 restart_allowed 的 float(t) 崩掉主循环——单点入口校验形状，错误即降级
+        if not isinstance(data, dict):
+            raise ValueError('restart state 不是 dict')
+        if not isinstance(data.get('fails'), list):
+            raise ValueError('fails 字段不是 list')
+        # 【绕过修复 2026-12-06 bravo fail票】list 级校验可被 fails=["xx"] 元素级穿透：
+        # L375 float(t) 对字符串元素抛 ValueError，且 main() L619 调用点无 try 保护→杀主循环。
+        # 元素级校验根治：不合法即整体降级默认，保证下游 float(t) 全输入路径安全。
+        # （外部假设下限：fails 元素必须可 float()；非数值 t 也在 float(t) 处崩，同点拦住）
+        if any(not isinstance(t, (int, float)) for t in data.get('fails')):
+            raise ValueError('fails 含非数值元素')
+        if not isinstance(data.get('backoff_until', 0), (int, float)):
+            raise ValueError('backoff_until 不是数值')
+        return data
+    except FileNotFoundError:
+        return _default  # 首次运行无状态文件，属正常
+    except (OSError, ValueError) as e:
+        # 【except治理 2026-12-06】JSONDecodeError⊂ValueError；状态损坏/形状错必须留痕，
+        # 否则重启风暴保护悄然失效（fail-loud）
+        zf_log.warning('[WATCHDOG] 重启状态文件读取失败，按默认处理: %s' % e)
+        return _default
 
 def _save_restart_state(st):
     try:
         with open(RESTART_STATE_FILE, 'w', encoding='utf-8') as f:
             json.dump(st, f)
-    except Exception:
-        pass
+    except OSError as e:
+        # 【except治理 2026-12-06】写失败=失败记忆丢失，可能引发重启风暴，必须留痕
+        zf_log.warning('[WATCHDOG] 重启状态文件写入失败: %s' % e)
 
 def restart_allowed():
     """v5.3 重启风暴保护。返回 (是否允许重启, 原因)"""
@@ -384,14 +408,20 @@ def kill_stale_server():
             log(f'[WATCHDOG] PID={pid} 命令行不含本项目 server.py，跳过清理（疑似PID复用）')
             return
         if sys.platform == 'win32':
-            subprocess.run(['taskkill', '/F', '/PID', str(pid)],
+            # [B-08 修复 2026-12-03] 加 /T 树杀：server.py 会派生路由实例/Playwright 子进程，
+            # 只杀父 PID 会留孤儿进程堆占端口与内存（审计报告 B-08）。
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)],
                            capture_output=True, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         else:
             subprocess.run(['kill', '-9', str(pid)], capture_output=True, timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         log('[WATCHDOG] 已清理残留旧进程 PID=%d' % pid)
         time.sleep(2)
-    except Exception:
+    except FileNotFoundError:
         pass  # PID 文件缺失/进程已退出，属正常
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        # 【except治理 2026-12-06】int(PID)失败=ValueError、taskkill超时=TimeoutExpired；
+        # 留痕便于排查残留为何未清
+        log('[WATCHDOG] 清理残留进程异常(跳过继续): %s' % e)
 
 def _pid_is_our_server(pid):
     """v5.3.1 检查 PID 对应进程的命令行是否含 server.py（本项目服务器标识）"""
@@ -414,8 +444,8 @@ def _pid_is_our_server(pid):
             cmdline = ' '.join(parts)
             try:
                 exe = os.path.realpath(os.readlink(f'/proc/{pid}/exe'))
-            except Exception:
-                exe = parts[0] if parts else ''
+            except OSError:
+                exe = parts[0] if parts else ''  # 【except治理】readlink 失败(进程已退出)只可能是 OSError
         low = cmdline.lower()
         # v5.3.2 强校验，排除同机其他项目同名 server.py 被误杀：
         # ①命令行含本项目完整 server.py 路径；②由本项目自带解释器启动且脚本名为 server.py
@@ -437,15 +467,20 @@ def _pid_is_our_server(pid):
             except (ValueError, TypeError):
                 pass  # 跨盘符等无法比较的场景，不算命中
         return False
-    except Exception:
-        return False  # 查询失败（进程已退出等）视为不属于我们，不执行 kill
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        # 【except治理 2026-12-06】查询失败（进程已退出/超时等）视为不属于我们；
+        # 宁可漏杀不可误杀，fail-safe 方向不变，类型收窄
+        return False
 
 def _load_stall_seen():
     """读取已通知过的停滞票据记录（去重，防止每轮巡检重复注入）"""
     try:
         with open(STALL_SEEN_FILE, 'r', encoding='utf-8-sig') as f:
             return json.load(f)
-    except Exception:
+    except FileNotFoundError:
+        return {}  # 首次运行无记录文件，属正常
+    except (OSError, ValueError):
+        # 【except治理 2026-12-06】损坏按空处理：仅影响提醒去重(最多重复提醒一次)，不伤主流程
         return {}
 
 def _save_stall_seen(seen):
@@ -458,12 +493,13 @@ def _save_stall_seen(seen):
                 ts = time.mktime(time.strptime(str(v), '%Y-%m-%d %H:%M:%S'))
                 if now - ts < 86400:
                     cleaned[k] = v
-            except Exception:
-                cleaned[k] = v  # 格式异常的保留，避免误删
+            except (ValueError, TypeError):
+                cleaned[k] = v  # 【except治理】strptime 解析失败的保留，避免误删
         with open(STALL_SEEN_FILE, 'w', encoding='utf-8') as f:
             json.dump(cleaned, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    except OSError as e:
+        # 【except治理 2026-12-06】写失败→去重失效(最多重复提醒)，留痕不阻断
+        zf_log.warning('[WATCHDOG] 停滞提醒记录写入失败: %s' % e)
 
 # v5.2 工具停滞检测（用户定规矩）：
 #   只有「真正在运行（闸门 state=running）但工具长期停滞」的票据才允许守卫开启；
@@ -542,8 +578,8 @@ def main():
     try:
         with open(HEARTBEAT_FILE, 'w', encoding='utf-8') as f:
             f.write(time.strftime('%Y-%m-%d %H:%M:%S'))
-    except Exception:
-        pass
+    except OSError:
+        pass  # 【except治理】心跳写盘失败不阻断巡检，下轮重写；巡检日志可判断存活
 
     # 1. 检查服务器
     ok, info = check_server()
@@ -574,8 +610,8 @@ def main():
                 # 报告损坏，删除
                 try:
                     os.remove(CRASH_FLAG)
-                except Exception:
-                    pass
+                except OSError:
+                    pass  # 【except治理】删不掉则下轮重试；仅文件类失败，不影响主流程
     else:
         error_msg = info.get('error', '未知')
         log(f'[WATCHDOG] ❌ 服务器异常: {error_msg}')
@@ -595,8 +631,8 @@ def main():
                 # v5.3 修复：通知成功立即清除报告，避免滞留/被下轮覆盖
                 try:
                     os.remove(CRASH_FLAG)
-                except Exception:
-                    pass
+                except OSError:
+                    pass  # 【except治理】删不掉则下轮重试；仅文件类失败，不影响主流程
         else:
             log('[WATCHDOG] ❌ 服务器重启失败，崩溃报告已保存等待下次重试')
     

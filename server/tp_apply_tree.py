@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-import io
+import io, os
 
 from util_log import get_logger
 
 log = get_logger('tp_apply_tree')
-ROOT = r'E:\朱峰智能体无限\朱峰社区智能体无限_6.0.0'
-P = ROOT + r'\public\js\app-taskpanel.js'
+# 【盘符治理 2026-12-05 alpha】旧版指向 6.0.0 旧安装的文件补丁脚本，改为本项目相对路径
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+P = os.path.join(ROOT, 'public', 'js', 'app-taskpanel.js')
 
 s = io.open(P, encoding='utf-8', errors='replace').read()
 

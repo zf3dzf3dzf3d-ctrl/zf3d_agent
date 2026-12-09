@@ -5,11 +5,24 @@ GET  /api/iapp/activity -> AI/前端查询最近活动 ?limit=N
 存储：server/data/iapp_events.json（上限200条滚动，.bak 备份，线程锁）
 隐私红线：只存「App名 + 动作 + 标题」，不存播放进度/内容正文。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import json
 import os
 import threading
 import time
 
+from util_log import get_logger
+
+log = get_logger('iappevent')
 _iappe_lock = threading.Lock()
 MAX_EVENTS = 200
 
@@ -38,8 +51,8 @@ class MixinIappEvent:
                     old = f.read()
                 with open(path + '.bak', 'w', encoding='utf-8') as f:
                     f.write(old)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_iappevent.py:L41", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(events, f, ensure_ascii=False)
 
@@ -131,8 +144,8 @@ class MixinIappEvent:
         try:
             with open(os.path.normpath(self._iappcmd_path()), 'w', encoding='utf-8') as f:
                 json.dump(cmds, f, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_iappevent.py:L134", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_iapp_cmd_post(self, qs=None, body=None):
         b = body or {}

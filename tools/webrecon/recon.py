@@ -18,6 +18,26 @@ urllib3.disable_warnings()
 
 USER_AGENT = "WebRecon/1.0 (authorized security assessment)"
 TIMEOUT = 10
+
+
+def _tls_verify_for(url: str) -> bool:
+    """【fix4 F-15 2026-12-05】TLS 校验默认严格（原三处硬编码 verify=False 属自签豁免，
+    致 S6 门禁'grep verify=False 须 0 命中'与现实脱节）；确需自签豁免的站点配置
+    private/config/tls_insecure_whitelist.json（{"tls_insecure_all": false, "hosts": [...]}，
+    ivideo_stream fix3#145 同款机制，默认全关）。白名单缺失/损坏按严格校验处理（fail-secure）。"""
+    import os as _os
+    try:
+        from urllib.parse import urlsplit as _split
+        host = (_split(url).hostname or '').lower()
+        _wl_path = _os.path.normpath(_os.path.join(_os.path.dirname(_os.path.dirname(
+            _os.path.dirname(_os.path.abspath(__file__)))), 'private', 'config', 'tls_insecure_whitelist.json'))
+        with open(_wl_path, 'r', encoding='utf-8-sig') as _f:
+            _d = _f and json.load(_f) or {}
+        if host and ((bool(_d.get('tls_insecure_all'))) or host in {str(h).lower() for h in (_d.get('hosts') or [])}):
+            return False
+    except Exception:
+        pass  # 白名单文件缺失/损坏 → 默认严格校验
+    return True
 SENSITIVE_PATHS = [
     "robots.txt", "sitemap.xml", ".env", ".git/HEAD", "backup.zip",
     "admin/", "phpinfo.php", ".DS_Store", "config.php.bak", "web.config",
@@ -49,6 +69,44 @@ def _session() -> requests.Session:
     s.headers.update({"User-Agent": USER_AGENT})
     return s
 
+
+def _egress_allow(url: str) -> bool:
+    """出域统一闸口薄壳（requests.Session 体系适用，红线6/2a）：
+    kill_switch + egress_gate 双闸，任一拒绝或不可用即 False（fail-closed，绝不降级直连）。
+    Session 无法复用 gated_urlopen（那会真发请求），故只做闸判定，请求仍由 Session 发起。"""
+    import os as _os, sys as _sys
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    _root = _here
+    for _ in range(4):
+        if _os.path.isdir(_os.path.join(_root, "server")):
+            break
+        _root = _os.path.dirname(_root)
+    _srv = _os.path.join(_root, "server")
+    for _p in (_root, _srv):
+        if _p not in _sys.path:
+            _sys.path.insert(0, _p)
+    try:
+        from kill_switch import is_on as _ks_on
+        if _ks_on():
+            return False  # 急停在位：禁止一切出网
+    except Exception:
+        return False  # 闸组件不可用 = 不放行（红线 2a fail-closed）
+    try:
+        from egress_gate import check as _eg_check
+    except Exception:
+        return False
+    try:
+        _dec = _eg_check("net", url, text="", actor="webrecon")
+    except Exception:
+        return False
+    return isinstance(_dec, dict) and _dec.get("decision") == "allow"
+
+
+def _gate_or_raise(url: str) -> None:
+    """每次实际请求前的闸检查：False 即抛 RuntimeError（调用方不得吞掉）。"""
+    if not _egress_allow(url):
+        raise RuntimeError("[egress] 出域闸拒绝或不可用，fail-closed: " + url)
+
 # ---------------- 模块1：基础信息 ----------------
 
 def probe_basic(url: str) -> dict:
@@ -62,7 +120,8 @@ def probe_basic(url: str) -> dict:
     except socket.gaierror:
         pass
     try:
-        resp = s.get(url, timeout=TIMEOUT, verify=False, allow_redirects=True)
+        _gate_or_raise(url)  # 出域闸：Session 发请求前必过（红线6/2a）
+        resp = s.get(url, timeout=TIMEOUT, verify=_tls_verify_for(url), allow_redirects=True)
         for r in resp.history:
             result["redirect_chain"].append({"url": r.url, "status": r.status_code})
         result["final_url"] = resp.url
@@ -110,6 +169,9 @@ def probe_tls(url: str) -> dict:
     if not host:
         return {"error": "无主机名"}
     port = p.port or 443
+    # 出域闸：本模块用裸 socket 直连 TLS（非 Session 体系），连接前同样必过闸（红线6/2a）
+    if not _egress_allow(f"https://{host}:{port}"):
+        return {"error": "[egress] 出域闸拒绝或不可用，fail-closed: " + host}
 
     def _get_cert(verify: bool):
         ctx = ssl.create_default_context() if verify else ssl.create_default_context()
@@ -155,10 +217,13 @@ def probe_paths(url: str) -> list:
     findings = []
 
     def check(path):
+        full = f"{url}/{path}"
         try:
-            r = s.head(f"{url}/{path}", timeout=5, verify=False, allow_redirects=False)
+            _gate_or_raise(full)  # 出域闸：HEAD 探测前必过（红线6/2a）
+            r = s.head(full, timeout=5, verify=_tls_verify_for(full), allow_redirects=False)
             if r.status_code == 405:
-                r = s.get(f"{url}/{path}", timeout=5, verify=False, allow_redirects=False, stream=True)
+                _gate_or_raise(full)  # 降级 GET 前再次过闸
+                r = s.get(full, timeout=5, verify=_tls_verify_for(full), allow_redirects=False, stream=True)
             if r.status_code == 200:
                 return {"path": path, "status": 200, "size": int(r.headers.get("Content-Length") or 0)}
         except requests.RequestException:

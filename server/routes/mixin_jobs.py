@@ -11,6 +11,16 @@
 状态机：queued -> running -> done(exit0) / await_review(exit3) / failed(其余)
 正文只存 agent_turns（内核 persist 写），jobs 表只存摘要，transcript 经 session_id 关联回看。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 import threading
@@ -55,8 +65,8 @@ def _pipeline_logger(tag):
     def _log(msg):
         try:
             log.info('[job:%s] %s' % (tag, msg))
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_jobs.py:L58", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return _log
 
 
@@ -74,8 +84,8 @@ def _run_pipeline_worker(job_id, cfg, cwd):
         while not _hb_stop.wait(15):
             try:
                 _db.update_job(job_id, heartbeat=True)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_jobs.py:L77", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     _hb = threading.Thread(target=_heartbeat, daemon=True)
     _hb.start()
@@ -87,15 +97,20 @@ def _run_pipeline_worker(job_id, cfg, cwd):
             stages = rep.get('stages') if isinstance(rep, dict) else None
             cur = list(stages.keys())[-1] if isinstance(stages, dict) and stages else 'planning'
             _db.update_job(job_id, report_json=_brief_report(rep, None), stage=cur)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_jobs.py:L90", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     try:
         with _JOBS_SEM:
             try:
                 import swarm_pipeline
+                import pipeline_checkpoint as _pc
+                # [世界级编排·checkpoint 2026-12-06 bravo] worker 把 job_id 传入内核：
+                # 每阶段完成即落持久检查点（workflow_runs/nodes/events 三表，对齐 alpha 设计稿 4.2），
+                # 进程崩溃重启后 resume 可从最后完成阶段恢复，不从头重跑（省 token/时间）。
                 exit_code, report = swarm_pipeline.run_pipeline(
-                    cfg, cwd=cwd, log=_pipeline_logger(job_id), on_stage=_on_stage)
+                    cfg, cwd=cwd, log=_pipeline_logger(job_id), on_stage=_on_stage,
+                    checkpoint_store=_pc.store, job_id=job_id)
             except Exception as e:
                 import traceback
                 _hb_stop.set()
@@ -129,6 +144,9 @@ class MixinJobs(MixinBase):
         import base64
         try:
             data = self._read_json() or {}
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             data = {}
         raw = str(data.get('data_b64') or '')
@@ -165,6 +183,9 @@ class MixinJobs(MixinBase):
         import db as _db
         try:
             data = self._read_json() or {}
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             data = {}
         if not isinstance(data, dict):
@@ -199,17 +220,29 @@ class MixinJobs(MixinBase):
         if not job:
             self._send_json({'ok': False, 'error': '任务不存在: %s' % job_id}, code=404)
             return
-        if job.get('status') != 'await_review':
+        # [世界级编排·checkpoint 2026-12-06 bravo] resume 放宽：
+        # ① await_review（决策断点，原语义保留）② failed/interrupted + 有checkpoint（崩溃恢复续跑）
+        _pc_ok = False
+        try:
+            import pipeline_checkpoint as _pc
+            _pc_ok = _pc.has_checkpoint(job_id)
+        except Exception:
+            _pc_ok = False
+        if job.get('status') != 'await_review' and not _pc_ok:
             self._send_json({'ok': False,
-                             'error': '仅 await_review 状态可续跑，当前=%s' % job.get('status')},
+                             'error': '仅 await_review 或（中断遗留+checkpoint）可续跑，当前=%s'
+                                      % job.get('status')},
                             code=409)
             return
         try:
             data = self._read_json() or {}
+            _jchk = self._require_json()  # fix3#83: JSON解析失败直接400，杜绝空参走默认动作
+            if _jchk:
+                return
         except Exception:
             data = {}
         verdict = str(data.get('verdict') or '').strip()
-        if not verdict:
+        if not verdict and not _pc_ok:
             self._send_json({'ok': False, 'error': '缺少 verdict（用户裁决文本）'}, code=400)
             return
         try:
@@ -220,13 +253,18 @@ class MixinJobs(MixinBase):
         cfg['session'] = job.get('session_id') or ('pl-' + str(int(time.time())))
         cfg['resume_verdict'] = verdict
         cfg['decision_gate'] = False  # 续跑不再触发决策断点，防二次 return3 死循环
+        # [世界级编排·checkpoint 2026-12-06 bravo] 有 checkpoint 时激活崩溃恢复：
+        # 内核按最后完成阶段自动跳过重跑（复用裁决/施工/审核产物）；用户显式裁决优先级最高。
+        if _pc_ok:
+            cfg['resume_from_checkpoint'] = True
         cwd = os.path.abspath(data.get('cwd') or BASE_DIR)
         _db.update_job(job_id, status='queued')
         t = threading.Thread(target=_run_pipeline_worker,
                              args=(job_id, cfg, cwd), daemon=True)
         t.start()
         self._send_json({'ok': True, 'job_id': job_id, 'session_id': cfg['session'],
-                         'status': 'queued', 'resumed': True})
+                         'status': 'queued', 'resumed': True,
+                         'from_checkpoint': _pc_ok})
 
     # ---------- GET /api/jobs[/<id>[/transcript]] ----------
     def _handle_jobs_get(self, path):
@@ -258,4 +296,12 @@ class MixinJobs(MixinBase):
             job['cfg'] = json.loads(raw_cfg or '{}')
         except Exception:
             job['cfg'] = {}
+        # [世界级编排·checkpoint 2026-12-06 bravo] 透出可恢复检查点摘要（前端可显示「从断点恢复」）
+        try:
+            import pipeline_checkpoint as _pc
+            _cp = _pc.checkpoint_summary(job_id)
+            if _cp:
+                job['checkpoint'] = _cp
+        except Exception:
+            pass
         self._send_json({'ok': True, 'job': job})

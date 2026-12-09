@@ -1,6 +1,17 @@
 # -*- coding: utf-8 -*-
 """路由模块共享依赖：常量、锁、缓存、通用 import。
 所有 routes/mixin_*.py 通过 `from routes._shared import *` 取得所需名称。"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】charlie 演进原先只落在 api_dispatch_post.py
+    一份副本（72 份拷贝漂移 71 份），本次把演进同步回唯一真源 _shared.py，全路由对齐。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import sys
 import json
@@ -57,7 +68,9 @@ _CHAT_ATTACHMENTS_LOCK = threading.Lock()
 _BACKGROUND_LOCK = threading.Lock()
 
 # ===== 宏库（智能体 OS 指挥台：宏 JSON 步骤库，服务端落盘，跨设备/供服务端智能体读写） =====
-_MACRO_LIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'private', '用户设置', 'macro_lib.json')
+_MACRO_LIB_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', '..', 'private', '用户设置', 'macro_lib.json'
+)
 _MACRO_LIB_LOCK = threading.Lock()
 
 # ===== 用户自定义工具库（三期自举：register_tool 受控造工具，审核通过才启用） =====
@@ -93,8 +106,8 @@ try:
         _SSL_CTX.check_hostname = False
         _SSL_CTX.verify_mode = ssl.CERT_NONE
         log.warning('[Security] WARNING: SSL certificate verification is DISABLED (ssl_verify=false)')
-except Exception:
-    pass
+except Exception as e:  # 吞异常治理 2026-12-02 bravo
+    _dbg("server/routes/_shared.py:L96", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 # ===== SSRF 防护：禁止代理请求打到内网/本机 =====
 def _ssrf_check_url(url):
@@ -198,8 +211,8 @@ def _loopback_proxy_dead():
                 except Exception:
                     _proxy_dead = True
                     log.error('[Proxy] 本机回环代理 %s:%s 端口可连但转发验证失败(3s)，判定为半死代理，本次运行绕过直连上游' % (host, port))
-    except Exception:
-        pass
+    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+        _dbg("server/routes/_shared.py:L201", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
     return _proxy_dead
 
 def _direct_opener():
@@ -213,6 +226,30 @@ def _urlopen_retry(req, timeout, attempts=6, backoff=1.0, tag='Proxy'):
     - ConnectionError / ssl.SSLError：连接被对端断开
     - HTTP 502/503/504 Bad Gateway：网关瞬时故障，连接阶段即返回，重放安全
     超时不重试（重试会让等待时间翻倍）。重试全部失败后把最后一个异常抛给调用方。"""
+    # 【fix3#P0-11-01 2026-12-04 bravo】出域闸：kill_switch+策略+敏感扫描。
+    # 杠杆点：proxy/proxy_stream/zf3d×3/models3d/pool_worker/zf3d_login/novel 等全部
+    # 上游请求经此函数出网，一处接闸全组收口（P0#11 闸①）。
+    # 策略：闸 import 失败降级放行（防闸自损坏瘫痪全部上游调用）；
+    # 闸 check 调用异常= fail-closed 保守拦截（闸本身出问题宁可断网）。
+    try:
+        from egress_gate import check as _eg_check
+    except ImportError as _e:
+        # 【v52 收敛 2026-12-04】import 失败降级放行 → fail-closed（红线2a）。
+        # 原「防闸自损坏瘫痪上游」取舍与红线冲突且与 _egress.py/util_net_guard 口径相悖；
+        # 闸损坏属执法只读件被破坏的极端态，宁可断网不可静默放行。
+        raise urllib.error.URLError('[egress] 出域闸不可用，fail-closed 拒绝: %r' % (_e,))
+    try:
+        _eg = _eg_check('llm', 'upstream', getattr(req, 'full_url', ''), actor='routes._shared')
+        _eg_blocked = (_eg.get('decision') == 'block')
+    except (OSError, ValueError, TypeError) as _ge:
+        _eg_blocked = True  # 闸自身异常：fail-closed（未覆盖异常直接上抛，同样拒绝）
+        _eg = {'reason': '闸调用异常 fail-closed: %r' % (_ge,)}
+    if _eg_blocked:
+        # 【可观测性 2026-12-05】抛错带真实原因与目标：笼统话术让一次排障烧掉整晚
+        # （闸明明返回了具体 reason，却只上抛三选一谜语）。规则不变化，仅增信息量。
+        raise urllib.error.URLError('egress blocked: %s | target=%s' % (
+            str((_eg or {}).get('reason') or 'unknown')[:160],
+            str(getattr(req, 'full_url', ''))[:120]))
     last = None
     _skip_proxy = _loopback_proxy_dead()
     for i in range(max(1, attempts)):

@@ -19,9 +19,26 @@
 
   /* ---------- 子对话类型表（与 agent-01-project-memory.js _aliveSpawnCount 口径一致） ----------
    * 【协作师 20261124·v3.3】新增协作师（多路平等圆桌通气窗，chatbox-collab.js 派出）；
-   * 平等窗关系：协作组成员间无父子箭头（不注册 ZFArrow），仅与派出者挂三条轻线（既有父子口径）。 */
+   * 平等窗关系：协作组成员间无父子箭头（不注册 ZFArrow），仅与派出者挂三条轻线（既有父子口径）。
+   * 【v1.4 根治 20261126·delta】三轻线只读 el._collabTeam，但身份回挂链路（app.js 恢复回挂/
+   * 协议头自愈、app-monitor 哨兵/离场重建）只挂 chatbox 对象不挂 el → 整页重启后 test(el) 恒
+   * false：树形/图谱/i导航画不出「协作师↩派出者」轻线=箭头必丢。
+   * 根治：collab 规则 test/src 走 _boxOf(el)——el 缺标记时按 box.el===el 从 App.chatBoxes 回读
+   * chatbox 身份（双形态入参兼容），恢复链路无需逐一补挂，一处兜底根治两症状。 */
+  function _boxOf(el) {
+    try {
+      if (!el) return null;
+      if (el._collabTeam) return el; /* 已双挂的走快路 */
+      var _cbs = (window.App && App.chatBoxes) || [];
+      for (var i = 0; i < _cbs.length; i++) {
+        var b = _cbs[i];
+        if (b && (b.el === el || b.id === el.id)) return b; /* chatbox 对象直入或按 el 反查 */
+      }
+    } catch (e) {}
+    return null;
+  }
   var CHILD_RULES = [
-    { key: 'collab', label: '协作师', test: function (el) { return el._collabTeam && el._collabCodename; }, src: function (el) { return String(el._collabTeam || ''); } },
+    { key: 'collab', label: '协作师', test: function (el) { var _b = _boxOf(el); return !!(_b && _b._collabTeam && _b._collabCodename); }, src: function (el) { var _b = _boxOf(el); return _b ? String(_b._collabTeam || '') : ''; } },
     { key: '策划师', test: function (el) { return el._isThinkerChat && el._thinkerSrcId; }, src: function (el) { return el._thinkerSrcId; } },
     { key: '审核员', test: function (el) { return el._isQcChat && el._qcSrcId; }, src: function (el) { return el._qcSrcId; } },
     { key: '施工队', test: function (el) { return el._raceSrcId; }, src: function (el) { return el._raceSrcId; } },
@@ -36,7 +53,7 @@
     if (!el) return false;
     return !!(el._isThinkerChat || el._isQcChat || el._isPolisherChat || el._isSecurityChat ||
               el._isCustomChat || el._isObjectorChat || el._isSummarizerChat || el._raceSrcId ||
-              (el._collabTeam && el._collabCodename));
+              !!(function(){ var _b = _boxOf(el); return !!(_b && _b._collabTeam && _b._collabCodename); })());
   }
 
   /* src 链（宽口径）：总结师补 _summarizerSrcId，蜂群/派发补 _swarmSrcId/_dispatchSrcId */

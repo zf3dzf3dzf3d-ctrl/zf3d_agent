@@ -2,6 +2,15 @@
 # -*- coding: utf-8 -*-
 """search_chat - 搜索聊天记录内容"""
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'search_chat handler',
+}
+
 TOOL_NAME = 'search_chat'
 
 

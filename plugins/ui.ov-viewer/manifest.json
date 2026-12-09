@@ -1,0 +1,37 @@
+{
+  "id": "ui.ov-viewer",
+  "name": "i缩小整理模式·对话查看窗口",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "ui",
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "ui_ov_viewer",
+  "depends": [],
+  "description": "bravo车道 2026-12-06（用户令）：i缩小整理模式单击对话节点→右侧弹出查看窗口，完整消息流（含思维链折叠展示）+底部输入框直接发消息（复用 App.sendToModel 既有链路，零新增后端）。viewer 内事件全放行，不触发画布选中/拖拽/框选；Esc 先关窗口再退总览。R4 合规经 ui.mount 下发，disable 后防御式短路优雅降级",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:e8ddb37efb15768f826fba22f82b7f3dad111fac5940e2feb3506f347b64c6ec",
+    "sig": "cnDAqrT1p5CZhpN+EJDuRLu1DjCeDLuaZh3/Vczvad2IRiCkjDRnGbHYOXo7rDNazahnx4WdGrwACKdvjktQCA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
+}

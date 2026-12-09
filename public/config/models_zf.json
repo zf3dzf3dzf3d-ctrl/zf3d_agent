@@ -36,43 +36,6 @@
       "visible": true
     },
     {
-      "name": "千问",
-      "id": "千问_TokenPlan",
-      "modelId": "qwen3.8-flash",
-      "modelIdOptions": [
-        "qwen3.8-flash"
-      ],
-      "reasoningEffort": "disable",
-      "reasoningLevels": {
-        "qwen3.8-flash": [
-          "最低",
-          "低",
-          "中",
-          "高",
-          "最高"
-        ]
-      },
-      "baseUrl": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "endpoint": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "provider": "zhufeng",
-      "zfLine": true,
-      "zfManaged": true,
-      "zfPinned": true,
-      "isOfficial": true,
-      "enabled": true,
-      "modelType": "language",
-      "abilities": [
-        "chat"
-      ],
-      "keyRef": "user",
-      "noKeyRequired": true,
-      "billing": {
-        "type": "token",
-        "multiplier": 2
-      },
-      "visible": true
-    },
-    {
       "name": "openrouter",
       "id": "openrouter",
       "modelId": "nvidia/nemotron-3.5-lightning:free",
@@ -122,41 +85,6 @@
       "visible": true
     },
     {
-      "name": "智谱 GLM-4.5-Flash",
-      "id": "GLM-4.5-Flash",
-      "modelId": "glm-4.5-flash",
-      "modelIdOptions": [
-        "glm-4.5-flash"
-      ],
-      "reasoningEffort": "disable",
-      "reasoningLevels": {
-        "glm-4.5-flash": [
-          "low",
-          "high",
-          "max"
-        ]
-      },
-      "baseUrl": "https://www.zf3d.com/api/zf_models_relay.asp?model=glm-4.5-flash",
-      "endpoint": "https://www.zf3d.com/api/zf_models_relay.asp?model=glm-4.5-flash",
-      "provider": "zhufeng",
-      "zfLine": true,
-      "zfManaged": true,
-      "zfPinned": true,
-      "isOfficial": true,
-      "enabled": true,
-      "modelType": "language",
-      "abilities": [
-        "chat"
-      ],
-      "keyRef": "user",
-      "noKeyRequired": true,
-      "billing": {
-        "type": "token",
-        "multiplier": 0.1
-      },
-      "visible": true
-    },
-    {
       "name": "智谱glm识图",
       "id": "zf-glm-vision",
       "modelId": "glm-5.3-flash",
@@ -189,43 +117,6 @@
       "billing": {
         "type": "token",
         "multiplier": 1
-      },
-      "isDefault": true,
-      "visible": true,
-      "visionInput": true
-    },
-    {
-      "name": "千问识图",
-      "id": "qwen-vision",
-      "modelId": "qwen3.8-flash",
-      "modelIdOptions": [
-        "qwen3.8-flash"
-      ],
-      "reasoningEffort": "disable",
-      "reasoningLevels": {
-        "qwen3.8-flash": [
-          "low",
-          "high"
-        ]
-      },
-      "baseUrl": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "endpoint": "https://www.zf3d.com/api/zf_models_relay.asp?model=qwen3.8-flash",
-      "provider": "zhufeng",
-      "zfLine": true,
-      "zfManaged": true,
-      "zfPinned": true,
-      "isOfficial": true,
-      "enabled": true,
-      "modelType": "types_vision",
-      "abilities": [
-        "chat",
-        "vision"
-      ],
-      "keyRef": "user",
-      "noKeyRequired": true,
-      "billing": {
-        "type": "token",
-        "multiplier": 2
       },
       "visible": true,
       "visionInput": true

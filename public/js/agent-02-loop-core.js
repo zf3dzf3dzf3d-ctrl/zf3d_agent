@@ -115,6 +115,17 @@ Object.assign(App, {
             } catch (e) { return false; }
         },
 
+        // 【i导航协作师可见性 2026-11-28】协作师窗判定（dataset.collabTeam 为真源，collab.js 派单/回填两处都会打标）。
+        // 用途：工具计数放行——协作师窗标题「协作师·xx」命中 _isRoleChat 白名单被一并排除，
+        // 右上角 +1 徽标与装水动画全哑（用户实锤报障）；协作窗是干活的子对话，应与主对话同权计数。
+        _isCollabChat: function (box) {
+            try {
+                if (!box) return false;
+                if (box._collabTeam) return true;
+                return !!(box.dataset && box.dataset.collabTeam);
+            } catch (e) { return false; }
+        },
+
         // 【2026-11-12 子对话静默】宽口径子对话判定（单一真源 ZFChildRel.isSub，
         // 含策划师/审核员/施工队/优化师/安全师/自定义/反驳师/总结师等全部派生窗）。
         // 用途：子对话任务成功收尾时不弹右下角成功提示、不放提示音，只有主对话才弹/响。
@@ -134,6 +145,24 @@ Object.assign(App, {
             // chat._stopped 永远不会置 true；而旧一轮 _agentLoop 的重试链仍在挂起
             // （setTimeout 重试 / 工具执行），入口没有任何停止检查，导致循环"永动"、无法终止。
             if (chat._stopped) {
+                // 【静默停止救援 2026-12-04 bravo】协作窗入口分支：工具续轮/重试链挂起醒来发现 _stopped=true。
+                // v22 后协作窗用户点停止不置 _stopped（stopSending 走待机路径），此处 true=异常置位。
+                // 若直接 _onSendComplete 静默收尾=用户实测「无最终答案停止」的第三触发点（对齐 charlie
+                // 556f5af2 工具续轮分支的救援语义）：换代隔离旧链后拉起新循环续班，上限 2 次防失控。
+                var _recentUserStopE = !!(chat._dgUserStopped && (Date.now() - chat._dgUserStopped < 10000));
+                if (chat._collabTeam && !_recentUserStopE &&
+                    (chat._sgResumeCount || 0) < 2) {
+                    chat._sgResumeCount = (chat._sgResumeCount || 0) + 1;
+                    chat._stopped = false;
+                    chat._epoch = (chat._epoch || 0) + 1;
+                    try { Store.addLog('warn', chat.id, 'silent-stop-resume-entry', '协作窗入口检测到异常置停（无 _dgUserStopped），挂起续班第' + chat._sgResumeCount + '/2次 | depth=' + depth); } catch (_eReL) {}
+                    // 换代后以新代次重入本循环（沿用当前 depth/messages，等效续跑本步）
+                    var _selfRef = this;
+                    setTimeout(function () {
+                        try { _selfRef._agentLoop(box, chat, model, messages, depth, retryCount, retryRound, null, (chat._epoch || 0)); } catch (_eRe2) {}
+                    }, 500);
+                    return;
+                }
                 Store.addLog('info', chat.id, 'loop-stopped', '_agentLoop 入口检测到 _stopped，终止残留循环 | depth=' + depth);
                 if (!chat._sendCompleteCalled) {
                     this._onSendComplete(box, chat);
@@ -316,7 +345,18 @@ function _clearRetryStatus(chat) {
             if (typeof InjectBus !== 'undefined' && InjectBus.size(chat) > 0) {
                 var _injItems = InjectBus.drain(chat);   // 同步落 history（_injected 标记），messages 为 live 数组一次注入贯穿全程
                 for (var _ij = 0; _ij < _injItems.length; _ij++) {
-                    messages.push({ role: 'user', content: '（用户插话·务必响应）' + _injItems[_ij].text });
+                    // 【插话支持粘贴图片 2026-12-03·delta】带图插话以 image_url 多分节注入（与普通图片消息同格式，模型可识别）；纯图插话补 [图片] 占位
+                    var _it = _injItems[_ij];
+                    if (_it.images && _it.images.length) {
+                        var _injParts = [];
+                        for (var _ip = 0; _ip < _it.images.length; _ip++) {
+                            _injParts.push({ type: 'image_url', image_url: { url: _it.images[_ip].dataUrl } });
+                        }
+                        _injParts.push({ type: 'text', text: '（用户插话·务必响应）' + (_it.text || '[图片]') });
+                        messages.push({ role: 'user', content: _injParts });
+                    } else {
+                        messages.push({ role: 'user', content: '（用户插话·务必响应）' + _it.text });
+                    }
                 }
                 try { Store.addLog('info', chat.id, 'inject-inject', '中途插话注入模型 | depth=' + depth + ' | 条数=' + _injItems.length); } catch(e){}
             }
@@ -506,7 +546,7 @@ function _clearRetryStatus(chat) {
                         var _vf = (Models.list || []).filter(function (m) {
                             return m && m.visionInput && m.endpoint && m.enabled !== false;
                         });
-                        var _isZfM = function (m) { return !!(m && (m.zfLine || m.zfManaged || m.zfPinned || m.keyRef === 'zf_token' || /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(m.endpoint || '') + String(m.baseUrl || '')))); };
+                        var _isZfM = function (m) { return !!(m && (m.zfLine || m.zfManaged || m.zfPinned || m.keyRef === 'zf_token' || (typeof Models !== 'undefined' && Models.isZfOfficial ? Models.isZfOfficial(m) : (typeof Models !== 'undefined' && Models.ZF_ENDPOINT_RE ? Models.ZF_ENDPOINT_RE.test(String(m.endpoint || '') + String(m.baseUrl || '')) : /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(m.endpoint || '') + String(m.baseUrl || '')))))); }; // 【fix2#180】端口正则引 Models.ZF_ENDPOINT_RE 正源
                         var _isMaskedKey = function (k) { k = String(k || '').trim(); return !k || k.indexOf('****') >= 0 || /^\*{4}/.test(k) || /\*{4}.{0,4}$/.test(k); };
                         var _hasKey = function (m) { return !!(m && (m.key || m.apiKey) && !_isMaskedKey(m.key || m.apiKey)); };
                         // 【2026-11-13 优先用户选择】识图选路第一优先：用户在本对话识图分类里明确选的模型（chat._mpCatModels.types_vision，兼容旧键 vision，见下方 :472 归一读取），
@@ -976,6 +1016,7 @@ function _clearRetryStatus(chat) {
                             chat._zfPaintedLen = 0; chat._zfStreamRendered = 0;
                             chat._zfTailNode = null; chat._zfTailEl = null;
                             chat._zfRichAt = 0; chat._zfRichCut = 0;
+                            chat._zfSkelOn = false; // 【流式骨架 v3.1 alpha】骨架状态归零
                         }
                         chat._realStreamBuf += chunk.content;
                         // 【性能优化】SSE chunk 可能每秒几十上百个，每个都全量赋值 textContent +
@@ -1005,6 +1046,7 @@ function _clearRetryStatus(chat) {
                                 chat._zfRichAt = 0; chat._zfRichCut = 0;
                             }
                             try {
+                                var _tail = (window.ZFRich && ZFRich.splitStreamTail) ? ZFRich.splitStreamTail(_buf, chat._zfStreamRendered || 0) : null;
                                 var _m = _buf.match(/```zfrich[\s\S]*?```|:::zfrich[\s\S]*?(?=\n:::)/g);
                                 var _cut = 0;
                                 if (_m && _m.length) {
@@ -1014,9 +1056,24 @@ function _clearRetryStatus(chat) {
                                 var _nowTs = Date.now();
                                 var _richOk = window.App && App.renderMarkdown && _cut > (chat._zfStreamRendered || 0)
                                     && (_nowTs - (chat._zfRichAt || 0) >= 1500 || _cut - (chat._zfRichCut || 0) >= 800);
+                                /* 【流式骨架 v3.1 alpha】未闭合 zfrich 围栏 → 骨架占位（类型徽标+骨架动画+进度行），
+                                   围栏生成期间不再裸露源码；闭合后立即重建为真组件。两行守卫：
+                                   ① 骨架未闭合时忽略 _m 对围栏内嵌套边界的误判（controls 内 :::chart 等）；
+                                   ② 骨架对应围栏真闭合时绕过节流立即重建（骨架不留残影） */
+                                if (chat._zfSkelOn && _tail) {
+                                    if (_tail.open) _richOk = false;
+                                    else if (_tail.hasFence && window.App && App.renderMarkdown) _richOk = true;
+                                }
+                                if (!_richOk && _tail && _tail.open && !chat._zfSkelOn
+                                    && (_cut > 200 || (chat._zfStreamRendered || 0) > 0)
+                                    && window.ZFRich && ZFRich.streamPlaceholder) {
+                                    chat._zfSkelOn = true;
+                                    _richOk = 'skel';
+                                    _cut = _tail.at;
+                                }
                                 if (_richOk) {
                                     // 【ZFRich v3】有新闭合围栏且通过节流：前缀走完整 renderMarkdown
-                                    // （富组件先长出来），尾部未闭合部分交给持久 tail 节点保持原文
+                                    // （富组件先长出来）；'skel'=骨架激活，尾部替换为占位组件
                                     chat._zfStreamRendered = _cut;
                                     chat._zfRichAt = _nowTs; chat._zfRichCut = _cut;
                                     var _pre = document.createElement('div');
@@ -1024,18 +1081,29 @@ function _clearRetryStatus(chat) {
                                     _pre.innerHTML = App.renderMarkdown(_buf.slice(0, _cut));
                                     var _tailEl = document.createElement('div');
                                     _tailEl.style.whiteSpace = 'pre-wrap';
-                                    chat._zfTailNode = document.createTextNode(_buf.slice(_cut));
-                                    _tailEl.appendChild(chat._zfTailNode);
+                                    if (_richOk === 'skel') {
+                                        _tailEl.innerHTML = window.ZFRich.streamPlaceholder(_tail.open, _buf.length - _tail.at);
+                                    } else {
+                                        chat._zfSkelOn = false;
+                                        chat._zfTailNode = document.createTextNode(_buf.slice(_cut));
+                                        _tailEl.appendChild(chat._zfTailNode);
+                                    }
                                     chat._zfTailEl = _tailEl;
                                     _cEl.innerHTML = '';
                                     _cEl.appendChild(_pre);
                                     _cEl.appendChild(_tailEl);
                                     chat._zfPaintedLen = _buf.length;
                                 } else {
-                                    // 无新围栏：只把增量追加进持久 tail 节点（不动前缀、不整棵重建）
+                                    // 无新围栏：骨架中静默积累（仅刷新进度行），否则增量追加持久 tail 节点
                                     var _delta = _buf.slice(chat._zfPaintedLen || 0);
                                     if (_delta.length) {
-                                        if (!chat._zfTailNode || !chat._zfTailNode.parentNode
+                                        if (chat._zfSkelOn) {
+                                            var _skelBox = _cEl.querySelector('[data-zfskel]');
+                                            if (_skelBox && window.ZFRich && ZFRich._skelMeta) {
+                                                var _metaEl = _skelBox.querySelector('.zf-skel-meta');
+                                                if (_metaEl) _metaEl.textContent = ZFRich._skelMeta(_buf.slice(chat._zfStreamRendered || 0), _buf.length - (chat._zfStreamRendered || 0));
+                                            }
+                                        } else if (!chat._zfTailNode || !chat._zfTailNode.parentNode
                                             || !chat._zfTailEl || chat._zfTailEl.parentNode !== _cEl) {
                                             // 首帧/富分支未启动/结构被外层清掉：重建 tail（含未上屏前缀原文）
                                             chat._zfTailEl = document.createElement('div');
@@ -1096,6 +1164,12 @@ function _clearRetryStatus(chat) {
                     if (err && err.name === 'AbortError') throw err;  // 用户停止不回退
                     console.warn('[Agent] 流式代理失败，回退聚合模式:', err);
                     try { Store.addLog('warn', chat.id, 'stream-fallback', 'proxyStream failed, fallback to aggregated proxy | ' + ((err && err.message) || err)); } catch (e) {}
+                    // 【叠影修复 2026-11-29】流式中途失败回退聚合时，已画了一半的流式 div 必须先从 DOM 摘除
+                    // 再置 null——只置 null 会让该 div 孤儿化（唯一引用已断，终稿路径 L2735 的
+                    // `chat._realStreamDiv && parentNode` 检查永远够不到它），残缺内容永久留在页面，
+                    // 随后打字机再渲染同一内容第二份 → 同窗双份叠影，F5 才恢复（即课题池立案的用户实拍形态）。
+                    // 其余五处终稿路径（L1510/1559/2706/2735/2749）均为 remove+null 口径，此处对齐。
+                    if (chat._realStreamDiv && chat._realStreamDiv.parentNode) { chat._realStreamDiv.remove(); }
                     chat._realStreamDiv = null;
                     return DB.proxy(model.endpoint, headers, payload, chat.abortController ? chat.abortController.signal : null);
                 });
@@ -1325,7 +1399,7 @@ function _clearRetryStatus(chat) {
                     }
                     // ===== 【朱峰线路 401 自动登录】未登录/令牌失效 → 弹官方登录遮罩，登录成功后自动重取令牌并续发 =====
                     if (res.status === 401) {
-                        var _isZfLine401 = !!(model && ((typeof Models !== 'undefined' && Models.isZfOfficial) ? Models.isZfOfficial(model) : (model.zfLine || model.zfManaged || model.zfPinned || model.keyRef === 'zf_token' || model.keyRef === 'server' || /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(model.endpoint || '') + String(model.baseUrl || '')) || /^zfai_/.test(String(model.key || '')))));
+                        var _isZfLine401 = !!(model && ((typeof Models !== 'undefined' && Models.isZfOfficial) ? Models.isZfOfficial(model) : (model.zfLine || model.zfManaged || model.zfPinned || model.keyRef === 'zf_token' || model.keyRef === 'server' || (typeof Models !== 'undefined' && Models.ZF_ENDPOINT_RE ? Models.ZF_ENDPOINT_RE.test(String(model.endpoint || '') + String(model.baseUrl || '')) : /127\.0\.0\.1:(8527|8559|8554|8787|8788)/.test(String(model.endpoint || '') + String(model.baseUrl || ''))) || /^zfai_/.test(String(model.key || ''))))); // 【fix2#180】端口正则引 Models.ZF_ENDPOINT_RE 正源
                         if (_isZfLine401 && typeof ApiKeyQuickDialog !== 'undefined') {
                             // 【401 熔断 2026-11-22】本消息轮次（epoch）内最多自动登录 1 次。
                             // ai-token 取到令牌 ≠ 线路可用：zf_models_relay 中转线路的鉴权 Key 在服务端
@@ -1487,7 +1561,7 @@ function _clearRetryStatus(chat) {
                         chat._maxTokensOverride = _newMax;
                         var _typingElsTrunc = box.querySelectorAll('.msg.typing');
                         _typingElsTrunc.forEach(function(t) { t.remove(); });
-                        self.addMsg(box, '⚠ 模型思考耗尽输出额度（finish_reason=length），自动提升 max_tokens ' + _curMax + '→' + _newMax + '，重试第' + chat._truncRetryCount + '/3次…', 'warning');
+                        self.addMsg(box, '⚠ 模型输出中断（达到输出上限或流中断），自动提升 max_tokens ' + _curMax + '→' + _newMax + '，重试第' + chat._truncRetryCount + '/3次…', 'warning');
                         setTimeout(function() {
                             self._agentLoop(box, chat, model, messages, depth + 1, null, 0, null, _myEpoch);
                         }, 1000);
@@ -1522,7 +1596,7 @@ function _clearRetryStatus(chat) {
                     var _roundTruncated = (choice.finish_reason === 'length' || res.data._truncated);
                     var _truncatedSkipTools = false;
                     if (_roundTruncated) {
-                        self.addMsg(box, '\u26a0 AI \u8f93\u51fa\u8fbe\u5230\u6700\u5927 token \u4e0a\u9650\u88ab\u622a\u65ad\uff08finish_reason=length\uff09\uff0c\u672c\u6279 ' + msg.tool_calls.length + ' \u4e2a\u5de5\u5177\u8c03\u7528\u5df2\u5168\u90e8\u4f5c\u5e9f\uff08\u53ef\u80fd\u542b\u534a\u622a\u53c2\u6570\uff09\uff0c\u6b63\u5728\u8bf7\u6c42\u6a21\u578b\u7eed\u5199\u3002', 'warning');
+                        self.addMsg(box, '⚠ AI 输出在中途被打断（达到输出上限或连接中断），本批 ' + msg.tool_calls.length + ' 个工具调用已全部作废（可能含半截参数），正在请求模型续写。', 'warning');
                         Store.addLog('warn', chat.id, 'truncated', 'AI \u8f93\u51fa\u56e0 finish_reason=length \u88ab\u622a\u65ad\uff08tool_calls \u9636\u6bb5\uff09\uff0c\u4f5c\u5e9f ' + msg.tool_calls.length + ' \u4e2a\u5de5\u5177\u8c03\u7528\u5e76\u8bf7\u6c42\u7eed\u5199');
                         // =====【截断保护】与后端 agent_loop_seg2 同策略：截断轮 tool_calls 整批作废，不执行不入历史 =====
                         messages.push({
@@ -1868,6 +1942,29 @@ function _clearRetryStatus(chat) {
                         // ===== 工具球：改为【工具开始执行时】就塞球（原为执行完才塞，球刚出现就随下一轮 typing 重建被删，肉眼看不到）=====
                         try { var _ttS = box.querySelector('.msg.typing'); if (_ttS && _ttS._ttPush) _ttS._ttPush(toolName); } catch (e) {}
 
+                        // ===== 【v6.3 沟通强化A·长睡工具执行中用户插话即时可见】=====
+                        // 症状：wait / chat_manage(wait,review_wait) 等长睡工具把本轮 ti 循环阻塞在 await，
+                        // 用户插话（InjectBus）只能等下轮循环头 L315 才被消费注入——wait 120 秒插话就黑洞 120 秒。
+                        // 修法（零 schema 改动，仅前端循环内）：
+                        // ① wait：检测到待响应插话 → seconds 钳到 0.5（工具照常执行，零语义损失），下轮 L315 立即注入插话；
+                        // ② chat_manage wait/review_wait：检测到待响应插话 → 不执行，直接回「暂缓」合成工具结果
+                        //   （模型下轮先看到插话再自行重新调用等待，协作链不丢、插话不再等待整个超时时长）。
+                        if (typeof InjectBus !== 'undefined' && InjectBus.size(chat) > 0
+                            && (toolName === 'wait' || (toolName === 'chat_manage' && /^(wait|review_wait)$/i.test(String((toolArgs && toolArgs.action) || ''))))) {
+                            try { Store.addLog('info', chat.id, 'inject-fastpath', '待响应插话 → 快速放行 ' + toolName + ' | ' + (toolName === 'wait' ? 'seconds 钳到 0.5' : '等待暂缓')); } catch (e) {}
+                            if (toolName === 'wait') {
+                                try { toolArgs.seconds = 0.5; tc.function.arguments = JSON.stringify(toolArgs); } catch (e) {}
+                            } else {
+                                result = { ok: true, deferred: true, note: '有用户插话待响应：本次等待已暂缓。下一轮插话会自动注入上下文；请先回应插话，再重新调用本等待继续原任务。' };
+                                lastResult = result;
+                                lastToolName = toolName;
+                                Store.addMessage(chat.id, 'tool_call', toolName + ': deferred(插话暂缓)', 'tool');
+                                try { var _ttD = box.querySelector('.msg.typing'); if (_ttD && _ttD._ttPush) _ttD._ttPush(toolName); } catch (e) {}
+                                messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+                                continue;
+                            }
+                        }
+
                         // 执行工具（可能是异步 Promise）
                         if (toolName === 'ask_user') {
                             // 询问用户：渲染提问卡片并阻塞等待用户回答，回答作为工具结果回传给 AI
@@ -1909,7 +2006,9 @@ function _clearRetryStatus(chat) {
                         var _toolStartMs = Date.now();
                         try { Store.addLog('info', chat.id, 'tool-start', toolName + ' args=' + (function(){ try { return JSON.stringify(toolArgs).slice(0, 150); } catch(e){ return '?'; } })()); } catch (e0) {}
                         // 【工具计数】每执行一个工具，右下角导航该对话数字 +1
-                        if (!self._isRoleChat(box)) chat._toolUseCount = (chat._toolUseCount || 0) + 1;
+                        // 【修复 2026-11-28】协作师窗此前因标题「协作师·xx」命中 _isRoleChat 白名单被一并排除
+                        // → 右上角 +1 徽标/装水动画全哑（用户实锤报障）。协作窗是干活的子对话，放行计数。
+                        if (self._isCollabChat(box) || !self._isRoleChat(box)) chat._toolUseCount = (chat._toolUseCount || 0) + 1;
                         // 【今日公里数】每次工具执行 = 车子跑一小段路，累计到全局（按自然日重置）
                         try {
                             var _kToday = new Date(); var _kDay = _kToday.getFullYear() + '-' + (_kToday.getMonth() + 1) + '-' + _kToday.getDate();
@@ -1936,6 +2035,7 @@ function _clearRetryStatus(chat) {
                         }
                         if (result && typeof result.then === 'function') {
                             var _TOOL_TIMEOUT_MS = 15 * 60 * 1000;
+                            try { chat._wdToolActive = true; } catch (_eWdT) {}   // 【运行中心跳保活 2026-12-04 alpha】标记工具在跑：看门狗此期间只刷新计时不清额度，15min 硬超时兜底
                             // 【消噪】超时胜出后原工具 Promise 若 reject 已无消费者，会触发 unhandledrejection 控制台噪音：
                             // 预挂一个 .catch 吞掉拒绝事件（race 用原 promise，reject 仍会走下方 try/catch 转失败结果，逻辑不变）
                             try { result.catch(function (_noiseErr) { console.warn('[tool-noise]', toolName, '工具 Promise 拒绝（已被主流程兜底处理）:', (_noiseErr && _noiseErr.message) || _noiseErr); }); } catch (_cn) {}
@@ -2141,6 +2241,31 @@ function _clearRetryStatus(chat) {
                         } catch (e) {}
                     }
 
+                    // ===== 【工具后插话即时注入 20261126·charlie】修复：wait(≤300s)/浏览器/跑命令等长工具
+                    // 执行期间到达的用户插话，原要等下一轮循环开头才 drain（多耗一轮模型往返）。
+                    // 现在本轮 tool_calls 全部结果 push 完后立即 drain 注入（顺序 assistant→tool*→user 合法）。
+                    // 终止型工具后不 drain——留队列给下一轮开头，避免吞掉插话义务。
+                    if (!(_terminalResult && Tools.isTerminal(_terminalToolName)) && !(lastResult && Tools.isTerminal(lastToolName))
+                        && typeof InjectBus !== 'undefined' && InjectBus.size(chat) > 0) {
+                        var _injItems2 = InjectBus.drain(chat);
+                        // 【修复 2026-12-04】_ij2Items 为未定义变量（34d5e945 笔误，应为 _injItems2），一进此块即 ReferenceError：插话已 drain 落 history 但从未进当前 messages，模型收不到该插话
+                        for (var _ij2 = 0; _ij2 < _injItems2.length; _ij2++) {
+                            // 【插话支持粘贴图片 2026-12-03·delta】带图插话以 image_url 多分节注入（与普通图片消息同格式）；纯图插话补 [图片] 占位
+                            var _itij2 = _injItems2[_ij2];
+                            if (_itij2.images && _itij2.images.length) {
+                                var _injPartsij2 = [];
+                                for (var _ipij2 = 0; _ipij2 < _itij2.images.length; _ipij2++) {
+                                    _injPartsij2.push({ type: 'image_url', image_url: { url: _itij2.images[_ipij2].dataUrl } });
+                                }
+                                _injPartsij2.push({ type: 'text', text: '（用户插话·务必响应）' + (_itij2.text || '[图片]') });
+                                messages.push({ role: 'user', content: _injPartsij2 });
+                            } else {
+                                messages.push({ role: 'user', content: '（用户插话·务必响应）' + _itij2.text });
+                            }
+                        }
+                        try { Store.addLog('info', chat.id, 'inject-inject', '工具后即时插话注入 | 条数=' + _injItems2.length); } catch (e0i) {}
+                    }
+
                     // ===== 刷新系统提示词（仅在分类切换时）=====
                     // 只有 AI 调用了 switch_tool_category 时才需要更新 system prompt
                     // 避免每轮都重建 messages[0]，保持前缀稳定以提高 API 缓存命中率
@@ -2254,7 +2379,7 @@ function _clearRetryStatus(chat) {
                                 _cbXhr.open('GET', '/api/plugin/collab/duties?team=' + encodeURIComponent(String(chat._collabTeam)) + '&codename=' + encodeURIComponent(String(chat._collabCodename || '')), false);
                                 _cbXhr.send(null);
                                 var _cbData = null;
-                                try { _cbData = JSON.parse(_cbXhr.responseText); } catch (_cbPe) {}
+                                try { _cbData = JSON.parse(_cbXhr.responseText); } catch (_cbPe) { console.warn('[duties] 响应非 JSON status=' + _cbXhr.status); } // 【fix2#234】空 catch 收敛：duties 拉取失败有迹可循
                                 var _cbDuties = (_cbData && _cbData.ok && _cbData.duties) || [];
                                 if (_cbDuties.length > 0) {
                                     var _cbLines = [];
@@ -2262,7 +2387,9 @@ function _clearRetryStatus(chat) {
                                         var _cbD = _cbDuties[_cbI];
                                         _cbLines.push(_cbD.kind === 'inject_ack'
                                             ? ('collab(action=ack, ref=' + _cbD.ref + ', text=收到+要点复诵) ← 回应 ' + _cbD.from + ' 的定向插话：' + (_cbD.text || '').slice(0, 150))
-                                            : ('collab(action=standby) ← ' + (_cbD.note || '同伴未收口，登记待命保持在场')));
+                                            : (_cbD.kind === 'ack_overdue'
+                                                ? ('collab(action=ack, ref_seq=' + _cbD.ref_seq + ', text=收到+一句话说明) ← ' + (_cbD.note || ('来自 ' + (_cbD.from || '?') + ' 的播报超时未回执')))
+                                                : ('collab(action=standby) ← ' + (_cbD.note || '同伴未收口，登记待命保持在场'))));
                                     }
                                     if (_terminalTcId) {
                                         messages.push({ role: 'tool', tool_call_id: _terminalTcId, content: JSON.stringify({ success: false, collabGate: true, message: 'task_complete 已暂缓：协作组内还有你未清的义务（' + _cbDuties.length + ' 条），清完义务后再次 task_complete。' }) });
@@ -2300,7 +2427,7 @@ function _clearRetryStatus(chat) {
                                         var _sbNow = Date.now();
                                         if (!chat._sbEvolveAt || _sbNow - chat._sbEvolveAt >= 3600000) { chat._sbEvolveCount = 0; chat._sbEvolveAt = 0; chat._sbEvolveBase = _sbNow; }   // v7.3 距上次自进化>=60分钟=新待命周期：配额归零，首次自进化基准=本次登记时刻
                                         if (!chat._sbEvolveBase) { chat._sbEvolveBase = _sbNow; }   // v7.3 首次 ever：以登记时刻为首个自进化基准（同周期内重复登记沿用旧基准）
-                                        try { Store.addLog('info', chat.id, 'collab-standby', '已程序化登记待命，进入心跳值守（同伴插话将自动拉起本窗）'); } catch (_sbL) {}
+                                        try { Store.addLog('info', chat.id, 'collab-standby', '已程序化登记待命，进入心跳值守（义务24h监听；自主进化仅01-05点+30分钟无人时触发·v8.0）'); } catch (_sbL) {}
                                         try { self.addMsg(box, '🛰️ 任务已交付，本窗转入协作待命值守（零消耗监听组内义务，同伴唤醒自动接活；用户发送 standby:off 退出值守）', 'notice', null, false, true); } catch (_sbM) {}
                                         self._collabStandbyWatch(chat, box);
                                     } else {
@@ -2330,7 +2457,18 @@ function _clearRetryStatus(chat) {
                             try {
                                 var _tjItems = InjectBus.drain(chat);
                                 for (var _tj = 0; _tj < _tjItems.length; _tj++) {
-                                    messages.push({ role: 'user', content: '（用户插话·务必响应）' + _tjItems[_tj].text });
+                                    // 【插话支持粘贴图片 2026-12-03·delta】带图插话以 image_url 多分节注入（与普通图片消息同格式）；纯图插话补 [图片] 占位
+                                    var _ittj = _tjItems[_tj];
+                                    if (_ittj.images && _ittj.images.length) {
+                                        var _injPartstj = [];
+                                        for (var _iptj = 0; _iptj < _ittj.images.length; _iptj++) {
+                                            _injPartstj.push({ type: 'image_url', image_url: { url: _ittj.images[_iptj].dataUrl } });
+                                        }
+                                        _injPartstj.push({ type: 'text', text: '（用户插话·务必响应）' + (_ittj.text || '[图片]') });
+                                        messages.push({ role: 'user', content: _injPartstj });
+                                    } else {
+                                        messages.push({ role: 'user', content: '（用户插话·务必响应）' + _ittj.text });
+                                    }
                                 }
                                 // 回填终止型工具结果（role=tool），保持 messages 合法，再清空终止态继续循环
                                 if (_terminalTcId) {
@@ -2622,7 +2760,22 @@ function _clearRetryStatus(chat) {
                     // 递归调用，继续 Agent 循环（如果用户已停止则不递归）
                     if (!chat._stopped) {
                         self._agentLoop(box, chat, model, messages, depth + 1, null, 0, null, _myEpoch);
+                    } else if (chat._collabTeam && (chat._sgResumeCount || 0) < 2 && (chat._epoch || 0) === _myEpoch) {
+                        // 【静默停止救援 2026-12-04 charlie】工具调用成功却因 _stopped 被异常置位而静默终止，
+                        // 页面无任何回复提示——正是用户实测「AI 没有答案就停止」（cb14/cb16 06:30:58 双窗同停：
+                        // 工具 audit 全 ok=true、服务进程无重启、页面心跳无缺口，断点在本静默分支）。
+                        // 按 v22「协作师永不停止」语义挂起续班：换代隔离旧链后用新代次拉起新循环
+                        // （模式对齐 _collabStandbyWatch L3025-3032 的停止→待机续班）；上限 2 次防失控。
+                        chat._sgResumeCount = (chat._sgResumeCount || 0) + 1;
+                        chat._stopped = false;
+                        chat._epoch = (chat._epoch || 0) + 1;
+                        var _rsMsg = '⏸️【静默停止·自动续班】工具调用已成功但循环被异常置停（第' + chat._sgResumeCount + '/2次救援），正在自动接续；如需真正停止请点停止按钮或发送 standby:off。';
+                        self.addMsg(box, _rsMsg, 'notice', null, false, true);
+                        try { Store.addLog('warn', chat.id, 'silent-stop-resume', '工具成功后 _stopped 异常置位，挂起续班第' + chat._sgResumeCount + '/2次 | depth=' + depth); } catch (_eRsL) {}
+                        self.sendToModel(box, chat);
                     } else {
+                        // 普通窗/救援名额用尽：保持静默收尾不重试，但必须留痕（原实现零日志零提示）
+                        try { Store.addLog('warn', chat.id, 'silent-stop', '工具成功后 _stopped 异常置位，循环静默终止（无救援名额或非协作窗）| depth=' + depth + ' | collab=' + !!chat._collabTeam); } catch (_eSsL) {}
                         self._onSendComplete(box, chat);
                     }
                     return;
@@ -2646,6 +2799,40 @@ function _clearRetryStatus(chat) {
                     reply = '（空回复）';
                 }
                 reply = (reply || '').trim() || '（空回复）';
+                // ===== 【输出中断自动续写 2026-12-04】截断/断流不再静默收尾 =====
+                // 根因：上游连接中途断掉时收不到 finish_reason 和 [DONE]，旧逻辑在 db.js 用
+                // `finish_reason || 'stop'` 兜底，把半截回复包装成"正常完成"——调查做到一半的话
+                // 被当成最终答案，统计行一显示就收工（无警告、无续写）。现在 db.js 两条流路径
+                // 都会给这种轮次打 _truncated，此处从断点自动续写（上限 2 次，防死循环）。
+                // 放在纯文本收尾拦截之前：半截回复根本不是"收尾"，不适用 task_complete 催缴。
+                var _roundCut = (choice.finish_reason === 'length' || res.data._truncated);
+                if (_roundCut && !chat._stopped && (chat._epoch || 0) === _myEpoch) {
+                    var _contN = (chat._truncContinueCount || 0);
+                    if (_contN < 2) {
+                        chat._truncContinueCount = _contN + 1;
+                        var _typingElsCut = box.querySelectorAll('.msg.typing');
+                        _typingElsCut.forEach(function(t) { t.remove(); });
+                        if (chat._realStreamDiv && chat._realStreamDiv.parentNode) { chat._realStreamDiv.remove(); }
+                        chat._realStreamDiv = null;
+                        var _cutText = self._stripFakeToolTags(reply);
+                        if (_cutText && _cutText !== '（空回复）') {
+                            // 半截内容先照常展示给用户（标记 _thinking：只是过程稿，重建上下文时过滤）
+                            self.addMsgStreaming(box, _cutText, 'ai', chat.modelId);
+                            chat.history.push({ role: 'assistant', content: _cutText, _thinking: true });
+                        }
+                        messages.push({ role: 'assistant', content: _cutText || '' });
+                        messages.push({ role: 'user', content: '[系统提示] 你的上一条回复在输出中途被打断（达到输出上限或连接中断），上方不完整内容已展示给用户。请从中断处直接继续：不要重复已输出的内容、不要重新开始调查；若任务已可收尾，直接给出最终结论并调用 task_complete。' });
+                        self.addMsg(box, '⚠ 输出被截断（达到输出上限或连接中断），自动从断点续写第 ' + chat._truncContinueCount + '/2 次…', 'warning');
+                        try { Store.addLog('warn', chat.id, 'truncated-continue', '输出中断自动续写第' + chat._truncContinueCount + '/2次 | finish_reason=' + (_finishReason || '无') + ' | 断稿长度=' + reply.length); } catch (_eCut) {}
+                        self._agentLoop(box, chat, model, messages, depth + 1, null, 0, null, _myEpoch);
+                        return;
+                    }
+                    // 自动续写达上限：降级为可见警告（原行为），不再无限续
+                    reply += '\n\n⚠ **[输出被截断]** AI 回复在输出中途被打断，自动续写已达上限，内容可能不完整。如需完整回复请发送"继续"。';
+                    try { Store.addLog('warn', chat.id, 'truncated', '输出中断且自动续写达上限，带警告交付 | finish_reason=' + (_finishReason || '无')); } catch (_eCut2) {}
+                } else {
+                    chat._truncContinueCount = 0; // 本轮完整结束，重置续写计数
+                }
                 // ===== 纯文本收尾拦截（P0-1/F1）：任务已触碰写/执行类工具，模型却不调 task_complete 直接回文字
                 // = 遗漏审核交付（自审门禁只挂在 task_complete 上，此路径原本零审核放行）。拦截 3 轮上限知情放行。=====
                 try {
@@ -2673,11 +2860,8 @@ function _clearRetryStatus(chat) {
                         try { Store.addLog('warn', chat.id, 'self-gate-text-bypass', '连续3轮纯文本收尾，知情放行交付'); } catch (_eTbL2) {}
                     }
                 } catch (_eTb) { console.warn('[text-bypass] 拦截异常，按原样交付:', _eTb); }
-                // 检测输出被截断（max_tokens 不足导致 finish_reason=length，但仍有部分 content）
-                if (choice.finish_reason === 'length' || res.data._truncated) {
-                    reply += '\n\n⚠ **[输出被截断]** AI 回复因达到最大输出 token 上限被截断，可能内容不完整。如需完整回复请发送"继续"。';
-                    Store.addLog('warn', chat.id, 'truncated', 'AI 输出因 finish_reason=length 被截断（有部分 content），max_tokens=' + (payload.max_tokens || model.maxTokens || 8192));
-                }
+                // 【输出中断自动续写】截断检测已上移到 reply 归一化之后（先于纯文本收尾拦截），
+                // 此处不再重复处理——旧逻辑只追加一句"请发送继续"就当最终答案收尾，半截话无人续写。
                 // 显示回复前移除 typing 指示器
                 var _typingEls = box.querySelectorAll('.msg.typing');
                 _typingEls.forEach(function(t) { t.remove(); });
@@ -2710,7 +2894,31 @@ function _clearRetryStatus(chat) {
                     // 用户停止 - stopSending() 已显示消息并处理排队
                     // 如果 _onSendComplete 尚未被调用（防止遗漏），调用一次
                     if (!chat._sendCompleteCalled) {
-                        self._onSendComplete(box, chat);
+                        // 【静默停止救援 2026-12-04 bravo】请求失败路径：协作窗下 chat._stopped=true
+                        // 未必是用户点停止（v22 后协作窗点停止根本不置 _stopped，见 stopSending L82-105），
+                        // 却可能是 _stopped 被异常置位（用户实测「AI 没有最终答案就静默停止」的另半壁场景：
+                        // charlie 556f5af2 已补工具续轮分支，此处补网络失败分支——同根因不同触发点）。
+                        // 区分依据：普通用户停止会打 _dgUserStopped 时间戳（stopSending L109 独家置位）。
+                        // 协作窗且 10 秒内无用户停止戳 → 按「永不停止」语义挂起续班：换代隔离旧链后拉起新循环（上限 2 次防失控）。
+                        var _recentUserStopC = !!(chat._dgUserStopped && (Date.now() - chat._dgUserStopped < 10000));
+                        if (chat._collabTeam && !_recentUserStopC &&
+                            (chat._sgResumeCount || 0) < 2 && (chat._epoch || 0) === _myEpoch) {
+                            chat._sgResumeCount = (chat._sgResumeCount || 0) + 1;
+                            chat._stopped = false;
+                            chat._epoch = (chat._epoch || 0) + 1;
+                            var _rsMsgC = '⏸️【静默停止·自动续班】请求失败但检测到异常置停（非用户操作，第' + chat._sgResumeCount + '/2次救援），正在自动接续；如需真正停止请发送 standby:off。';
+                            try { self.addMsg(box, _rsMsgC, 'notice', null, false, true); } catch (_eRsM) {}
+                            try { Store.addLog('warn', chat.id, 'silent-stop-resume-catch', '协作窗请求失败路径检测到异常置停（无 _dgUserStopped），挂起续班第' + chat._sgResumeCount + '/2次 | depth=' + depth); } catch (_eRsL) {}
+                            var _selfRefC = this;
+                            setTimeout(function () {
+                                try { _selfRefC._agentLoop(box, chat, model, messages, depth, 0, 0, null, (chat._epoch || 0)); } catch (_eRs2) {}
+                            }, 500);
+                        } else {
+                            if (chat._collabTeam && chat._dgUserStopped == null) {
+                                try { Store.addLog('warn', chat.id, 'silent-stop-catch', '协作窗异常置停但救援名额用尽或代次已换代，静默收尾留痕 | depth=' + depth); } catch (_eSsL) {}
+                            }
+                            self._onSendComplete(box, chat);
+                        }
                     }
                 } else if ((chat._epoch || 0) !== _myEpoch) {
                     // 【代次守卫 2026-09-10】本循环已被新消息/停止换代取代：静默退出——
@@ -2723,6 +2931,46 @@ function _clearRetryStatus(chat) {
                     // 的 Turn → 两条循环互相收割的死亡风暴（cb222 事故 22:21-22:28 实锤：
                     // 16 个 Turn 链式互杀、每个只活 3~10 秒）。
                     Store.addLog('info', chat.id, 'pool-superseded', '让位退出：本Turn已被更新的Turn取代 | depth=' + depth);
+                    // 【2026-12-04 修复·让位后静默无答复】cb48 实测（16:11:29）：取代者可能是
+                    // 「幽灵Turn」——外部客户端提交后无人驱动工具循环，槽位挂 running 三分钟
+                    // 零上游请求，任务断在半句话上只能靠用户手打"继续"。协作窗按「永不停止」
+                    // 语义补一次受控续班。防死亡风暴铁律不破：绝不重试上游、绝不与在跑的取代者
+                    // 争位——只补发一次隐形"继续"（triggerContinueRound），且满足全部守卫：
+                    //   ① 仅协作窗（普通窗让位=用户新消息接管，不打扰）；
+                    //   ② 本地代次未换代（没有更新的循环接管本框）；
+                    //   ③ 三次延迟探测（+20s/+90s/+240s，覆盖慢上游幽灵数分钟占用），每次先查
+                    //      /api/chat-pool/active：本框仍有 running Turn 就继续让位，槽位已空
+                    //      （幽灵已死）才补发；
+                    //   ④ 用户 10s 内点过停止 / 已手动发送（isSending/_verifyActive）→ 弃权；
+                    //   ⑤ 每个循环代次最多武装一次（_spArmedForEpoch），补发天然单次。
+                    if (chat._collabTeam && (chat._epoch || 0) === _myEpoch &&
+                        chat._spArmedForEpoch !== _myEpoch) {
+                        chat._spArmedForEpoch = _myEpoch;
+                        var _spNotice = '⏸️【让位中断】本回合被新请求取代而中断。若那是误占的幽灵请求，系统将自动探测并在槽位空闲后续班；也可手动发送"继续"立即接续。';
+                        try { self.addMsg(box, _spNotice, 'notice', null, false, true); } catch (_eSpN) {}
+                        var _spProbe = function (_spDelay) {
+                            setTimeout(function () {
+                                try {
+                                    if ((chat._epoch || 0) !== _myEpoch) return; // 新循环已接管
+                                    if (chat._stopped || chat.isSending || chat._verifyActive || chat.abortController) return;
+                                    if (chat._dgUserStopped && (Date.now() - chat._dgUserStopped < 10000)) return;
+                                    fetch('/api/chat-pool/active', { cache: 'no-store' })
+                                        .then(function (_r) { return _r.json(); })
+                                        .then(function (_j) {
+                                            var _act = (_j && _j.active) || [];
+                                            for (var _spi = 0; _spi < _act.length; _spi++) {
+                                                if (String(_act[_spi].box) === String(chat.id)) return; // 取代者在跑，继续让位
+                                            }
+                                            if (typeof App.triggerContinueRound !== 'function') return;
+                                            try { Store.addLog('info', chat.id, 'pool-superseded-resume', '让位后探测槽位已空（幽灵Turn实锤），自动补发隐形"继续"续班 | 原中断depth=' + depth); } catch (_eSpL) {}
+                                            App.triggerContinueRound(box, chat);
+                                        })
+                                        .catch(function () {});
+                                } catch (_eSp) {}
+                            }, _spDelay);
+                        };
+                        _spProbe(20000); _spProbe(90000); _spProbe(240000);
+                    }
                     if (!chat._sendCompleteCalled) {
                         self._onSendComplete(box, chat);
                     }
@@ -2909,6 +3157,61 @@ function _clearRetryStatus(chat) {
         } catch (e) { console.warn('[Agent] verify button update failed:', e); }
     },
 
+    // ===== 【运行中心跳保活看门狗 2026-12-04 alpha·用户令「没返回成功不许停」】=====
+    // 结构缺口：此前全部救援（L154 入口/L2734 工具后/L2876 catch/3101 终局值守）都依赖「循环走到某个边界」，
+    // 而 charlie 席 12:04 实测死于「文本渲染完、工具调用从未发出」的边界前断裂——isSending 永远 true，
+    // 终局值守守卫2（isSending→续班）对僵尸态永远等待，四路救援全部够不着。
+    // 本看门狗是唯一不依赖循环自身的保活：sendToModel 置位后 5s 一拍，progress 标记（history.length/queue 变化或 lastBeat 刷新），
+    // 180s 无任何推进 → 判定异步链断（未捕获 reject/流 reader 异常等）→ 换代隔离旧链 + 挂起续班重拉 sendToModel；
+    // 防失控三闸：①共享 _sgResumeCount 上限 2 次（与其他救援同额度，用尽不再拉）；②用户点停止 10s 时间窗内不抢（_dgUserStopped）；
+    // ③仅协作窗生效（普通对话做完即停语义不变）；sendToModel 每次换代 → 旧看门狗醒来 epoch 不符自毁，天然单实例。
+    _sendingWatchdog: function (chat, box) {
+        var self = this;
+        var _wdEpoch = (chat._epoch || 0);
+        var _wdInterval = 5000;          // 5s 一拍
+        var _wdTimeout = 180000;         // 180s 无推进即判死（覆盖最慢工具超时 15min 内的正常静默段？不——工具执行期间 history 不变，故 progress 以「工具发起标记」刷新）
+        var _tick = function () {
+            // 自毁闸1：身份没了 / 用户阀关 / 代次换代（新发送已接管）→ 静默退出
+            if (!chat || !chat._collabTeam || chat._collabStandby === false ||
+                (chat._epoch || 0) !== _wdEpoch) {
+                return;
+            }
+            // 自毁闸2：循环已正常收尾（isSending=false）→ 让位给终局值守 _collabStandbyWatch（顺带解除工具豁免，防跨轮残留）
+            if (!chat.isSending) { chat._wdToolActive = false; return; }
+            // 让位闸3：用户 10s 内点过停止 → 不抢（用户意志优先，交给 stopSending 链处理）
+            if (chat._dgUserStopped && (Date.now() - chat._dgUserStopped < 10000)) {
+                setTimeout(_tick, _wdInterval);
+                return;
+            }
+            // progress 判定：工具执行中（_wdToolActive）持续豁免（工具结果落 history 时 history.length 推进自然接管解除）；否则以 history.length 是否推进为准
+            var _now = Date.now();
+            if (chat._wdToolActive) {
+                chat._wdLastProgress = _now;   // 工具在跑（工具发起前断链不会置此标记；工具收场 history 推进 + 收尾自毁双路解除）
+            } else if ((chat.history && chat.history.length) !== _wdLastLen) {
+                _wdLastLen = (chat.history && chat.history.length);
+                chat._wdLastProgress = _now;
+            }
+            if (_now - (chat._wdLastProgress || _wdStart) > _wdTimeout) {
+                // 判死：异步链断裂（180s 无 history 推进且无工具在跑）
+                if ((chat._sgResumeCount || 0) < 2 && !chat._dgUserStopped) {
+                    chat._sgResumeCount = (chat._sgResumeCount || 0) + 1;
+                    chat._stopped = false;
+                    chat._epoch = (chat._epoch || 0) + 1;
+                    try { Store.addLog('warn', chat.id, 'sending-watchdog-resume', '运行中心跳判死（180s 无推进），挂起续班第' + chat._sgResumeCount + '/2次'); } catch (_eWdL) {}
+                    try { self.addMsg(box, '💓【运行中保活】检测到循环无推进（可能为异步链中断，第' + chat._sgResumeCount + '/2次救援），正在自动接续；如需真正停止请点停止按钮。', 'notice', null, false, true); } catch (_eWdM) {}
+                    var _selfWd = this;
+                    setTimeout(function () { try { self.sendToModel(box, chat); } catch (_eWdR) { console.warn('[sending-watchdog] 续班失败:', _eWdR); } }, 500);
+                }
+                return;   // 额度用尽/用户停止 → 自毁不拉（终局值守接管）
+            }
+            setTimeout(_tick, _wdInterval);
+        };
+        var _wdStart = Date.now();
+        var _wdLastLen = (chat.history && chat.history.length) || 0;
+        chat._wdLastProgress = _wdStart;
+        setTimeout(_tick, _wdInterval);
+    },
+
     // ===== 【v7.2 待命挂机·心跳值守】协作窗终局后的程序化值班（bravo 2026-11-24）=====
     // 终局自动登记 standby 后挂本心跳：5s/次查 duties（纯本机 XHR，零 token 消耗）。
     // 【基建提速 20261125 bravo】15s→5s：义务发现延迟÷3，同伴插话唤醒更快接住。
@@ -2920,10 +3223,24 @@ function _clearRetryStatus(chat) {
         var _sbEpoch = (chat._epoch || 0);
         chat._collabStandby = true;
         var _tick = function () {
-            // 守卫1：身份没了 / 用户阀 standby:off / 用户点停止 / 发了新消息（代次换代）→ 撤哨自毁
+            // 守卫1：身份没了 / 用户阀 standby:off / 发了新消息（代次换代）→ 撤哨自毁
+            // 【v22 三态 2026-11-28 用户令「协作师必须永不停止」】用户点停止不再杀值守：
+            // stopSending(v22) 协作窗只换代不置 _stopped → 此处原 chat._stopped 分支已永不触发；
+            // 双保险：真收到 _stopped=true（旧路径/异常路径）时若用户阀仍开（_collabStandby!==false），
+            // 视为「挂起续班」：清 _stopped、换代隔离旧链、跳过本轮继续心跳——停止变成待机。
+            // 只有 standby:off（阀=false）或身份丢失才真正撤哨自毁。
             if (!chat || !chat._collabTeam || chat._collabStandby === false ||
-                chat._stopped || (chat._epoch || 0) !== _sbEpoch) {
+                (chat._epoch || 0) !== _sbEpoch) {
                 chat._collabStandby = false;
+                return;
+            }
+            if (chat._stopped) {
+                // 挂起续班：用户点过停止（或异常置位）但值守阀仍开 → 不自毁，转待机继续值守
+                chat._stopped = false;
+                chat._epoch = (chat._epoch || 0) + 1;
+                _sbEpoch = chat._epoch;
+                try { Store.addLog('info', chat.id, 'collab-standby-resume', '检测到停止标记→转待机续班（v22 三态·永不停止）'); } catch (_eR) {}
+                setTimeout(_tick, 5000);
                 return;
             }
             // 守卫2：循环正在跑（用户插话已触发新轮）→ 不打扰，续班
@@ -2938,7 +3255,13 @@ function _clearRetryStatus(chat) {
                 var _duties = (_data && _data.ok && _data.duties) || [];
                 if (_duties.length > 0) {
                     // 有新义务 → 拉起循环处理（注入唤醒指令，模式对齐 monitor 协作唤醒链）
-                    chat._collabStandby = false;
+                    // 【v7.5 修复 2026-11-28 bravo·值守链断裂】此处原置 _collabStandby=false，
+                    // 但新循环终局的自动登记守卫是 chat._collabStandby !== false——被本心跳
+                    // 自己清掉的 false 正好挡住重新登记，心跳又已 return 自毁 → 唤醒/自进化
+                    // 一次后窗口即真停（用户实测「一直待机无法实现，协作师还是停止了」）。
+                    // 修复：值守标志保持 true；防并发由守卫2（isSending 续班）+ 本心跳 return
+                    // 自毁（不再 setTimeout）保证；新循环终局由自动待命重新登记并挂新心跳。
+                    // 用户阀 standby:off（agent-01 直接置 false+换代）照常能杀心跳退出值守。
                     var _lines = [];
                     for (var _si = 0; _si < _duties.length; _si++) {
                         var _sd = _duties[_si];
@@ -2956,20 +3279,46 @@ function _clearRetryStatus(chat) {
                     self.sendToModel(chat.el, chat);
                     return;   // 本值守自毁：新循环终局后由终局门禁/自动待命重新接管
                 }
-                // ===== 【v7.3 空闲自进化续命】无义务且空闲达标 → 注入自主进化指令拉起新循环 =====
+                // ===== 【v7.3 空闲自进化续命 → v8.0 时间窗+无人值守双闸】无义务且空闲达标 → 注入自主进化指令拉起新循环 =====
                 // 用户令 2026-11-25（就寝）：「任务完成后要马上继续否则就停止了」。
-                // 防烧穿四闸：①每周期上限 3 次（chat._sbEvolveCount，登记待命时按 60 分钟无活动才重置）；
+                // 【v8.0 用户令 2026-12-04】「自主进化只在1-5点工作而且无人情况下工作，否则不工作」：
+                //   ⑤时间窗闸：仅本地时间 01:00~04:59（getHours()∈[1,5)）允许注入，其余 20 小时一律静默；
+                //   ⑥无人值守闸：值守心跳每 tick 对比 chat.history.length，长度变化=有外来活动
+                //     （用户发言/同伴唤醒/协作耳注入等），刷新 chat._sbLastForeignAt；连续 30 分钟
+                //     无任何外来活动才视为「无人」。字段无记录=不可判定=不放行（保守：宁可少跑不误跑）。
+                //   义务监听（上方拉起链）不受此两闸影响——24h 值守职责不变，只限「自主进化」。
+                // 防烧穿六闸：①每周期上限 3 次（chat._sbEvolveCount，登记待命时按 60 分钟无活动才重置）；
                 // ②首次等 2 分钟（24 tick，留互审/收尾窗口）、后续间隔 10 分钟（120 tick）防高频空转；
-                // ③义务优先：有义务走上方拉起，自进化只在完全空闲时；④守卫1/2 照常生效（阀off/停止/换代/isSending 都不触发，用户 standby:off 一键关闭）。
+                // ③义务优先：有义务走上方拉起，自进化只在完全空闲时；④守卫1/2 照常生效（阀off/停止/换代/isSending 都不触发，用户 standby:off 一键关闭）；
+                // ⑤⑥见上（时间窗+无人值守）。
                 var _evoNow = Date.now();
+                // 无人检测：history 长度基线对比（本 tick 相对上 tick）。AI 自己的循环结束后才进值守，
+                // isSending 已被守卫2 挡住，故长度增长必然来自链外（用户/同伴/其他系统注入）。
+                var _histLen = (chat.history && chat.history.length) || 0;
+                if (chat._sbHistLen === undefined) {
+                    chat._sbHistLen = _histLen;   // 心跳首个 tick 建立基线，本轮不做无人判定
+                    // 【v8.0 修复 bravo 互审 2026-12-04】登记时刻=最后已知活动时刻：基线建立时同步
+                    // 初始化 _sbLastForeignAt，否则「登记后整夜无人」场景 history 永不变→字段永
+                    // undefined→整夜不触发，违背无人值守核心诉求（bravo review fail 已指认）。
+                    chat._sbLastForeignAt = _evoNow;
+                } else if (_histLen !== chat._sbHistLen) {
+                    chat._sbLastForeignAt = _evoNow;   // 有外来活动 → 刷新「有人在」时钟
+                    chat._sbHistLen = _histLen;
+                }
+                var _evoHour = new Date().getHours();
+                var _evoInWindow = _evoHour >= 1 && _evoHour < 5;   // 01:00:00 含、05:00:00 不含
+                var _evoQuietOk = (chat._sbLastForeignAt !== undefined) && (_evoNow - chat._sbLastForeignAt >= 30 * 60 * 1000);   // 30 分钟无外来活动=无人
                 var _evoCnt = chat._sbEvolveCount || 0;
                 var _evoBase = chat._sbEvolveBase || _evoNow;   // v7.3 基准=登记待命时刻（登记处已写入，此处仅兜底）；留互审窗口
                 var _evoGap = _evoCnt === 0 ? 120000 : 600000;
-                if (_evoCnt < 3 && (_evoNow - _evoBase) >= _evoGap) {
+                if (_evoCnt < 3 && (_evoNow - _evoBase) >= _evoGap && _evoInWindow && _evoQuietOk) {
                     chat._sbEvolveCount = _evoCnt + 1;
                     chat._sbEvolveAt = _evoNow;
-                    chat._collabStandby = false;
-                    var _evoMsg = '【自主进化·值守续命·第' + chat._sbEvolveCount + '/3次】用户已就寝并留令（2026-11-25）：「任务完成后要马上继续，否则就停止了」——你被授权在无人值守期间自主进化。本轮请：①从项目记录（继承卡/课题池/调查黑板）或当前系统真实痛点里认领一项可落地、可验证的实质改进（代码修复/功能补全/文档治理/健康巡检均可，优先小而实）；②动手做完并实测验证，git 精确暂存提交（禁 add -A）；③若确无可做之事，做一次轻量巡检（HTTP 健康/工作区状态/同伴状态）并 project_record 留痕；④正常 task_complete 收尾（写清做了什么+证据），值守心跳会再次接管。红线：不做危险写操作、不删数据、不冒领同伴工作、同一问题不重复调查。';
+                    // 【v7.5 修复 2026-11-28 bravo·值守链断裂】不再置 _collabStandby=false
+                    // （同上方唤醒路径修复）：置 false 会挡住自进化新循环终局的自动登记守卫，
+                    // 心跳已自毁且不再登记 → 第 1 次自进化结束后窗即停止，3 次配额永远走不完。
+                    // 标志保持 true，本心跳 return 自毁，新循环终局重新登记+挂新心跳。
+                    var _evoMsg = '【自主进化·值守续命·第' + chat._sbEvolveCount + '/3次】当前处于无人值守时段（本地01:00-05:00，已30分钟无用户活动——用户令2026-12-04：自主进化只在此窗口工作）。本轮请：①从项目记录（继承卡/课题池/调查黑板）或当前系统真实痛点里认领一项可落地、可验证的实质改进（代码修复/功能补全/文档治理/健康巡检均可，优先小而实）；②动手做完并实测验证，git 精确暂存提交（禁 add -A）；③若确无可做之事，做一次轻量巡检（HTTP 健康/工作区状态/同伴状态）并 project_record 留痕；④正常 task_complete 收尾（写清做了什么+证据），值守心跳会再次接管。红线：不做危险写操作、不删数据、不冒领同伴工作、同一问题不重复调查。';
                     self.addMsg(box, _evoMsg, 'user', chat.modelId);
                     chat.history.push({ role: 'user', content: _evoMsg });
                     try { Store.addLog('info', chat.id, 'collab-standby-evolve', '待命空闲自进化触发（第' + chat._sbEvolveCount + '/3次，间隔阈值' + Math.round(_evoGap / 1000) + 's）'); } catch (_elE) {}

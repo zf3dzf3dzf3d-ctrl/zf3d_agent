@@ -1,7 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh"><head><meta charset="utf-8">
-<title>图标总览（SVG 替换器映射表，共 319 个）</title>
-<script src="js/icons.js"></script>
+<html lang="zh"><head>
+    <link rel="icon" href="/assets/favicon.png?v=2"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图标总览（SVG 替换器映射表）</title>
+<script src="js/icons.js?v=db6e8b89"></script>
+
 <style>
 body{font-family:"Segoe UI",sans-serif;background:#1e1f24;color:#eee;padding:24px}
 h1{font-size:20px} p.meta{color:#9aa;font-size:13px}
@@ -11,8 +14,12 @@ h1{font-size:20px} p.meta{color:#9aa;font-size:13px}
 .lbl{font-size:10px;color:#889;margin-top:8px;font-family:Consolas,monospace;word-break:break-all}
 #tip{position:fixed;top:10px;right:14px;font-size:12px;padding:6px 12px;border-radius:6px}
 .ok{background:#1b5e20;color:#c8e6c9}.bad{background:#b71c1c;color:#ffcdd2}
-</style></head><body>
-<h1>图标总览 — 共 319 个</h1>
+
+
+</style>    <link rel="stylesheet" href="/css/button-fancy.css?v=d3da273f">
+    <script src="/js/button-fancy.js?v=a921360e" defer></script>
+</head><body>
+<h1>图标总览 — 共 <span id="cnt">…</span> 个</h1>
 <p class="meta">每张卡片大图即 SVG 替换后的实际渲染效果（本页已加载 icons.js 替换器），下方为对应 Unicode 码点。审核要点：① 所有卡片显示为彩色 SVG 而非原生 emoji；② 无缺漏/截半；③ 风格统一协调。</p>
 <span id="tip">检测中…</span>
 <div class="grid">
@@ -339,8 +346,10 @@ h1{font-size:20px} p.meta{color:#9aa;font-size:13px}
 <script>
 setTimeout(function(){
   var t=document.getElementById('tip');
+  var cards=document.querySelectorAll('.card').length;
+  var cnt=document.getElementById('cnt'); if(cnt)cnt.textContent=cards;
   var n=document.querySelectorAll('.zf-icons svg.zf-svg').length;
-  if(n>Math.floor(319*0.8)){t.textContent='✅ 替换器已生效，本页 '+n+' 个图标已渲染为 SVG';t.className='ok';}
+  if(n>Math.floor(cards*0.8)){t.textContent='✅ 替换器已生效，本页 '+n+' 个图标已渲染为 SVG';t.className='ok';}
   else{t.textContent='⚠️ 替换器疑似未生效（'+n+' 个已替换），请通过 HTTP 服务器访问本页';t.className='bad';}
 },600);
 </script>

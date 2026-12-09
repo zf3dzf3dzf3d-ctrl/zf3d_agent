@@ -1,4 +1,4 @@
-/* zf-app-dock.js —— 底部中央「桌面图标栏」(macOS 风格)
+﻿/* zf-app-dock.js —— 底部中央「桌面图标栏」(macOS 风格)
    - 底部居中悬浮一条桌面图标栏，鼠标悬停图标放大、离开缩小（相邻图标波及放大）。
    - 面向未来无限 App 扩展：ZF_APPS 注册表，超过 MAX_VISIBLE 个自动收纳进
      「更多」面板（网格弹出面板）。当前第一个 App：i漫画。
@@ -62,9 +62,12 @@
   function applyOrder() {
     var order = loadOrder();
     if (!order.length) return;
+    /* 【v45 用户反馈#2】兜底：无论顺序怎么污染，i设置(app-settings)强制排最后 */
     APPS.sort(function (a, b) {
       var ia = order.indexOf(a.id), ib = order.indexOf(b.id);
       if (ia < 0) ia = 999; if (ib < 0) ib = 999;
+      if (a.id === 'app-settings') ia = 998;
+      if (b.id === 'app-settings') ib = 998;
       return ia - ib;
     });
   }
@@ -107,6 +110,10 @@
        新注册的 i程序一律先进「无限 ∞」面板，用户手动拖出才上桌面；
        历史超编名单（>10）一次性裁回 10 个，多余项回面板 */
     if (d.length > MAX_VISIBLE) { d = d.slice(0, MAX_VISIBLE); if (dockStateReady) saveDesktop(d); }
+    /* 【2026-12-06 bravo 回退 12-05 补挂补丁（自动填充bug根因）】桌面区=固定名单：拖走留空位
+       （缺口以虚线空槽提示可拖回，见 buildOverflowPanel 尾部空槽渲染），不再自动补挂默认名单。
+       原补丁在桌面区<MAX_VISIBLE 时从 ZFDockDefaultOrder 差集自动补挂+持久化——用户拖走 1 个，
+       空位立刻被默认名单另一个 App 填上（用户反馈原话「上面的拖拽到下面会自动填充,不对」）。 */
     var map = {}; APPS.forEach(function (a) { map[a.id] = a; });
     return d.map(function (id) { return map[id]; }).filter(Boolean);
   }
@@ -129,6 +136,32 @@
     try {
       var dis = JSON.parse(localStorage.getItem(DESK_DISMISS_KEY)) || [];
       if (dis.indexOf(id) < 0) { dis.push(id); localStorage.setItem(DESK_DISMISS_KEY, JSON.stringify(dis)); }
+    } catch (e) {}
+  }
+  /* 【2026-12-06 bravo】按面板桌面区当前 DOM 顺序同步桌面名单：desk↔desk 在面板内拖动排序后，
+     Dock 图标顺序与重启后均不回弹（桌面区=固定名单，顺序同样固定可编辑） */
+  function savePanelAppOrder() {
+    try {
+      var zones = document.querySelectorAll('.zf-panel-zone');
+      for (var zi = 0; zi < zones.length; zi++) {
+        var t = zones[zi].querySelector('.zf-panel-zone-title');
+        if (!t || t.textContent.indexOf('桌面区') < 0) continue;
+        var ids = [];
+        var items = zones[zi].querySelectorAll('.zf-panel-flat-item');
+        for (var ii = 0; ii < items.length; ii++) {
+          var p = items[ii].dataset.pid;
+          if (p && p.indexOf('app:') === 0) ids.push(p.slice(4));
+        }
+        if (!ids.length) break;
+        /* 【2026-12-06 bravo 防丢合并】与现有名单取并集：面板→桌面迁移瞬间新条目仍在面板区 DOM
+           （deskAdd 刚落库），纯 DOM 扫描会把刚加的条目冲掉 → 以 DOM 序为准、名单缺失项保尾补回 */
+        if (dockStateReady) {
+          var prev = loadDesktop();
+          for (var pi = 0; pi < prev.length; pi++) if (ids.indexOf(prev[pi]) < 0) ids.push(prev[pi]);
+          saveDesktop(ids);
+        }
+        break;
+      }
     } catch (e) {}
   }
 
@@ -163,9 +196,12 @@
         if (!j || !j.ok || !j.state) return;
         var st = j.state;
         try {
-          if (st.appOrder && st.appOrder.length && !localStorage.getItem(ORDER_KEY)) localStorage.setItem(ORDER_KEY, JSON.stringify(st.appOrder));
+          /* 【v45 2026-12-09 用户反馈#2】appOrder 云回填通道掐断：覆盖升级用户云端 dock_state.json 存着旧顺序
+   （i设置还在中间），版本锚重置后若回填又把旧顺序写回来 → i设置不在最后。顺序真源改为出厂默认+本机拖拽。 */
+          /* if (st.appOrder && st.appOrder.length && !localStorage.getItem(ORDER_KEY)) localStorage.setItem(ORDER_KEY, JSON.stringify(st.appOrder)); */
           if (st.hiddenApps && st.hiddenApps.length && !localStorage.getItem(HIDDEN_KEY)) localStorage.setItem(HIDDEN_KEY, JSON.stringify(st.hiddenApps));
-          if (st.panelOrder && st.panelOrder.length && !localStorage.getItem(PANEL_ORDER_KEY)) localStorage.setItem(PANEL_ORDER_KEY, JSON.stringify(st.panelOrder));
+          /* 【v45 用户反馈#2】panelOrder 云回填同 appOrder 一并掐断：云端旧 panelOrder 会把 i设置 拉回中间位置。顺序真源=出厂默认+本机拖拽。 */
+          /* if (st.panelOrder && st.panelOrder.length && !localStorage.getItem(PANEL_ORDER_KEY)) localStorage.setItem(PANEL_ORDER_KEY, JSON.stringify(st.panelOrder)); */
           if (st.desktopApps && st.desktopApps.length) {
             /* 【2026-12 修复重启丢失】server 真源优先：无条件覆盖本地（尤其本地被启动播种污染时），再清理临时播种 */
             localStorage.setItem(DESKTOP_KEY, JSON.stringify(st.desktopApps));
@@ -176,14 +212,24 @@
             _tempDesktopSeed = null;
           }
           /* 【2026-11-17】i无限面板宽高位置回填（本地无存档才回填，server 为真源） */
-          if (st.panelGeom && st.panelGeom.w && !localStorage.getItem('zf_more_panel_geom_v1')) {
-            localStorage.setItem('zf_more_panel_geom_v1', JSON.stringify(st.panelGeom));
+          /* 【v43 2026-12-09 echo】云端 panelGeom 回灌已掐断：打包机/别的机器的窗口坐标
+             会随包毒化新机（用户反馈#7 记不住拖拽真因之二）。几何只认本机 localStorage。 */
+
             try { if (morePanel) applyPanelGeom(); } catch (e) {}
-          }
         } catch (e) {}
         dockStateReady = true;   /* 回填完成：此后 saveDesktop/savePanelOrder 等写操作才允许落盘与同步 server */
         applyOrder(); renderDock();
-      }).catch(function () { dockStateReady = true; });   /* 【2026-12】server 不可达也要放行写操作，否则拖拽永远存不上 */
+      }).catch(function () {
+        /* 【2026-12-08 修复首装 Dock 空】首启竞态（壳先开窗、server 未就绪）回填失败 →
+           保持播种期保护并延时重试，最多 8 次 x 2.5 秒；server 就绪后布局即回填 */
+        var _n = (window.__dockStateRetries || 0);
+        if (_n < 8) {
+          window.__dockStateRetries = _n + 1;
+          setTimeout(_restoreDockState, 2500);
+        } else {
+          dockStateReady = true;   /* 放弃重试也放行写操作：server 不可达时拖拽仍可本地保存 */
+        }
+      });   /* 【2026-12】server 不可达也要放行写操作，否则拖拽永远存不上 */
     } catch (e) { dockStateReady = true; }
   }
   /* 按持久化顺序重排条目（未记录的条目按收集顺序排后面） */
@@ -327,7 +373,7 @@
        （未被收编进 entries），面板强制渲染一条，确保 i科技树入口永远可见。
        点击降级链：原按钮 click → TreePodNode.toggle → 直开 pod.html（2026-11-22 死链修复：viewer.html 已收敛删除）。 */
     var _hasTree = false;
-    for (var _i = 0; _i < entries.length; _i++) { if (entries[_i].pid === 'btn:emergeTreeBtn') { _hasTree = true; break; } }
+    for (var _i = 0; _i < entries.length; _i++) { if (entries[_i].pid === 'btn:emergeTreeBtn' || entries[_i].pid === 'app:emergeTreeBtn') { _hasTree = true; break; } }
     if (!_hasTree) {
       entries.push({
         pid: 'btn:emergeTreeBtn',
@@ -393,9 +439,10 @@
             ib.style.display = hit ? '' : 'none';
             if (hit) visible++;
           });
+          if (kw && g) g.querySelectorAll('.zf-panel-slot').forEach(function (sl) { sl.style.display = 'none'; });   /* 【2026-12-06 bravo】搜索过滤时隐藏虚线空槽，防误导/计数错乱 */
           var tt = sec.querySelector('.zf-panel-zone-title');
           sec.style.display = (visible || !kw) ? '' : 'none';
-          if (kw && tt && visible) tt.textContent = tt.textContent.replace(/（\d+）$/, '') + '（' + visible + '）';
+          if (kw && tt && visible) tt.textContent = tt.textContent.replace(/（[^）]*）$/, '') + '（' + visible + '）';
         });
       } catch (e) {}
     }
@@ -407,8 +454,30 @@
       var ib = document.createElement('button');
       ib.className = 'zf-dock-more-item zf-panel-flat-item' + (en.hidden ? ' zf-more-hidden' : '');
       ib.dataset.pid = en.pid;
-      ib.innerHTML = (en.icon || '<span style="font-size:24px">📦</span>') + '<em>' + en.name + '</em>';
-      ib.title = en.tip + '（可拖拽调序）';
+      /* 【P2#91 修复 2026-12-04 bravo】审计#91：插件 icon/name 原零净化直拼 innerHTML，
+         manifest 门禁管不住运行时 register——恶意插件名可注任意 HTML。现：
+         name/tip 纯文本走 textContent（DOM API 自动转义）；
+         icon 设计上允许 SVG/emoji，用 DOMPurify 白名单消毒，无库时正则兜底剥 script/iframe/on* 危险属性。 */
+      var _icoHtml = '<span class="zf-dock-more-ico"></span><em></em>';
+      ib.innerHTML = _icoHtml; /* 【innerHTML豁免】P2#91 评审：静态字面量模板，无用户数据 */
+      var _ico = ib.firstChild, _nm = ib.lastChild;
+      try {
+        var _rawIcon = (en.icon != null) ? String(en.icon) : '<span style="font-size:24px">📦</span>';
+        if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+          /* 【innerHTML豁免】P2#91 评审：DOMPurify 白名单消毒（html+svg+svg_filters） */
+          _ico.innerHTML = window.DOMPurify.sanitize(_rawIcon, { USE_PROFILES: { html: true, svg: true, svg_filters: true } });
+        } else {
+          /* 正则兜底：剥 script/iframe/object/embed 块与标签、on* 事件属性、危险协议 */
+          /* 【innerHTML豁免】P2#91 评审：无 DOMPurify 时的剥毒兜底链（script块/危险标签/on*属性/危险协议） */
+          _ico.innerHTML = _rawIcon
+            .replace(/<script[\s\S]*?<\/script\s*>/gi, '')
+            .replace(/<(iframe|object|embed|script)[^>]*>/gi, '')
+            .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+            .replace(/(href|src|action|xlink:href)\s*=\s*("|')?\s*(javascript|vbscript|data)\s*:/gi, '$1=$2#');
+        }
+      } catch (e) { _ico.textContent = '📦'; }
+      _nm.textContent = en.name || '';
+      ib.title = (en.tip || '') + '（可拖拽调序）';
       /* 【2026-11-19】条目右键回调（i录音/i录像：右键选设备/区域） */
       if (en.onContextMenu) {
         ib.addEventListener('contextmenu', function (ev) { try { en.onContextMenu(ev); } catch (e) {} });
@@ -458,7 +527,11 @@
           ghost = document.createElement('div');
           ghost.className = 'zf-panel-ghost';
           ghost.style.display = 'none';
-          ghost.innerHTML = en.icon;
+          /* 【P2#91 孪生修复 2026-12-04 bravo】ghost 原直拼原始 en.icon（审计#91 同型）；
+             改为克隆 ib 内已消毒图标（.zf-dock-more-ico 经 P2#91 消毒链），不再二次接触原始数据 */
+          var _gi = ib.querySelector('.zf-dock-more-ico');
+          /* 【innerHTML豁免】P2#91 评审：克隆 ib 内已消毒节点的 DOM 内容，不接触原始数据 */
+          ghost.innerHTML = (_gi && _gi.innerHTML) ? _gi.innerHTML : '📦';
           var sv = ghost.querySelector('svg'); if (sv) { sv.style.width = '34px'; sv.style.height = '34px'; }
           document.body.appendChild(ghost);
           ph = document.createElement('div');
@@ -709,7 +782,7 @@
               deskAdd(en.pid.slice(4));   /* 【2026-12 固定名单】进桌面区 = 加入固定名单（Dock 补显，面板减员不回补） */
               suppressClick = true; setTimeout(function () { suppressClick = false; }, 0);
               /* 【2026-12 顺序丢失修复】跨区迁移落位：先按当前 DOM 顺序持久化再重建面板，否则用户放的位置丢失、重开回弹旧顺序 */
-              savePanelOrder([].map.call(morePanel.querySelectorAll('.zf-panel-flat-item'), function (el2) { return el2.dataset.pid; }));
+              savePanelOrder([].map.call(morePanel.querySelectorAll('.zf-panel-flat-item'), function (el2) { return el2.dataset.pid; })); savePanelAppOrder();   /* 【2026-12-06 bravo】按松手落位同步桌面区名单顺序 */
               renderDock(); buildOverflowPanel(extraOverflow, true);
               return;
             }
@@ -723,7 +796,7 @@
             }
           }
           /* 面板内落位（真身已由 cleanup 落进占位格位置）：持久化两区合并 DOM 顺序 + 落位回弹动画 */
-          savePanelOrder([].map.call(morePanel.querySelectorAll('.zf-panel-flat-item'), function (el2) { return el2.dataset.pid; }));
+          savePanelOrder([].map.call(morePanel.querySelectorAll('.zf-panel-flat-item'), function (el2) { return el2.dataset.pid; })); savePanelAppOrder();   /* 【2026-12-06 bravo】同步桌面区名单顺序，防 Dock/重启回弹旧序 */
           ib.classList.add('zf-panel-landed');
           setTimeout(function () { ib.classList.remove('zf-panel-landed'); }, 350);
         }
@@ -733,6 +806,20 @@
       });
       ((en.zone === 'desktop') ? deskGrid : grid).appendChild(ib);
     });
+    /* 【2026-12-06 bravo 桌面区固定上限可视化】条目渲染完后：桌面区标题改「🖥 i无限桌面区（N/10）」，
+       缺口画虚线空槽（＋空位）＝ui 提示此处可从面板区拖回回填（用户原话：ui上面给出提示才对） */
+    (function () {
+      var deskCount = deskGrid.querySelectorAll('.zf-panel-flat-item').length;
+      var slots = Math.max(0, MAX_VISIBLE - deskCount);
+      for (var si = 0; si < slots; si++) {
+        var slotEl = document.createElement('div');
+        slotEl.className = 'zf-panel-slot';
+        slotEl.innerHTML = '<i>＋</i><span>空位</span>';
+        deskGrid.appendChild(slotEl);
+      }
+      var dz = deskGrid.closest('.zf-panel-zone');
+      if (dz) { var dt = dz.querySelector('.zf-panel-zone-title'); if (dt) dt.textContent = '🖥 i无限桌面区（' + deskCount + '/' + MAX_VISIBLE + '）'; }
+    })();
     /* 【2026-11-16】右下角缩放手柄 + 恢复记忆的位置/尺寸 + 标题栏拖拽 */
     mountPanelResizeHandles(morePanel);
     applyPanelGeom();
@@ -745,17 +832,24 @@
   }
   function savePanelGeom(g) {
     try { localStorage.setItem(PANEL_GEOM_KEY, JSON.stringify(g)); } catch (e) {}
-    /* 【2026-11-17 几何上云】随 dock_state.json 落盘，防清缓存/换浏览器后丢失 */
-    try {
-      fetch('/api/dock/state-save', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ panelGeom: g })
-      }).catch(function () {});
-    } catch (e) {}
+    /* 【v43 2026-12-09 echo】几何不再上云：坐标是本机视口数据，上云只会把打包机/别的
+       显示器的窗口位置带给新用户（用户反馈#7「无法记住拖拽位置大小」真因之三）。
+       本机 localStorage 单一真源，跨标签页/刷新均保留。 */
   }
   function applyPanelGeom() {
     var g = loadPanelGeom();
-    if (!g) return;
+    if (!g) {
+      /* 【v43 2026-12-09 echo 用户需求#1】无存档时默认：画面居中 + 宽高适应屏幕（大小适中不顶满） */
+      var vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+      var dw = Math.max(480, Math.min(Math.round(vw * 0.62), 1080));
+      var dh = Math.max(360, Math.min(Math.round(vh * 0.68), 720));
+      morePanel.style.width = dw + 'px';
+      morePanel.style.height = dh + 'px';
+      morePanel.style.left = Math.max(12, Math.round((vw - dw) / 2)) + 'px';
+      morePanel.style.top = Math.max(12, Math.round((vh - dh) / 2) - 24) + 'px';
+      morePanel.style.bottom = 'auto';
+      return;
+    }
     if (typeof g.w === 'number') morePanel.style.width = Math.max(420, g.w) + 'px';
     if (typeof g.h === 'number') morePanel.style.height = Math.max(230, g.h) + 'px';
     if (typeof g.x === 'number' && typeof g.y === 'number') {
@@ -883,6 +977,41 @@
     renderDock();
   }
 
+  /* 【2026-12-06 方案A·修复 i导航/i科技树 等收编按钮无法拖上前排桌面】
+     根因：收编按钮以 pid='btn:' 身份进入 i无限面板（无 zone 属性），而面板↔桌面分区迁移
+     只认 pid 前缀 'app:'（onUp 拖出恢复区、跨区迁移两处），btn: 条目永远拖不进「桌面区」，
+     拖拽时桌面区占位格根本不会飞过来 = 用户体感「拖不动」。
+     方案：改注册为虚拟 i程序走 app: 全链路（可拖上桌面/拖回面板/点击触发原按钮），
+     原按钮 DOM 保持 display:none 挂 body 保活监听，点击链路不变；id 直接用按钮 element id 天然唯一，
+     与 dock_state.json 的 appOrder/hiddenApps/desktopApps 全兼容。 */
+  var _absorbedRegistered = {};   /* 防重复注册（absorbFloatButtons 重试轮会再次走 mv） */
+  var _absorbedRetryCnt = {};     /* 按钮延迟注入兜底计数 */
+  function _registerAbsorbedApp(btnId) {
+    if (_absorbedRegistered[btnId]) return;
+    var el = document.getElementById(btnId);
+    if (!el) {
+      /* 时序兜底：按钮可能由其他脚本延迟注入（如 dom-topbar.js 的 i专注），最多重试 20 次 */
+      if ((_absorbedRetryCnt[btnId] || 0) < 20) {
+        _absorbedRetryCnt[btnId] = (_absorbedRetryCnt[btnId] || 0) + 1;
+        setTimeout(function () { _registerAbsorbedApp(btnId); }, 500);
+      }
+      return;
+    }
+    _absorbedRegistered[btnId] = true;
+    var icon = PANEL_ICONS[btnId] || ((el.querySelector && el.querySelector('svg')) ? el.querySelector('svg').outerHTML : '<span class="zf-dock-emoji">🧩</span>');
+    register({
+      id: btnId,
+      name: PANEL_NAMES[btnId] || el.title || btnId,
+      icon: icon,
+      onClick: function () {
+        var b = document.getElementById(btnId);
+        if (!b) return;
+        /* setTimeout(0)：先让面板收起/子菜单瞬开瞬关，再触发原按钮（i文件同款防闪语义） */
+        setTimeout(function () { try { b.click(); } catch (e) {} }, 0);
+      }
+    });
+  }
+
   /* ---------- 样式 ---------- */
   var css = [
     '#zfAppDock{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);',
@@ -913,7 +1042,7 @@
     '.zf-dock-item:hover .zf-dock-tip{opacity:1;transform:translateX(-50%) scale(1)}',
     /* 更多面板 · 2026-11 重设计：平铺大网格（6列自适应），支持拖拽调序 */
     '#zfDockMorePanel{position:fixed;left:50%;bottom:78px;transform:none;',
-    'z-index:9501;display:none;grid-template-columns:1fr;gap:0;padding:0;min-width:420px;min-height:230px;',
+    'z-index:9598;display:none;grid-template-columns:1fr;gap:0;padding:0;min-width:420px;min-height:230px;',
     'max-height:none;overflow:hidden;background:rgba(23,24,29,.92);backdrop-filter:blur(18px);',
     'border:1px solid rgba(255,255,255,.10);',
     'border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.55);scrollbar-width:thin;}',
@@ -954,6 +1083,10 @@
     '.zf-panel-zone{grid-column:1/-1;display:flex;flex-direction:column;gap:12px;border-radius:14px;padding:4px;transition:background .18s ease,outline-color .18s;}',
     '.zf-panel-zone-title{font-size:11px;font-weight:700;letter-spacing:2px;color:#8a90a8;border-bottom:1px dashed rgba(255,255,255,.08);padding-bottom:8px;}',
     '.zf-panel-zone.zf-panel-zone-hint{outline:2px dashed #4a8cff;outline-offset:2px;background:rgba(74,140,255,.10);}',
+    /* 【2026-12-06 bravo 空槽提示】桌面区固定名单拖走后留空位：虚线空槽＝可拖回回填 */
+    '.zf-panel-slot{width:100%;max-width:88px;height:88px;border:2px dashed rgba(140,150,180,.35);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none;}',
+    '.zf-panel-slot i{font-style:normal;font-size:22px;line-height:1;color:rgba(140,150,180,.55);}',
+    '.zf-panel-slot span{font-size:10px;letter-spacing:1px;color:rgba(140,150,180,.55);}',
     /* i小说窗口层级高于导航缩略图(--z-minimap:100000)，缩略图沉在窗口之下 */
     '#zfNovelWin{z-index:100001 !important;}',
     /* 【2026-11-13 需求】i视频(电影)/i电视等媒体窗口同 i小说惯例提层高于导航缩略图，缩略图沉在窗口之下 */
@@ -968,7 +1101,7 @@
     '.zf-more-panel-title .zfp-badge svg{width:14px;height:14px}',
     '.zf-more-panel-title .zfp-txt{font-size:13px;font-weight:700;letter-spacing:4px;background:linear-gradient(90deg,#eef2ff,#aab8ff);',
     '-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}',
-    '.zf-more-panel-title .zfp-draghint{margin-left:10px;font-size:9px;color:#5a5f72;letter-spacing:1px;transition:opacity 1s ease;}',
+    '.zf-more-panel-title .zfp-draghint{margin-left:10px;font-size:10px;color:#5a5f72;letter-spacing:1px;transition:opacity 1s ease;}',
     '.zf-more-panel-title .zfp-draghint.zfp-fade{opacity:0;pointer-events:none;}',
     /* 【2026-11-20】右上角关闭按钮：绝对定位右缘，不挤标题居中布局 */
     '.zf-more-panel-title .zfp-close{position:absolute;right:8px;top:6px;transform:none;width:26px;height:26px;',
@@ -1011,7 +1144,7 @@
     '.zf-dock-more-item:hover svg,.zf-dock-more-item:hover img,.zf-dock-more-item:hover span.zf-dock-emoji{transform:scale(1.22);filter:none;}',
     '.zf-dock-more-item:hover em{color:#fff;}',
     '.zf-dock-more-item{width:82px;height:82px;border:none;background:transparent;border-radius:14px;',
-    'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;}',
+    'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;color:#e8e8ee;}'/*【v43 2026-12-09 需求#2】补color:#e8e8ee：收编按钮图标是currentColor型内联SVG，容器未设color→继承body深色字色显黑；给白色与dock统一（浅色主题theme-paper-fix强制转黑不受影响）*/,
     '.zf-dock-more-item svg,.zf-dock-more-item img,.zf-dock-more-item span.zf-dock-emoji{width:34px;height:34px;font-size:30px;line-height:34px;}',
     '.zf-dock-more-item em{font-style:normal;font-size:11px;color:#c8c8d2;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.zf-more-group-title{grid-column:1/-1;font-size:10px;color:#8a8a96;padding:4px 2px 0;border-top:1px solid rgba(255,255,255,.08);letter-spacing:1px}',
@@ -1300,7 +1433,22 @@
   function makeItem(app) {
     var b = document.createElement('button');
     b.className = 'zf-dock-item';
-    b.innerHTML = app.icon;
+    /* 【P2#91 孪生修复 2026-12-04 bravo】app.icon 运行时注册可控、原零净化直拼 innerHTML（审计#91 同型）。
+       DOMPurify 白名单消毒（svg 放行保持图标能力），无库时正则兜底剥 script/iframe/on 事件属性与危险协议 */
+    try {
+      var _rawIco = (app.icon != null) ? String(app.icon) : '📦';
+      if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+        /* 【innerHTML豁免】P2#91 评审：DOMPurify 白名单消毒（html+svg+svg_filters） */
+        b.innerHTML = window.DOMPurify.sanitize(_rawIco, { USE_PROFILES: { html: true, svg: true, svg_filters: true } });
+      } else {
+        /* 【innerHTML豁免】P2#91 评审：无 DOMPurify 时的剥毒兜底链（script块/危险标签/on*属性/危险协议） */
+        b.innerHTML = _rawIco
+          .replace(/<script[\s\S]*?<\/script\s*>/gi, '')
+          .replace(/<(iframe|object|embed|script)[^>]*>/gi, '')
+          .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+          .replace(/(href|src|action|xlink:href)\s*=\s*("|')?\s*(javascript|vbscript|data)\s*:/gi, '$1=$2#');
+      }
+    } catch (e) { b.textContent = '📦'; }
     b.dataset.appId = app.id;
     var tip = document.createElement('span');
     tip.className = 'zf-dock-tip';
@@ -2111,8 +2259,10 @@
          按钮脱离文档树后 getElementById 再也找不到，后绑定监听的脚本（app-minimap-organize 等）
          会拿到 null → i整理/i挂件/i科技树/i导航 面板点击全部失效。 */
       document.body.appendChild(el);
-      absorbedPanelBtns.push(el);
       enableDrag(el);
+      /* 【2026-12-06 方案A·修复收编按钮无法拖上桌面】不再 push absorbedPanelBtns（btn: 条目
+         在 onUp L737/L753 只认 app: 前缀的分区迁移逻辑里是死路），改注册虚拟 i程序走 app: 全链路 */
+      _registerAbsorbedApp(id);
     }
     // 左下三按钮（#zfLeftFloat 容器整体移除）
     mv('organizeDockBtn', { title: 'i整理' });
@@ -2211,8 +2361,9 @@
     /* ② i专注：顶栏专注模式按钮（topbarFocusBtn，dom-topbar.js 注入、app-focus-mode.js bindFocus 绑监听） */
     var focusBtn = hideKeep('topbarFocusBtn');
     if (focusBtn) {
-      absorbedPanelBtns.push(focusBtn);   /* 走 i桌面功能 分区，沿用 btn.click() 通用触发 */
       focusBtn.title = 'i专注';
+      /* 【2026-12-06 方案A】同 mv()：转注册虚拟 i程序（可拖上桌面），不再走 absorbedPanelBtns */
+      _registerAbsorbedApp('topbarFocusBtn');
     }
     /* ②b 【2026-11-14 已移除】i团队入口已从 i无限面板撤下——派出团队改在对话内直接弹出面板（chatbox-crew-panel.js）拖拽排序/派出，不再需要独立入口。 */
     /* ③ i账号：登录入口（未登录 zf3dLoginEntry / 已登录 zf3dUserEntry），带头像角标显示登录状态 */

@@ -37,28 +37,10 @@
         return html;
     };
 
+    // 【v6.2 引擎唯一化】引擎只剩朱峰底层：不再渲染切换列表。
+    // 保留函数导出兼容旧调用方，返回空串（eng-menu 永不展开，仅作互斥空壳）。
     App.buildEngMenuHtml = function (engineId) {
-        var list = (typeof DB !== 'undefined' && DB.getEngines) ? DB.getEngines() : [];
-        var html = '';
-        var curName = '朱峰底层';
-        if (engineId) {
-            var enCur = list.filter(function(x){return x.id===engineId;})[0];
-            curName = enCur ? (enCur.name || engineId) : engineId;
-        }
-        // 顶部当前引擎提示 + 平铺一排按钮
-        html += '<div class="tc-head"><span class="tc-head-title">引擎</span></div>';
-        html += '<div class="eng-cur"><span class="eng-cur-text">当前引擎：<b>' + esc(curName) + '</b>（可设置每个对话循环上下文设置）</span><button class="eng-set-btn" type="button" title="打开引擎参数 / 循环配置">⚙</button></div>';
-        html += '<div class="eng-row">';
-        html += '<div class="eng-item' + (!engineId ? ' active' : '') + '" data-eng="" title="引擎（服务端默认引擎）"><span>朱峰底层</span></div>';
-        list.forEach(function (en) {
-            if (en.id === 'zf_core') return; // 默认项已在上方固定，跳过避免重复
-            html += '<div class="eng-item' + (engineId && en.id === engineId ? ' active' : '') + '" data-eng="' + esc(en.id) + '" title="' + esc(en.description || '') + '">' +
-                '<span>' + (en.icon ? en.icon + ' ' : '') + esc(en.name) + '</span>' +
-                (en.default ? '<span class="eng-def-tag">默认</span>' : '') +
-                '</div>';
-        });
-        html += '</div>';
-        return html;
+        return '';
     };
 
     App.fillChatboxConfigWidgets = function (box, opts) {
@@ -79,14 +61,10 @@
             return false;
         }
         try {
-            var engMenu = box.querySelector('.eng-menu');
-            if (engMenu) engMenu.innerHTML = App.buildEngMenuHtml(engineId);
-            // 触发按钮显示当前引擎名
+            // 【v6.2 引擎唯一化】eng-menu 不再填充引擎切换列表（保持空壳 hidden）；
+            // 触发按钮固定显示「引擎设置」
             var engNameSpan = box.querySelector('.eng-trigger .eng-name');
-            if (engNameSpan) {
-                // 【固定文字】不再显示具体引擎名，固定为「引擎」
-                engNameSpan.textContent = '引擎';
-            }
+            if (engNameSpan) engNameSpan.textContent = '引擎设置';
         } catch (e) {}
         try {
             var catMenu = box.querySelector('.tool-cat-menu');

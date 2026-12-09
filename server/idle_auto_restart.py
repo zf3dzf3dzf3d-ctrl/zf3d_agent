@@ -2,6 +2,8 @@
 """auto_restart_idle.py — 空闲自动重启调度器（托盘内线程）"""
 import os, sys, time, threading, urllib.request, json
 
+from log_rotate import append_capped  # 【fix2#120 2026-12-04】日志有界追加
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
@@ -11,15 +13,11 @@ CHECK_INTERVAL = 20 * 60          # 每 20 分钟检查一次
 IDLE_CONFIRM = 10                 # 需连续空闲 10 秒
 # 重启脚本（复用托盘同款无感重启）
 RESTART_SCRIPT = os.path.join(_HERE, 'restart_server.py')
-LOG = os.path.join(_ROOT, 'server', '.auto_idle_restart.log')
+LOG = os.path.join(_ROOT, 'server', 'logs', 'auto_idle_restart.log')  # 治理20261206：日志统一入 logs/
 
 
 def _log(msg):
-    try:
-        with open(LOG, 'a', encoding='utf-8') as f:
-            f.write(time.strftime('[%Y-%m-%d %H:%M:%S] ') + msg + '\n')
-    except Exception:
-        pass
+    append_capped(LOG, time.strftime('[%Y-%m-%d %H:%M:%S] ') + msg + '\n')
 
 
 def _get_combo():
@@ -35,7 +33,7 @@ def _get_combo():
 def _get_port():
     """从 private/port.json 读取实际 api_port，失败兜底 8570。
     【自检抓 bug 2026-11-23】原候选两路径同为 server/private/port.json（不存在），
-    根目录 private/port.json（真身，6.2.0 端口段 8620-8630）从未被读到 →
+    根目录 private/port.json（真身，6.3.0 端口段 8630-8630）从未被读到 →
     永远用默认 8570 探活 → 永远"服务不在线" → 空闲重启看门狗自端口迁移后从未工作过。"""
     for cand in (os.path.join(_ROOT, 'private', 'port.json'),
                  os.path.join(_ROOT, 'server', 'private', 'port.json'),
@@ -43,10 +41,10 @@ def _get_port():
         try:
             # utf-8-sig：真身文件带 BOM（与其他读方 trustee/doctor 同口径），utf-8 会解析失败
             with open(cand, encoding='utf-8-sig') as f:
-                return int(json.load(f).get('api_port', 8620))
+                return int(json.load(f).get('api_port', 8630))
         except Exception:
             continue
-    return 8620  # 兜底默认与 6.2.0 端口段一致
+    return 8630  # 兜底默认与 6.3.0 端口段一致
 
 
 def _health_ok():

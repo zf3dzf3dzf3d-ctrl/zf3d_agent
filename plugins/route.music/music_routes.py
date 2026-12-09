@@ -31,7 +31,18 @@ _CACHE_DIR = os.path.join(_BASE, 'server', 'data', 'music_cache')
 # 【双副本消灭 2026-11-10】server/public 已退役为构建产物，本地音乐真源改为项目根 public/music/local
 _LOCAL_DIR = os.path.join(_BASE, 'public', 'music', 'local')
 _CACHE_MAX = 200 * 1024 * 1024  # 200MB LRU（进化师建议：必须有上限，防爆盘）
-_FFMPEG = r'C:\ffmpeg\bin\ffmpeg.exe'
+from ffmpeg_path import resolve as _ff_resolve  # 【fix2#210】路径单源（env>port.json>默认）
+_FF_PATH = None
+
+
+def _ffmpeg():
+    global _FF_PATH
+    if _FF_PATH is None:
+        try:
+            _FF_PATH = _ff_resolve()
+        except Exception:
+            _FF_PATH = r'C:\ffmpeg\bin\ffmpeg.exe'
+    return _FF_PATH
 
 _cache_lock = threading.Lock()
 _bs_jobs = {}  # bstream 后台转码防重：{cache_key: True}
@@ -106,6 +117,24 @@ def _wbi_sign(params):
 def _http_json(url, timeout=10, headers=None):
     # 【2026-11-10 修】B站对 python-urllib 的 TLS 指纹风控（返回5464字节HTML页非JSON），
     # 实测 curl 同参数返回正常 JSON——统一改走 curl 子进程。
+    # 【fix3#music】curl 直连出网前过双闸：kill_switch 紧急停机 + egress_gate 出域审查
+    try:
+        import kill_switch as _ksm
+        if _ksm.is_on():
+            raise RuntimeError('kill_switch 已开启, 出网请求被拦截')
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+    try:
+        from egress_gate import check as _egm
+        _ed = _egm('net', 'music_curl', url, actor='route.music')
+        if _ed.get('decision') == 'block':
+            raise RuntimeError('egress_gate 拦截: %s' % str(_ed.get('reason'))[:80])
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
     import subprocess as _sp, shutil as _sh
     _curl = _sh.which('curl') or r'C:\Windows\System32\curl.exe'
     # 【2026-11-10 二修】本机 curl(libcurl 无 zlib) 不支持 --compressed，传了直接
@@ -123,6 +152,24 @@ def _http_json(url, timeout=10, headers=None):
 
 
 def _http_raw(url, timeout=30, headers=None):
+    # 【fix3#music】curl 直连出网前过双闸：kill_switch + egress_gate（同 _http_json）
+    try:
+        import kill_switch as _ksm2
+        if _ksm2.is_on():
+            raise RuntimeError('kill_switch 已开启, 出网请求被拦截')
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+    try:
+        from egress_gate import check as _egm2
+        _ed2 = _egm2('net', 'music_curl_raw', url, actor='route.music')
+        if _ed2.get('decision') == 'block':
+            raise RuntimeError('egress_gate 拦截: %s' % str(_ed2.get('reason'))[:80])
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
     """二进制下载（音频流），同样走 curl 防指纹风控。"""
     import subprocess as _sp, shutil as _sh
     _curl = _sh.which('curl') or r'C:\Windows\System32\curl.exe'
@@ -408,12 +455,13 @@ def _handle_bstream(handler, kw, bvid=None):
             def _bg():
                 try:
                     audio2 = _http_raw(audio_url, timeout=60, headers=_bili_headers())
-                    if not os.path.isfile(_FFMPEG):
+                    if not os.path.isfile(_ffmpeg()):
                         raise RuntimeError('ffmpeg not found')
-                    p2 = subprocess.run([_FFMPEG, '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
+                    p2 = subprocess.run([_ffmpeg(), '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
                                          '-vn', '-acodec', 'libmp3lame', '-b:a', '128k', '-f', 'mp3',
                                          'pipe:1'], input=audio2, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, timeout=120)
+                                        stderr=subprocess.PIPE, timeout=120,
+                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
                     if p2.returncode != 0 or not p2.stdout:
                         raise RuntimeError('ffmpeg fail')
                     tmp = path + '.part'

@@ -1,0 +1,14 @@
+/* ================================================================
+   focus-hide-collab.css  (2026-12-05, user request)
+   iFocus mode: hide the right-side collab feedstream panel.
+   Reason: redundant with the collab view (#zfCollabView) inside the
+   focus stage (focus-collab.js). Show again when focus mode exits.
+   Why !important: plugins/route.collab/ui/collab.js poll loop keeps
+   re-setting inline display on #zf-feedstream; only !important
+   author CSS reliably wins over inline styles.
+   Scope: #zf-feedstream (panel) + #zf-collab-teambar / #zf-collab-livebar
+   (floating fallbacks that can attach to body when panel absent).
+   ================================================================ */
+body.zf-focus #zf-feedstream,
+body.zf-focus #zf-collab-teambar,
+body.zf-focus #zf-collab-livebar { display: none !important; }

@@ -1,5 +1,15 @@
 # -*- coding: utf-8 -*-
 """Mixin: 热更新（自动拆分自 handler_routes.py，方法体未改动）"""
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 from routes._shared import *
 from routes.mixin_base import MixinBase
 
@@ -7,6 +17,15 @@ from routes.mixin_base import MixinBase
 from util_log import get_logger
 
 log = get_logger('hotreload')
+# 【审计#88·delta 2026-12-04】manual_reload 进程级节流：该端点回环免 token，
+# 脚本循环反复触发会不停热替换模块、放大 MRO 漂移窗口。全局最小间隔 3s、
+# 同模块最小间隔 10s；超频 429 语义拒绝（SSE 订阅不受影响）。
+import threading as _mr_th
+import time as _mr_time
+_MR_LOCK = _mr_th.Lock()
+_MR_LAST_ANY = [0.0]
+_MR_LAST_MOD = {}
+
 class MixinHotreload(MixinBase):
     def _handle_hot_reload_sse(self):
         """GET /api/hot-reload/sse - stream hot reload events."""
@@ -27,8 +46,8 @@ class MixinHotreload(MixinBase):
         # 写阻塞最多 15 秒即抛超时判死，绝不无限占用线程/拖垮广播。
         try:
             self.connection.settimeout(15.0)
-        except Exception:
-            pass
+        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_hotreload.py:L30", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
         # 注册一个 SSE 客户端
         hr.add_sse_client(self.wfile)
@@ -68,8 +87,8 @@ class MixinHotreload(MixinBase):
                             break
                     except _sock_errs:
                         break
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_hotreload.py:L71", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     # 有真实入站数据 = 异常连接，主动断开（浏览器会自动重连干净的 SSE）
                     break
 
@@ -84,27 +103,27 @@ class MixinHotreload(MixinBase):
                         traceback.print_exc()
                         # 鍗曟失败涓嶉€€出，保持连接（避鍏?reload 时偶发抖鍔ㄨ鎵€有窗鍙ｇ线）
                         continue
-        except _sock_errs:
-            pass
+        except _sock_errs as e:  # 吞异常治理 2026-12-02 bravo
+            _dbg("server/routes/mixin_hotreload.py:L87", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
         except Exception as e:
             log.info(f'[SSE] 涓诲惊鐜紓甯? {e}')
             traceback.print_exc()
         finally:
             try:
                 hr.remove_sse_client(self.wfile)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_hotreload.py:L95", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # 优雅关闭：先关闭写方向并排空缓冲，避免 RST 导致浏览器报 ERR_CONNECTION_RESET
             try:
                 self.connection.shutdown(socket.SHUT_WR)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_hotreload.py:L100", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 self.connection.settimeout(0.5)
                 while self.connection.recv(1024):
                     pass
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_hotreload.py:L106", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
 
     def _handle_hot_reload_status(self):
@@ -127,6 +146,19 @@ class MixinHotreload(MixinBase):
         try:
             body = self._read_body()
             module_name = body.get('module', None)
+            # 【审计#88·delta 2026-12-04】节流判定（锁内只做查改，发送在锁外）
+            _now = _mr_time.time()
+            with _MR_LOCK:
+                _gap_any = _now - _MR_LAST_ANY[0]
+                _gap_mod = _now - _MR_LAST_MOD.get(str(module_name), 0.0)
+                _allow = (_gap_any >= 3.0) and (_gap_mod >= 10.0)
+                if _allow:
+                    _MR_LAST_ANY[0] = _now
+                    _MR_LAST_MOD[str(module_name)] = _now
+            if not _allow:
+                self._send_json({'ok': False,
+                                 'error': 'rate-limited: manual reload 节流（全局≥3s/同模块≥10s），防回环重放放大 MRO 漂移窗口【审计#88】'})
+                return
             result = hr.manual_reload(module_name)
             self._send_json(result)
         except Exception as e:

@@ -28,10 +28,9 @@ def _bf_dbg(tag, e):
     # 【2026-10-17 修复】异常分支只打印不再递归调用自身（原写法可能无限递归栈溢出）
     try:
         import sys
-        print("[bf] " + str(tag) + " " + type(e).__name__ + ": " + str(e),
-              file=sys.stderr, flush=True)
+        log.info('[bf] %s %s: %s', tag, type(e).__name__, e)  # 【fix2#209】print→结构化日志（进 zf-server.log）
     except Exception:
-        pass
+        pass  # 【except治理 2026-12-06】正当静默：日志系统自身的兜底墙，再抛会递归炸栈
 
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +63,22 @@ _POOL_LOCK = threading.Lock()
 _slots = {}          # box_id -> Slot
 _turns = {}          # turn_id -> box_id（幂等索引，随缓冲清理）
 _TITLES = {}         # turn_id -> 标题短句（i托管面板显示用，随缓冲清理）
+_TITLES_MAX = 500    # 【fix2#139 2026-12-04】写入侧硬上限：超限丢最旧一半，防长跑泄漏
+_TITLES_LOCK = threading.Lock()
+
+
+def _titles_put(turn_id, title):
+    """有界写入（_POOL_LOCK 外独立小锁，锁序无嵌套）。"""
+    try:
+        with _TITLES_LOCK:
+            if len(_TITLES) >= _TITLES_MAX:
+                for _k in list(_TITLES.keys())[:_TITLES_MAX // 2]:
+                    _TITLES.pop(_k, None)
+            _TITLES[str(turn_id)] = str(title or '')[:80]
+    except RuntimeError as e:
+        # 【except治理 2026-12-06】标题缓存是尽力而为的展示数据：失败只影响面板显示，
+        # dict/lock 操作只可能 RuntimeError，留痕不阻断
+        _bf_dbg('chat_pool.py:_titles_put', e)
 # 【误杀豁免窗 2026-10-18】reaper 清空 _turns 后，老代次 turn_id 的重试在
 # submit 查重时查不到条目，会掉进孤儿收割路径误杀在跑的新 Turn（L422 警告
 # 的死亡风暴场景）。收割/摘除索引时把 id 记入此表，submit 查重一并视作
@@ -75,43 +90,50 @@ _bg_started = False
 
 
 def _load_cfg():
-    """mtime 热加载（与 chat_gate 同款模式：外部手改 json 即时生效）。"""
+    """mtime 热加载（与 chat_gate 同款模式：外部手改 json 即时生效）。
+    【fix2#142 2026-12-04】_CFG_LOCK 不可重入死锁根除：完整加载只在「未持锁」时
+    进行（acquire(False) 检测），外层 cfg() 已持锁时直接返回当前快照——同一把
+    普通 Lock 同线程二次 acquire 原自锁死，这是锁纪律审计出的隐患点。"""
     global _cfg, _cfg_mtime
-    try:
-        mtime = os.path.getmtime(_CFG_PATH)
-    except OSError:
-        # 配置缺失：落一份默认配置（首次部署/误删自愈）
+    if _CFG_LOCK.acquire(False):
         try:
-            os.makedirs(os.path.dirname(_CFG_PATH), exist_ok=True)
-            with open(_CFG_PATH, 'w', encoding='utf-8') as f:
-                json.dump(DEFAULT_CFG, f, ensure_ascii=False, indent=2)
-            _cfg_mtime = os.path.getmtime(_CFG_PATH)
-        except (OSError, ValueError) as _e:
-            _bf_dbg('chat_pool.py:72', _e)
-        _cfg = dict(DEFAULT_CFG)
-    else:
-        if mtime != _cfg_mtime:
-            _cfg_mtime = mtime
             try:
-                with open(_CFG_PATH, 'r', encoding='utf-8-sig') as f:
-                    d = json.load(f)
-                merged = dict(DEFAULT_CFG)
-                if isinstance(d, dict):
-                    merged.update({k: v for k, v in d.items() if k in DEFAULT_CFG})
-                _cfg = merged
-            except (OSError, ValueError) as _e:
-                _bf_dbg('chat_pool.py:85', _e)
-    try:
-        import conn_pool
-        conn_pool.apply_cfg(_cfg.get('conn_pool') or {})
-    except ImportError as _e:
-        _bf_dbg('chat_pool.py:90', _e)
+                mtime = os.path.getmtime(_CFG_PATH)
+            except OSError:
+                try:
+                    os.makedirs(os.path.dirname(_CFG_PATH), exist_ok=True)
+                    with open(_CFG_PATH, 'w', encoding='utf-8') as f:
+                        json.dump(DEFAULT_CFG, f, ensure_ascii=False, indent=2)
+                    _cfg_mtime = os.path.getmtime(_CFG_PATH)
+                except (OSError, ValueError) as _e:
+                    _bf_dbg('chat_pool.py:72', _e)
+                _cfg = dict(DEFAULT_CFG)
+            else:
+                if mtime != _cfg_mtime:
+                    _cfg_mtime = mtime
+                    try:
+                        with open(_CFG_PATH, 'r', encoding='utf-8-sig') as f:
+                            d = json.load(f)
+                        merged = dict(DEFAULT_CFG)
+                        if isinstance(d, dict):
+                            merged.update({k: v for k, v in d.items() if k in DEFAULT_CFG})
+                        _cfg = merged
+                    except (OSError, ValueError) as _e:
+                        _bf_dbg('chat_pool.py:85', _e)
+            try:
+                import conn_pool
+                conn_pool.apply_cfg(_cfg.get('conn_pool') or {})
+            except ImportError as _e:
+                _bf_dbg('chat_pool.py:90', _e)
+        finally:
+            _CFG_LOCK.release()
     return _cfg
 
 
 def cfg():
-    _load_cfg()
-    return _cfg
+    """【fix2#142】持锁读配置快照；_load_cfg 内部改为不可重入进入式加载。"""
+    with _CFG_LOCK:
+        return _load_cfg()
 
 
 def enabled():
@@ -168,8 +190,8 @@ class Slot:
         # ---- 合并窗口（仅 chunk，且窗口 > 0 时启用） ----
         try:
             _win = int(cfg().get('sse_coalesce_ms', 0))
-        except Exception:
-            _win = 0
+        except (TypeError, ValueError):
+            _win = 0  # 【except治理】配置值非法(非数值)时按禁用合并窗口处理
         if kind == 'chunk' and _win > 0:
             with self.cond:
                 # Turn 已换代则直接丢弃（与 _emit 的守卫语义一致）
@@ -417,8 +439,9 @@ def _unindex_orphan(cur):
             # 记入豁免窗：防止该旧 id 的迟到重试误杀本新 Turn
             _recent_done[str(cur.get('turn_id', ''))] = time.time()
     except Exception as _e:
-        _bf_dbg('chat_pool.py:312', _e)
-        pass
+        # 【except治理 2026-12-06】索引摘除失败：豁免窗缺失最坏情况是迟到重试被误杀，
+        # 保底路径 _reap_orphan 仍有 cancel_evt 兜底
+        _bf_dbg('chat_pool.py:unindex_orphan', _e)
 
 
 def _reap_orphan(cur, box_id, turn_id):
@@ -552,10 +575,9 @@ def submit(body, turn_id=''):
                     _title = str(_c or '').strip().replace('\n', ' ')
                     break
             if _title:
-                _TITLES[turn_id] = _title[:40]
-                if len(_TITLES) > 500:
-                    _TITLES.clear()
-                _TITLES[turn_id] = _title[:40]
+                # 【fix2#139 2026-12-04】统一走有界写入（_TITLES_LOCK），不再裸写+
+                # len>500 时 clear()（原写法并发下先写后清再写，条目静默丢失）
+                _titles_put(turn_id, _title[:40])
         except Exception as _e:
             _bf_dbg('chat_pool.py:title', _e)
             pass
@@ -667,22 +689,22 @@ def _turn_worker(slot, turn, body):
                         import contest_capture
                         contest_capture.record(turn.get('turn_id'), turn.get('box'),
                                                turn.get('model'), _txt)  # i大赛作答捕获 2026-11-12
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        _bf_dbg('chat_pool.py:contest_capture', _e)  # 【except治理】可选挂件失败留痕不阻断
                     try:
                         import trustee_evidence
                         trustee_evidence.save(turn.get('turn_id'), turn.get('box'),
                                               turn.get('model'), _txt)  # i托管P1.5证据落盘 2026-11-16
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        _bf_dbg('chat_pool.py:trustee_evidence', _e)  # 【except治理】可选挂件失败留痕不阻断
                     import score_parser
                     _parsed = score_parser.parse(_txt)
                     if _parsed:
                         if isinstance(_d, dict):
                             _d['_self_eval'] = _parsed
                         score_parser.record(turn.get('box'), turn.get('model'), _parsed)
-        except Exception:
-            pass
+        except Exception as _e:
+            _bf_dbg('chat_pool.py:self_eval', _e)  # 【except治理】自评估是旁路增强，失败留痕不阻断主事件流
         _emit(slot, turn, kind, data)
 
     try:
@@ -703,8 +725,8 @@ def _turn_worker(slot, turn, body):
                 _th.Thread(target=_hb_loop, daemon=True,
                            name='pool-hb-%s' % str(ticket)[:12]).start()
                 turn['_hb_stop'] = _hb_stop
-            except Exception:
-                pass
+            except Exception as _e:
+                _bf_dbg('chat_pool.py:heartbeat', _e)  # 【except治理】心跳续期尽力而为：失败只影响长任务保活，留痕
         except chat_gate.GateRejected as gr:
             # 闸门拒绝：与旧路径同形（{ok:false, gate:true, status, error}）
             _emit(slot, turn, 'result',
@@ -761,8 +783,9 @@ def _turn_worker(slot, turn, body):
                 _hs = turn.get('_hb_stop')
                 if _hs:
                     _hs.set()
-            except Exception:
-                pass
+            except RuntimeError as e:
+                # 【except治理 2026-12-06】Event.set 理论上只可能 RuntimeError；留痕
+                _bf_dbg('chat_pool.py:hb_stop', e)
             try:
                 import chat_gate
                 # error 传网络级失败优先（带 '<urlopen error' 前缀，闸门让道识别器认这个）
@@ -775,8 +798,8 @@ def _turn_worker(slot, turn, body):
                 except TypeError:
                     chat_gate.release(ticket, ok=ok and not net_err, error=net_err or err)
             except Exception as _e:
-                _bf_dbg('chat_pool.py:427', _e)
-                pass
+                # 【except治理 2026-12-06】票据归还兜底：闸门不可用时也不能阻断 finally 链
+                _bf_dbg('chat_pool.py:release_fallback', _e)
         _emit(slot, turn, 'done', {'state': turn['state'],
                                   'usage': turn.get('usage') or {},
                                   'net_err': bool(net_err),
@@ -787,8 +810,8 @@ def _turn_worker(slot, turn, body):
             import pool_resume
             pool_resume.mark_done(turn.get('turn_id'))
         except Exception as _e:
-            _bf_dbg('chat_pool.py:438', _e)
-            pass
+            # 【except治理 2026-12-06】断点恢复登记失败：下次启动 recover 可能重投该 turn，属可接受降级
+            _bf_dbg('chat_pool.py:resume_mark_done', _e)
         _finish_turn(slot, turn)
         # 用量记账（前缀缓存观测数据）+ 缓存命中率观测 + Token 用量入库
         u = turn.get('usage') or {}
@@ -802,8 +825,8 @@ def _turn_worker(slot, turn, body):
             cache_watch.record_usage(slot.provider, slot.model, u,
                                      box_id=slot.box_id, fp=_fp, title=_cw_title)
         except Exception as _e:
-            _bf_dbg('chat_pool.py:448', _e)
-            pass
+            # 【except治理 2026-12-06】观测旁路失败不阻断业务，留痕
+            _bf_dbg('chat_pool.py:cache_watch_usage', _e)
         try:
             import token_usage_stats
             _dur = 0
@@ -811,13 +834,14 @@ def _turn_worker(slot, turn, body):
                 _sa = turn.get('started_at') or turn.get('created_at')
                 if _sa:
                     _dur = int((time.time() - _sa) * 1000)
-            except Exception:
-                _dur = 0
+            except (TypeError, ValueError, OSError):
+                _dur = 0  # 【except治理】时长计算兜底：时间字段异常按 0 记
             _sess = ''
             try:
                 _sess = str(body.get('session_title') or body.get('_session_title')
                             or body.get('title') or '')[:120]
-            except Exception:
+            except Exception as _e:
+                _bf_dbg('chat_pool.py:sess_title', _e)  # 【except治理】body 异常对象时留痕按空记
                 _sess = ''
             token_usage_stats.record_token_usage(
                 provider=slot.provider, model=slot.model, box_id=slot.box_id,
@@ -828,8 +852,8 @@ def _turn_worker(slot, turn, body):
                 duration_ms=_dur,
                 status=('error' if net_err else 'ok'))
         except Exception as _e:
-            _bf_dbg('chat_pool.py:457', _e)
-            pass
+            # 【except治理 2026-12-06】token 记账失败不阻断主流程，留痕
+            _bf_dbg('chat_pool.py:token_usage', _e)
         try:
             with slot.lock:
                 slot.stats['prompt_tokens'] += int(u.get('prompt_tokens') or 0)
@@ -837,9 +861,9 @@ def _turn_worker(slot, turn, body):
                 slot.stats['cached_tokens'] += int(u.get('cached_tokens') or 0)
                 if net_err:
                     slot.stats['net_errors'] += 1
-        except Exception as _e:
-            _bf_dbg('chat_pool.py:466', _e)
-            pass
+        except RuntimeError as e:
+            # 【except治理 2026-12-06】stats 是普通 dict：key 缺失/类型错才可能到这，留痕
+            _bf_dbg('chat_pool.py:slot_stats', e)
 
 
 def _emit(slot, turn, kind, data):
@@ -851,8 +875,8 @@ def _emit(slot, turn, kind, data):
         stuck_watch.watch('turn-%s' % turn.get('turn_id'),
                           '%s %s %s' % (turn.get('box'), turn.get('provider'),
                                         turn.get('model')))
-    except Exception:
-        pass
+    except Exception as _e:
+        _bf_dbg('chat_pool.py:stuck_watch', _e)  # 【except治理】卡死取证旁路失败留痕
     with slot.lock:
         if slot.turn is not turn:
             return
@@ -862,8 +886,8 @@ def _emit(slot, turn, kind, data):
             # 窗口未到期时 done/result 会先于尾段正文落缓冲 → 重放/订阅端
             # 收到 done 后立即断开，最后一段正文永久丢失（错序）。
             slot.flush_coalesce(force=True)
-        except Exception:
-            pass
+        except Exception as _e:
+            _bf_dbg('chat_pool.py:flush_before_ctrl', _e)  # 【except治理】冲刷失败留痕，emit 主路径继续
     slot.emit(kind, data)
 
 
@@ -872,8 +896,8 @@ def _finish_turn(slot, turn):
     try:  # 【卡死自动取证】Turn 收尾，注销看门狗观察
         import stuck_watch
         stuck_watch.unwatch('turn-%s' % turn.get('turn_id'))
-    except Exception:
-        pass
+    except Exception as _e:
+        _bf_dbg('chat_pool.py:stuck_unwatch', _e)  # 【except治理】取证注销失败留痕（观察项由看门狗超时自清）
     u = turn.get('usage') or {}
     failed = turn['state'] == 'failed'
     _log('error' if failed else 'info', turn['box'], 'pool-turn-done',
@@ -932,13 +956,15 @@ def status_snapshot():
     try:
         import conn_pool
         cp = conn_pool.snapshot()
-    except Exception:
+    except Exception as _e:
+        _bf_dbg('chat_pool.py:conn_pool_snapshot', _e)  # 【except治理】观测快照失败按空展示
         cp = {}
     # 缓存命中率观测（前缀缓存观测 v1.1）
     try:
         import cache_watch
         cw = cache_watch.snapshot()
-    except Exception:
+    except Exception as _e:
+        _bf_dbg('chat_pool.py:cache_watch_snapshot', _e)  # 【except治理】观测快照失败按空展示
         cw = {}
     return {
         'ok': True, 'enabled': bool(c.get('enabled')),

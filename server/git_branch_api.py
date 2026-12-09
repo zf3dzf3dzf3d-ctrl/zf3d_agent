@@ -21,7 +21,8 @@ from util_log import get_logger
 
 log = get_logger('git_branch_api')
 # 重构 S2：纯工具层已拆至 git_cmd_utils.py，保持原私有名引用，对外接口不变
-from git_cmd_utils import (_git, _check_repo, _check_branch_name, _is_runtime_noise)
+from git_cmd_utils import (_git, _check_repo, _check_branch_name, _is_runtime_noise,
+                           snapshot_env)  # snapshot_env：【2026-12-04 #98 补强】快照提交 nonce env
 
 
 def git_commit_functional(path, msg=None, include=None, exclude_noise=True):
@@ -227,7 +228,7 @@ def handle_branch_checkout(body):
         if not ok or not st.strip():
             break
         _git(['add', '-A'], path)
-        _git(['-c', 'zf.snapshot=1', 'commit', '-m', 'WIP-noise: 切换到 %s 前自动收起 %s' % (name, _t.strftime('%H:%M:%S'))], path)  # zf.snapshot=1 = 切换分支前的保护性收起，钩子放行并留痕
+        _git(['-c', 'zf.snapshot=1', 'commit', '-m', 'WIP-noise: 切换到 %s 前自动收起 %s' % (name, _t.strftime('%H:%M:%S'))], path, extra_env=snapshot_env())  # zf.snapshot=1 = 切换分支前保护性收起留痕（钩子通道1）；【2026-12-04 #98 补强】真防伪凭据 ZF_SNAPSHOT_COMMIT=nonce 走 env（钩子按 private/snapshot_nonce.txt 对账）
     ok, out = _git(['checkout', name], path)
     if not ok:
         return {'ok': False, 'error': out or '切换分支失败'}

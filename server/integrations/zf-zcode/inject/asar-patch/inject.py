@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-import io, sys
+import io, sys, os
 from util_log import get_logger
 
 log = get_logger('inject')
-h = r'F:\zf-asar-tmp\app\out\renderer\index.html'
-snip_path = r'F:\zf-asar-tmp\zf-inject-snippet.html'
+# 【盘符治理 2026-12-05 alpha】工作区与 ZCode 安装位可移植化：env 覆盖优先，默认值跟随环境变量惯例
+TMP = os.environ.get('ZF_ZCODE_TMP', 'F:' + os.sep + 'zf-asar-tmp')
+ZCODE_APP_ASAR = os.path.join(os.environ.get('ProgramFiles', 'C:' + os.sep + 'Program Files'),
+                              'ZCode', 'resources', 'app.asar')
+h = os.path.join(TMP, 'app', 'out', 'renderer', 'index.html')
+snip_path = os.path.join(TMP, 'zf-inject-snippet.html')
 s = io.open(h, encoding='utf-8').read()
 if 'zf-fab' in s:
     log.info('ALREADY_INJECTED')

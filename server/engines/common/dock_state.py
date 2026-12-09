@@ -25,7 +25,9 @@ def _load_default_state():
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                'dock_state.default.json'), 'r', encoding='utf-8') as f:
-            return json.load(f)
+            _d = json.load(f)
+        _d['panelGeom'] = None  # 【v40 去毒化 2026-12-09 echo】默认状态永不携带打包机窗口几何
+        return _d
     except Exception:
         return {}
 

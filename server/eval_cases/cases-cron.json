@@ -1,0 +1,21 @@
+[
+  {"id": "cron-validate-failclosed-61", "category": "tools", "desc": "cron 分钟61 fail-closed 拒绝",
+   "steps": [{"name": "chk", "module": "cron_expr", "func": "validate", "args": ["61 * * * *"]}],
+   "asserts": [{"path": "chk/$.0", "type": "equals", "value": false}]},
+  {"id": "cron-validate-failclosed-4field", "category": "tools", "desc": "cron 4字段 fail-closed 拒绝",
+   "steps": [{"name": "chk", "module": "cron_expr", "func": "validate", "args": ["* * * *"]}],
+   "asserts": [{"path": "chk/$.0", "type": "equals", "value": false}]},
+  {"id": "cron-validate-failclosed-step0", "category": "tools", "desc": "cron 步进0 fail-closed 拒绝",
+   "steps": [{"name": "chk", "module": "cron_expr", "func": "validate", "args": ["*/0 * * * *"]}],
+   "asserts": [{"path": "chk/$.0", "type": "equals", "value": false}]},
+  {"id": "cron-validate-ok-passes", "category": "tools", "desc": "cron 合法表达式放行",
+   "steps": [{"name": "chk", "module": "cron_expr", "func": "validate", "args": ["0 9 * * mon-fri"]}],
+   "asserts": [{"path": "chk/$.0", "type": "equals", "value": true}]},
+  {"id": "cron-nextrun-next-minute", "category": "tools", "desc": "cron * * * * * 下一分钟整语义（epoch 1796522850=2026-12-06 10:07:30 → 10:08:00）",
+   "steps": [{"name": "nr", "module": "cron_expr", "func": "next_run", "args": ["* * * * *", 1796522850]}],
+   "asserts": [{"path": "nr/$", "type": "equals", "value": 1796522880}]},
+  {"id": "cron-nextrun-perf", "category": "tools", "desc": "cron next_run 天级迭代毫秒级预算",
+   "steps": [{"name": "nr", "module": "cron_expr", "func": "next_run", "args": ["0 9 * * mon-fri", 1796522850]}],
+   "asserts": [{"path": "nr/$", "type": "truthy"}],
+   "perf": {"step": "nr", "iterations": 200, "max_ms_per_op": 1.0}}
+]

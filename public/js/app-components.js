@@ -31,7 +31,7 @@
         const list = document.getElementById('componentsList');
         if (!list) return;
         if (!st || !st.ok) {
-            list.innerHTML = '<div style="color:var(--text2);font-size:13px;">' + _T('无法获取组件状态：') + (st && st.error ? st.error : _T('未知错误')) + '</div>';
+            list.innerHTML = '<div style="color:var(--text2);font-size:13px;">' + _T('无法获取组件状态：') + _esc(st && st.error ? st.error : _T('未知错误')) + '</div>';
             return;
         }
         list.innerHTML = st.groups.map(row).join('');

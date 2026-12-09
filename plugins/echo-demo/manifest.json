@@ -1,30 +1,69 @@
 {
-    "spec":  1,
-    "id":  "tool.echo-demo",
-    "name":  "回声演示",
-    "version":  "0.1.0",
-    "zfVersion":  "\u003e=5.8.0",
-    "type":  "tool",
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "depends":  [
-
-                ],
-    "capabilities":  [
-                         "http.route",
-                         "tool.register",
-                         "event.use", "store.rw"
-                     ],
-    "mounts":  {
-                   "httpRoute":  "/api/plugin/echo",
-                   "toolCategory":  "演示"
-               },
-    "config":  {
-                   "greeting":  {
-                                    "default":  "hello",
-                                    "desc":  "问候语"
-                                }
-               },
-    "description":  "回声演示：最简插件示例，把发来的文字原样返回。给插件开发者当模板参考，日常使用可禁用。"
+  "spec": 3,
+  "id": "tool.echo-demo",
+  "name": "回声演示",
+  "version": "0.1.0",
+  "zfVersion": ">=5.8.0",
+  "type": "tool",
+  "entry": {
+    "py": "main.py"
+  },
+  "depends": [],
+  "mounts": {
+    "httpRoute": "/api/plugin/echo",
+    "toolCategory": "演示"
+  },
+  "config": {
+    "greeting": {
+      "default": "hello",
+      "desc": "问候语"
+    }
+  },
+  "description": "回声演示：最简插件示例，把发来的文字原样返回。给插件开发者当模板参考，日常使用可禁用。",
+  "risk": {
+    "level": "high",
+    "flags": [
+      "http-routes",
+      "listens-events",
+      "registers-tools",
+      "store-rw"
+    ],
+    "reasons": [
+      "注册 HTTP 路由（扩大攻击面）",
+      "注册可执行工具（有行为面）",
+      "订阅内核事件",
+      "读写插件存储（写态）"
+    ]
+  },
+  "tools": [
+    {
+      "name": "echo_demo",
+      "description": ""
+    }
+  ],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:527288c241e39694fa1d91fc0cc9baa667b5eba372f8ce301d1dcfbc8fa1ed36",
+    "sig": "QHEKoiJK0HfZCDR9/eFNmgCaKvlRMbVE74NmMnWOAgJQlOX4cYLw6e/IveCgiCC5ea8Cv0qNXCDGU5BX1K0qAw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "http.route",
+    "tool.register",
+    "event.use",
+    "store.rw"
+  ],
+  "exposes": {
+    "tools": [
+      {
+        "name": "echo_demo",
+        "exposure": "internal"
+      }
+    ],
+    "routes": [
+      "/httpRoute",
+      "/toolCategory"
+    ]
+  }
 }

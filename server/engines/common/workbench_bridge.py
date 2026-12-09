@@ -126,7 +126,7 @@ def workbench_exec(name, args):
                 from server import config as _cfg
                 _port = _cfg.PORT
             except Exception:
-                _port = 8620
+                _port = 8630
             result_url = 'http://127.0.0.1:%d/data/workbench/' % _port + fname
             # 写游标：前端抽屉轮询此文件，发现新结果自动 addImage 回贴图层
             # 【安全收口】改 tmp + os.replace 原子写：防止前端轮询读到半截 JSON

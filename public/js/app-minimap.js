@@ -205,6 +205,7 @@ Object.assign(App, {
                     _lastWaterTick = _wt;
                     if (Date.now() > _waterRafUntil) { _waterRaf = null; _waterRafUntil = 0; selfRef.updateMinimap(); return; }
                     selfRef.updateMinimap();
+                    selfRef.updateMinimap();
                     _waterRaf = requestAnimationFrame(_tick);
                 }
                 _waterRaf = requestAnimationFrame(_tick);
@@ -220,6 +221,7 @@ Object.assign(App, {
                 function _tick() {
                     _tcAnimRaf = null;
                     if (Date.now() - _start > 750) { selfRef.updateMinimap(); return; }
+                    selfRef.updateMinimap();
                     selfRef.updateMinimap();
                     _tcAnimRaf = requestAnimationFrame(_tick);
                 }
@@ -538,6 +540,15 @@ Object.assign(App, {
                 var h = canvas.clientHeight;
                 if (w === 0 || h === 0) return;
 
+                /* 【FPS攻坚·batch3 2026-12-05 alpha】签名快跳：盒位/类名/视口/尺寸全未变且水动画静止时
+                   跳过全量重绘（判定在收集完成后）。重累积消息风暴下 90%+ 触发属于此类空转：
+                   追加消息不改盒子布局；箭头/任务着色等低频变化由 2s 强制放行兜底（概览小地图无感）。 */
+                var _viewSig = self.canvasGetView();
+                var _skNow = Date.now();
+                var _waterIdle = _skNow > _waterRafUntil;
+                var _vs = (_viewSig.scale !== undefined) ? _viewSig.scale : _viewSig.s;
+                var _sig = w + '|' + h + '|' + Math.round(_viewSig.x) + ',' + Math.round(_viewSig.y) + ',' + Math.round(_vs * 1000) + '|' + (_waterIdle ? 0 : 1) + '#';
+
                 ctx.clearRect(0, 0, w, h);
 
                 var boxes = [];
@@ -639,6 +650,14 @@ Object.assign(App, {
                     });
                 }
 
+                /* 【FPS攻坚·batch3 2026-12-05 alpha】签名快跳判定：拼盒位签名→全同+水静止→直接 return，
+                   2s 内最多放行一次全量重绘，兜底箭头状态等不进签名的低频变化。 */
+                for (var _si = 0; _si < boxes.length; _si++) {
+                    var _sb = boxes[_si];
+                    _sig += _sb.x + ',' + _sb.y + ',' + _sb.w + ',' + _sb.h + ',' + (typeof _sb.el.className === 'string' ? _sb.el.className : '') + ';';
+                }
+                if (_waterIdle && self._mmSig === _sig && _skNow - (self._mmSigT || 0) < 2000) return;
+                self._mmSig = _sig; self._mmSigT = _skNow;
                 if (boxes.length === 0) {
                     ctx.fillStyle = 'rgba(136, 136, 153, 0.4)';
                     ctx.font = '10px sans-serif';
@@ -810,17 +829,34 @@ Object.assign(App, {
                     return 'rgba(' + p[0].trim() + ',' + p[1].trim() + ',' + p[2].trim() + ',' + (a * 0.25).toFixed(3) + ')';
                 }
                 function _gradFillRect(x, y, w, h, color) {
-                    // key 必须含 y：createLinearGradient 绑定画布绝对坐标，不同 y 的方块不能复用同一渐变
-                    var key = color + '|' + Math.round(y) + '|' + Math.round(h);
+                    /* 【v34 文字统一/渐变升级】斜向渐变（左下原色→右上柔化）比纯竖向渐变更有光泽；圆角填充去生硬方块感。
+                       key 必须含 x/y：斜向渐变绑定画布绝对坐标，不同位置方块不能复用同一渐变 */
+                    var key = color + '|' + Math.round(x) + '|' + Math.round(y) + '|' + Math.round(h) + '|v34';
                     var g = _gradCache[key];
                     if (!g) {
-                        g = ctx.createLinearGradient(0, y + h, 0, y); // 0=底部,1=顶部
+                        g = ctx.createLinearGradient(x, y + h, x + w * 0.6, y);
                         g.addColorStop(0, color);
                         g.addColorStop(1, _toTopFade(color));
                         if (_gradCacheSize < 256) { _gradCache[key] = g; _gradCacheSize++; }
                     }
                     ctx.fillStyle = g;
-                    ctx.fillRect(x, y, w, h);
+                    if (ctx.roundRect && w >= 4 && h >= 3) {
+                        ctx.beginPath();
+                        ctx.roundRect(x, y, w, h, Math.min(3, w / 3, h / 3));
+                        ctx.fill();
+                    } else {
+                        ctx.fillRect(x, y, w, h);
+                    }
+                }
+                function _rrStroke(x, y, w, h) {
+                    /* 【v34 文字统一/渐变升级】圆角描边助手：与圆角填充配套；过小方块退回直角 */
+                    if (ctx.roundRect && w >= 4 && h >= 3) {
+                        ctx.beginPath();
+                        ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, Math.min(3, w / 3, h / 3));
+                        ctx.stroke();
+                        return true;
+                    }
+                    return false;
                 }
                 var _gradCacheSize = 0;
 
@@ -866,7 +902,7 @@ Object.assign(App, {
                         }
                         ctx.lineWidth = 1;
                         _gradFillRect(p1.x, p1.y, bw, bh, ctx.fillStyle);
-                        ctx.strokeRect(p1.x, p1.y, bw, bh);
+                        if (!_rrStroke(p1.x, p1.y, bw, bh)) ctx.strokeRect(p1.x, p1.y, bw, bh); /* v34 圆角描边 */
                         // 标记：图片🖼 视频🎬 文本✎ 面板🎨
                         var kiteTag = isWb ? '🧰' : (isNote ? '📍' : (isFG ? '🧭' : (isPanel ? '🎨' : (isDragMedia ? '🖼' : (b.el.classList.contains('kite-node-video') ? '🎬' : (b.el.classList.contains('kite-node-image') ? '🖼' : '✎'))))));
                         if (bw >= 10 && bh >= 8) {
@@ -906,7 +942,7 @@ Object.assign(App, {
                     _gradFillRect(p1.x, p1.y, bw, bh, colors.fill);
                     ctx.strokeStyle = colors.stroke;
                     ctx.lineWidth = (status === 'sending' || status === 'error') ? 1 : 0.5;
-                    ctx.strokeRect(p1.x, p1.y, bw, bh);
+                    if (!_rrStroke(p1.x, p1.y, bw, bh)) ctx.strokeRect(p1.x, p1.y, bw, bh); /* v34 圆角描边 */
                     ctx.globalAlpha = 1;
 
                     // 【工作台虚拟框 v10】对话框若开着工作台抽屉，在其方块左侧渲染一个"虚拟框"：
@@ -1406,11 +1442,12 @@ Object.assign(App, {
                                 var mx = (s.x + e.x) / 2, my = (s.y + e.y) / 2;
                                 ctx.font = '10px sans-serif';
                                 var tw = ctx.measureText(_vaLabel).width;
-                                ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                                ctx.fillStyle = 'rgba(235, 242, 255, 0.88)'; /* 【v34 文字统一/验证流胶囊】 */
                                 ctx.beginPath();
                                 if (ctx.roundRect) ctx.roundRect(mx - tw / 2 - 6, my - 9, tw + 12, 16, 8); else ctx.rect(mx - tw / 2 - 6, my - 9, tw + 12, 16);
                                 ctx.fill();
-                                ctx.fillStyle = _vaColor;
+                                ctx.strokeStyle = 'rgba(70, 110, 170, 0.4)'; ctx.lineWidth = 1; ctx.stroke();
+                                ctx.fillStyle = 'rgba(24, 34, 58, 0.96)'; /* 状态色仍由连线本身表达 */
                                 ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                                 ctx.fillText(_vaLabel, mx, my);
                                 ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -1468,11 +1505,12 @@ Object.assign(App, {
                                 var _tmx = (s.x + e.x) / 2, _tmy = (s.y + e.y) / 2;
                                 ctx.font = '10px sans-serif';
                                 var _ttw = ctx.measureText(_tkLabel).width;
-                                ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                                ctx.fillStyle = 'rgba(235, 242, 255, 0.88)'; /* 【v34 文字统一/渐变升级】胶囊底统一浅玻璃 */
                                 ctx.beginPath();
                                 if (ctx.roundRect) ctx.roundRect(_tmx - _ttw / 2 - 6, _tmy - 9, _ttw + 12, 16, 8); else ctx.rect(_tmx - _ttw / 2 - 6, _tmy - 9, _ttw + 12, 16);
                                 ctx.fill();
-                                ctx.fillStyle = _tkColor;
+                                ctx.strokeStyle = 'rgba(70, 110, 170, 0.4)'; ctx.lineWidth = 1; ctx.stroke(); /* 统一细描边 */
+                                ctx.fillStyle = 'rgba(24, 34, 58, 0.96)'; /* 文字统一深蓝 */
                                 ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                                 ctx.fillText(_tkLabel, _tmx, _tmy);
                                 ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -1529,11 +1567,12 @@ Object.assign(App, {
                                 var _sx = (s.x + e.x) / 2, _sy = (s.y + e.y) / 2;
                                 ctx.font = '10px sans-serif';
                                 var _stw = ctx.measureText(_smLabel).width;
-                                ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                                ctx.fillStyle = 'rgba(235, 242, 255, 0.88)'; /* 【v34 文字统一/渐变升级】 */
                                 ctx.beginPath();
                                 if (ctx.roundRect) ctx.roundRect(_sx - _stw / 2 - 6, _sy - 9, _stw + 12, 16, 8); else ctx.rect(_sx - _stw / 2 - 6, _sy - 9, _stw + 12, 16);
                                 ctx.fill();
-                                ctx.fillStyle = _smColor;
+                                ctx.strokeStyle = 'rgba(70, 110, 170, 0.4)'; ctx.lineWidth = 1; ctx.stroke();
+                                ctx.fillStyle = 'rgba(24, 34, 58, 0.96)';
                                 ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                                 ctx.fillText(_smLabel, _sx, _sy);
                                 ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -1586,13 +1625,78 @@ Object.assign(App, {
                                 var _rx = (s.x + e.x) / 2, _ry = (s.y + e.y) / 2;
                                 ctx.font = '10px sans-serif';
                                 var _rw = ctx.measureText(_rcLabel).width;
-                                ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                                ctx.fillStyle = 'rgba(235, 242, 255, 0.88)'; /* 【v34 文字统一/渐变升级】 */
                                 ctx.beginPath();
                                 if (ctx.roundRect) ctx.roundRect(_rx - _rw / 2 - 6, _ry - 9, _rw + 12, 16, 8); else ctx.rect(_rx - _rw / 2 - 6, _ry - 9, _rw + 12, 16);
                                 ctx.fill();
-                                ctx.fillStyle = _rcColor;
+                                ctx.strokeStyle = 'rgba(70, 110, 170, 0.4)'; ctx.lineWidth = 1; ctx.stroke();
+                                ctx.fillStyle = 'rgba(24, 34, 58, 0.96)';
                                 ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                                 ctx.fillText(_rcLabel, _rx, _ry);
+                                ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+                            }
+                        });
+                    }
+                } catch (e) {}
+
+                // ===== 【新增·2026-11-28】绘制协作师方向箭头（ZFArrow kind=collab-sub）：原对话↔协作师窗 =====
+                // 用户报障：主画布有协作师小箭头（collab.js v4.4），i导航此前没画这一段 → 导航里
+                // 协作师与主对话孤立无连线。样式对齐施工队段：组色虚线 + 三角箭头 + 状态标签。
+                try {
+                    if (window.ZFArrow && typeof ZFArrow.all === 'function') {
+                        var _cbFindById = function (cid) {
+                            for (var bi = 0; bi < boxes.length; bi++) {
+                                var _b = boxes[bi];
+                                if (_b.chat && String(_b.chat.id) === String(cid)) return _b;
+                                if (_b.el && _b.el.dataset && String(_b.el.dataset.chatId) === String(cid)) return _b;
+                            }
+                            return null;
+                        };
+                        var _cbHue = window.ZFCollabHUE || {};
+                        (ZFArrow.all() || []).forEach(function (p) {
+                            if (!p || p.kind !== 'collab-sub' || p.dead) return;
+                            var fb = _cbFindById(p.srcId), tb = _cbFindById(p.dstId);
+                            if (!fb || !tb) return;
+                            var s = w2m(fb.x + (fb.w || 0) / 2, fb.y + (fb.h || 0) / 2);
+                            var e = w2m(tb.x + (tb.w || 0) / 2, tb.y + (tb.h || 0) / 2);
+                            if (p.state === 'toSrc') { var tmp = s; s = e; e = tmp; }
+                            var _cc = null;
+                            try { _cc = (tb.chat && tb.chat._collabCodename) || (tb.el && tb.el.dataset && tb.el.dataset.collabCode) || null; } catch (eC) {}
+                            var _hue = _cc ? (_cbHue[_cc] != null ? _cbHue[_cc] : 210) : 210;
+                            var _cbColor = p.status === 'replied' ? 'rgba(0, 230, 118, 0.9)' : (p.status === 'failed' ? 'rgba(158, 158, 158, 0.9)' : 'hsla(' + _hue + ', 80%, 60%, 0.9)');
+                            ctx.strokeStyle = _cbColor;
+                            ctx.lineWidth = 1.6;
+                            ctx.setLineDash(p.status === 'replied' ? [] : [6, 4]);
+                            ctx.beginPath();
+                            ctx.moveTo(s.x, s.y);
+                            ctx.lineTo(e.x, e.y);
+                            ctx.stroke();
+                            ctx.setLineDash([]);
+                            var _cbAng = Math.atan2(e.y - s.y, e.x - s.x);
+                            var _cbHl = 10;
+                            ctx.beginPath();
+                            ctx.moveTo(e.x, e.y);
+                            ctx.lineTo(e.x - _cbHl * Math.cos(_cbAng - 0.45), e.y - _cbHl * Math.sin(_cbAng - 0.45));
+                            ctx.lineTo(e.x - _cbHl * Math.cos(_cbAng + 0.45), e.y - _cbHl * Math.sin(_cbAng + 0.45));
+                            ctx.closePath();
+                            ctx.fillStyle = _cbColor;
+                            ctx.lineWidth = 1.2;
+                            ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+                            ctx.stroke();
+                            ctx.fill();
+                            var _cbLabel = (p.status === 'replied' ? '已回复' : (p.status === 'failed' ? '已失效' : '协作中'));
+                            if (view.s > 0.15) {
+                                var _cbLx = (s.x + e.x) / 2, _cbLy = (s.y + e.y) / 2;
+                                ctx.font = '10px sans-serif';
+                                var _cbLw = ctx.measureText(_cbLabel).width;
+                                ctx.fillStyle = 'rgba(235, 242, 255, 0.88)'; /* 【v34 文字统一/渐变升级】 */
+                                ctx.beginPath();
+                                if (ctx.roundRect) ctx.roundRect(_cbLx - _cbLw / 2 - 6, _cbLy - 9, _cbLw + 12, 16, 8); else ctx.rect(_cbLx - _cbLw / 2 - 6, _cbLy - 9, _cbLw + 12, 16);
+                                ctx.fill();
+                                ctx.strokeStyle = 'rgba(70, 110, 170, 0.4)'; ctx.lineWidth = 1; ctx.stroke();
+                                ctx.fillStyle = 'rgba(24, 34, 58, 0.96)';
+                                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                                ctx.fillText(_cbLabel, _cbLx, _cbLy);
                                 ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
                             }
                         });
@@ -1663,11 +1767,16 @@ Object.assign(App, {
                 self._minimapDraw();
             };
 
-            // 定时刷新（2秒），捕获 isSending/queue/error 等状态变化
+            // 定时刷新（4秒），捕获 isSending/queue/error 等状态变化
+            // 【FPS攻坚·二批 2026-12-05 alpha】2s→4s + 页面隐藏跳过 + FpsGuard 低帧自动降级联动：
+            // 原定时器每 2s 全量重绘小地图（遍历全部画布节点），窗多实例叠加时开销显著。
+            // 动态变化已有节点变更 MO（300ms 跟随）覆盖，定时只兜底。
             if (self._minimapStatusTimer) clearInterval(self._minimapStatusTimer);
             self._minimapStatusTimer = setInterval(function() {
+                if (document.hidden) return;
+                if (window.FpsGuard && !window.FpsGuard.allow('minimap')) return;
                 self.updateMinimap();
-            }, 2000);
+            }, 4000);
 
             // 【v12 修复】工作台抽屉开合/对话框拖动时虚拟框实时跟随：
             // 监听画布容器内 class/style/结构变化（抽屉 .open 切换、节点 left/top 改变），

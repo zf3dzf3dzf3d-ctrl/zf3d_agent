@@ -14,7 +14,12 @@
 import os
 import time
 import shutil
+import re
 import sqlite3
+
+from util_log import get_logger
+
+log = get_logger('trash')
 
 TOOL_NAME = 'trash'
 
@@ -28,6 +33,16 @@ TRASH_RETENTION_DAYS = 30
 
 def _now_ms():
     return int(time.time() * 1000)
+
+
+def _safe_rollback(conn):
+    """回滚失败只记日志不上抛：回收站各操作此处都在「向上抛业务原异常」的清理路径里，
+    再上抛回滚异常会掩盖真因；但回滚失败意味着连接可能已失效/事务卡死，
+    必须留痕否则后续 mystery 故障无从追查（原实现静默吞掉，2026-12-05 补日志）。"""
+    try:
+        conn.rollback()
+    except sqlite3.Error as e:
+        log.warning('trash 回滚失败（连接可能已失效，原异常照常上抛）: %s', e)
 
 
 # 【分库修复 2026-11-23】删除自有建表逻辑 _ensure_db_table()：trash_items 表统一由
@@ -127,16 +142,37 @@ def move_to_trash(path, source='unknown', conn=None):
         os.makedirs(day_dir, exist_ok=True)
         tpath = _unique_dst(day_dir, os.path.basename(src) or 'unnamed')
 
-        # 同盘 rename 秒完成；跨盘 fallback copy+rm
+        # 同盘 rename 秒完成；跨盘 fallback copy+rm。
+        # 【孤儿盲区修复 2026-11-30】copytree 中途失败（典型：磁盘满）会留下半成品目录，
+        # 既有 except 直接吞掉异常向上抛、半成品 tpath 留在垃圾箱却无 DB 登记——
+        # auto_cleanup 只按 trash_items 表清理，孤儿将永生（历史事故：20261130/unnamed 52GB）。
         try:
             shutil.move(src, tpath)
         except (OSError, shutil.Error):
             if os.path.isdir(src):
-                shutil.copytree(src, tpath)
-                shutil.rmtree(src, ignore_errors=True)
+                try:
+                    shutil.copytree(src, tpath)
+                    shutil.rmtree(src, ignore_errors=True)
+                except Exception:
+                    # 半成品必须就地清掉，防止孤儿目录永生吃满磁盘
+                    try:
+                        shutil.rmtree(tpath, ignore_errors=True)
+                    except OSError as e:
+                        # 尽力而为的清理：清不掉就留痕（孤儿目录需人工处理），原异常照常上抛
+                        log.warning('trash 半成品目录清理失败 %s: %s', tpath, e)
+                    raise
             else:
-                shutil.copy2(src, tpath)
-                os.remove(src)
+                try:
+                    shutil.copy2(src, tpath)
+                    os.remove(src)
+                except Exception:
+                    try:
+                        if os.path.exists(tpath):
+                            os.remove(tpath)
+                    except OSError as e:
+                        # 尽力而为的清理：清不掉就留痕（半成品文件需人工处理），原异常照常上抛
+                        log.warning('trash 半成品文件清理失败 %s: %s', tpath, e)
+                    raise
 
         size = _dir_size(tpath)
         is_dir = 1 if os.path.isdir(tpath) else 0
@@ -156,10 +192,7 @@ def move_to_trash(path, source='unknown', conn=None):
                 'expires_at': expires, 'source': source}
     except Exception:
         if own:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
+            _safe_rollback(conn)
         raise
 
 
@@ -192,10 +225,7 @@ def restore(item_id, conn=None):
         return {'id': item_id, 'restored_to': dst}
     except Exception:
         if own:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
+            _safe_rollback(conn)
         raise
 
 
@@ -225,10 +255,7 @@ def purge(item_id, conn=None):
         return {'id': item_id, 'purged': True, 'path': tpath}
     except Exception:
         if own:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
+            _safe_rollback(conn)
         raise
 
 
@@ -249,10 +276,7 @@ def list_items(include_restored=False, conn=None):
         return [dict(r) for r in rows]
     except Exception:
         if own:
-            try:
-                conn.rollback()
-            except Exception:
-                pass
+            _safe_rollback(conn)
         raise
 
 
@@ -287,10 +311,7 @@ def auto_cleanup(now=None):
         conn.commit()
     except Exception as e:
         errors.append(str(e))
-        try:
-            conn.rollback()
-        except Exception:
-            pass
+        _safe_rollback(conn)
     # get_db() 返回线程本地池化连接：不 close（与全站连接池约定一致）
     # 顺手清空的日期目录
     try:
@@ -300,4 +321,85 @@ def auto_cleanup(now=None):
                 os.rmdir(full)
     except OSError:
         pass
-    return {'purged': purged, 'errors': errors}
+    # 【孤儿盲区修复 2026-11-30】扫描未登记的孤儿目录/文件：
+    # move_to_trash 的 copytree 中途失败（磁盘满等）会留下无 DB 登记的半成品，
+    # 上面的 expires_at 清理永远覆盖不到它们。按目录名日期超龄即真删，
+    # 兜底（目录名无日期/日期目录本身）按目录 mtime 超龄判断。孤儿保留期与正常条目一致。
+    orphans = 0
+    try:
+        _tp_root = trash_path()
+        for d in os.listdir(_tp_root):
+            full = os.path.join(_tp_root, d)
+            if not os.path.isdir(full):
+                # 根下的散落文件（intercept.log 等运行日志除外）：按 mtime 超龄清
+                if d in ('intercept.log',):
+                    continue
+                try:
+                    if now - os.path.getmtime(full) > TRASH_RETENTION_DAYS * 86400 * 1000:
+                        os.remove(full)
+                        orphans += 1
+                except OSError:
+                    pass
+                continue
+            # 目录名含日期（YYYYMMDD）→ 按目录日期判断是否整目录超龄
+            m = re.match(r'^(\d{8})$', d)
+            if m:
+                try:
+                    dir_age_days = (time.mktime(time.strptime(m.group(1), '%Y%m%d'))
+                                    and (now / 1000 - time.mktime(time.strptime(m.group(1), '%Y%m%d'))) / 86400)
+                except Exception:
+                    dir_age_days = None
+                if dir_age_days is not None and dir_age_days > TRASH_RETENTION_DAYS:
+                    try:
+                        shutil.rmtree(full, ignore_errors=True)
+                        orphans += 1
+                    except Exception:
+                        pass
+                    continue
+                # 当天/未超龄的日期目录：扫内部子项（unnamed 半成品等无登记条目）
+                orphans += _purge_orphans_in(full, now)
+            else:
+                # 无日期命名的异常目录（如 unnamed）：按 mtime 超龄整删
+                try:
+                    if now - os.path.getmtime(full) > TRASH_RETENTION_DAYS * 86400 * 1000:
+                        shutil.rmtree(full, ignore_errors=True)
+                        orphans += 1
+                except OSError:
+                    pass
+    except Exception as _oe:
+        errors.append('orphan_scan: ' + str(_oe))
+    return {'purged': purged + orphans, 'errors': errors}
+
+
+def _purge_orphans_in(day_dir, now_ms):
+    """清 day_dir 内未登记的孤儿子项：DB 已登记的 trash_path 保留，其余按 mtime 超龄真删。
+    返回清理数。保守策略：登记表里出现的任何路径一律不动。"""
+    orphans = 0
+    registered = set()
+    try:
+        from db import get_db
+        conn = get_db()
+        for r in conn.execute('SELECT trash_path FROM trash_items').fetchall():
+            v = r[0] if isinstance(r, (tuple, list)) else r['trash_path']
+            if v:
+                # normcase：Windows 大小写/斜杠归一，防登记路径大小写差异导致保护失效
+                registered.add(os.path.normcase(os.path.normpath(os.path.abspath(v))))
+    except Exception:
+        return 0  # 查不到登记表时宁可不清，绝不误删已登记条目
+    try:
+        for name in os.listdir(day_dir):
+            full = os.path.normcase(os.path.normpath(os.path.abspath(os.path.join(day_dir, name))))
+            if full in registered:
+                continue
+            try:
+                if now_ms - os.path.getmtime(full) > TRASH_RETENTION_DAYS * 86400 * 1000:
+                    if os.path.isdir(full):
+                        shutil.rmtree(full, ignore_errors=True)
+                    else:
+                        os.remove(full)
+                    orphans += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return orphans

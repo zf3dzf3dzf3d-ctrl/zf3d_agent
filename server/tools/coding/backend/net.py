@@ -161,7 +161,22 @@ def handle(body, ctx):
         for _u in _targets:
             _dec, _reason = _egress.check('net', _u, text=str(_u), actor='net')
             if _dec == 'block':
-                _blocked_urls[_u] = '[出域闸门] 抓取请求被拦截: %s' % _reason
+                _msg = '[出域闸门] 抓取请求被拦截: %s' % _reason
+                # 【批②v3 票据透传 2026-12-05 bravo】桥层只回 (decision, reason)，丢弃了
+                # 闸门判定里的 request_id——"策略待人审"类 block 需要把审批票号透给 AI
+                # 转告用户。借桥的 _gate() 缓存直调闸门补提取；闸门对同 call_id 幂等复用
+                # 未核销票据，直调不会签发第二张票，用户批准后 AI 原样重试经桥命中已核销
+                # 票据放行，无死循环。deny/敏感扫描类 block 无 rid，提取为空串不追加。
+                try:
+                    _g = _egress._gate() if hasattr(_egress, '_gate') else None
+                    _full = _g.check('net', _u, text=str(_u), actor='net') if _g else None
+                    _rid = str(((_full or {}).get('request_id')) or '')
+                    if _rid:
+                        _msg += ('【审批票 rid:%s】已登记待用户批准：请转告用户到「审批中心」'
+                                 '批准此票号，批准后你原样重试本请求即可放行') % _rid
+                except (AttributeError, OSError, RuntimeError, ValueError):
+                    pass  # 票号提取失败不改变拦截结果（fail-closed 语义不变）
+                _blocked_urls[_u] = _msg
         _allowed = [_u for _u in _targets if _u not in _blocked_urls]
 
         if not _allowed:

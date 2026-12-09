@@ -23,6 +23,8 @@ import time
 import subprocess
 import urllib.request
 
+from log_rotate import append_capped  # 【fix2#119 2026-12-04】事件/日志有界追加
+
 _DIR = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.normpath(os.path.join(_DIR, '..'))
 _PRIVATE = os.path.join(_DIR, 'private')
@@ -44,29 +46,41 @@ RESTART_WINDOW_LIMIT = 3     # 窗口内最大自动重启次数
 
 
 def _log(msg):
-    try:
-        os.makedirs(os.path.dirname(_LOG), exist_ok=True)
-        with open(_LOG, 'a', encoding='utf-8') as f:
-            f.write('%s %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg))
-    except Exception:
-        pass
+    append_capped(_LOG, '%s %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg))
 
 
 def _event(kind, detail):
+    rec = {'ts': time.time(), 'time': time.strftime('%Y-%m-%d %H:%M:%S'),
+           'kind': kind, 'detail': detail}
+    append_capped(_EVENTS, json.dumps(rec, ensure_ascii=False) + '\n')
+    # 【统一台账·接线 2026-12-06 bravo】守护自愈事件同步进 restart_ledger 统一台账
+    # （此前只写自己的 evolution_events.jsonl，健康报告聚合时看不到守护动作）。
+    # restart_preflight 导入失败/异常一律吞掉——守护主链路绝不被台账拖挂。
     try:
-        os.makedirs(_PRIVATE, exist_ok=True)
-        rec = {'ts': time.time(), 'time': time.strftime('%Y-%m-%d %H:%M:%S'),
-               'kind': kind, 'detail': detail}
-        with open(_EVENTS, 'a', encoding='utf-8') as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + '\n')
-    except Exception:
-        pass
+        from restart_preflight import ledger_event as _le
+        _le('watchdog_%s' % str(kind)[:28], detail=str(detail)[:300],
+            extra={'source': 'evolution_watchdog'})
+    except (OSError, ValueError):
+        pass  # 守护台账失败只留痕不阻断主链路【except治理 2026-12-06 alpha：宽泛→具体】
+
+
+def _get_port():
+    """【fix2#118 2026-12-04】实际 api_port 从 private/port.json 读（utf-8-sig 带 BOM），
+    失败兜底 8630。原两处硬编码 8630 在端口迁移后看门狗永远探错端口（自愈变自杀）。"""
+    for cand in (os.path.join(_ROOT, 'private', 'port.json'),
+                 os.path.join(_DIR, 'private', 'port.json')):
+        try:
+            with open(cand, encoding='utf-8-sig') as f:
+                return int(json.load(f).get('api_port', 8630))
+        except Exception:
+            continue
+    return 8630
 
 
 def _http_alive():
-    """探活主服务 8620 端口。"""
+    """探活主服务（端口动态读 private/port.json）。"""
     try:
-        with urllib.request.urlopen('http://127.0.0.1:8620/api/chat-pool/config',
+        with urllib.request.urlopen('http://127.0.0.1:%d/api/chat-pool/config' % _get_port(),
                                     timeout=HTTP_TIMEOUT) as r:
             return (200 <= r.status < 500), ('http %s' % r.status)
     except Exception as e:
@@ -81,19 +95,33 @@ def _hb_age():
         return None  # 心跳文件不存在（可能 schedule 未启动）→ 不据此判死
 
 
+def _iter_event_lines():
+    """【fix2#119 2026-12-04】只读事件文件尾部 512KB（防全文件逐行扫描随历史线性变慢），
+    跳过截断半行。"""
+    try:
+        size = os.path.getsize(_EVENTS)
+        with open(_EVENTS, 'r', encoding='utf-8', errors='replace') as f:
+            if size > 512 * 1024:
+                f.seek(size - 512 * 1024)
+                f.readline()  # 丢弃被截断的半行
+            for line in f:
+                yield line
+    except Exception:
+        return
+
+
 def _read_recent_restarts():
-    """读窗口内自动重启次数。"""
+    """读窗口内自动重启次数（尾读）。"""
     try:
         now = time.time()
         n = 0
-        with open(_EVENTS, 'r', encoding='utf-8', errors='replace') as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except Exception:
-                    continue
-                if r.get('kind') == 'auto_restart' and now - float(r.get('ts', 0)) < RESTART_WINDOW:
-                    n += 1
+        for line in _iter_event_lines():
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get('kind') == 'auto_restart' and now - float(r.get('ts', 0)) < RESTART_WINDOW:
+                n += 1
         return n
     except Exception:
         return 0
@@ -102,14 +130,13 @@ def _read_recent_restarts():
 def _last_restart_ts():
     try:
         best = 0.0
-        with open(_EVENTS, 'r', encoding='utf-8', errors='replace') as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except Exception:
-                    continue
-                if r.get('kind') == 'auto_restart':
-                    best = max(best, float(r.get('ts', 0)))
+        for line in _iter_event_lines():
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get('kind') == 'auto_restart':
+                best = max(best, float(r.get('ts', 0)))
         return best
     except Exception:
         return 0.0
@@ -129,7 +156,8 @@ def _do_restart(reason):
     try:
         # 用项目自带 restart_server.py：精确只杀 server.py，健康检查，不误杀
         p = subprocess.run([_PY, _RESTARTER], cwd=_ROOT,
-                           capture_output=True, timeout=180)
+                           capture_output=True, timeout=180,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
         out = (p.stdout or b'').decode('utf-8', 'replace')[-500:]
         _log('restart exit=%s out=%s' % (p.returncode, out.replace('\n', ' | ')))
     except Exception as e:
@@ -150,7 +178,7 @@ def _hb_revive(age):
     返回 True 表示调用成功；线程是否真复活由后续轮次心跳 age 验证。"""
     try:
         req = urllib.request.Request(
-            'http://127.0.0.1:8620/api/tools/schedule',
+            'http://127.0.0.1:%d/api/tools/schedule' % _get_port(),
             data=json.dumps({'action': 'restart', 'name': 'evolution_heartbeat'}).encode('utf-8'),
             headers={'Content-Type': 'application/json'}, method='POST')
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -227,7 +255,8 @@ def _already_running():
         # 【2026-11-25 修】中文 Windows tasklist 输出为 GBK，text=True 默认 utf-8
         # 解码会在 reader thread 抛 UnicodeDecodeError → 改读 bytes 自行容错解码
         r = subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid],
-                           capture_output=True)
+                           capture_output=True,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
         out = (r.stdout or b'').decode('gbk', 'replace')
         return pid if ('PID' in out and str(pid) in out) else 0
     try:
@@ -249,7 +278,8 @@ def main():
     if cmd == 'stop':
         pid = _already_running()
         if pid and os.name == 'nt':
-            subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True)
+            subprocess.run(['taskkill', '/PID', str(pid), '/F'], capture_output=True,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0)
         try:
             os.remove(_PID)
         except Exception:

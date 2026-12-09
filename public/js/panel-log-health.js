@@ -266,8 +266,8 @@ Object.assign(App, {
                     message: '确定清空日志和全部对话消息吗？',
                     okText: '清空', danger: true
                 }).then(function(ok) { if (ok) doClear(); });
-            } else if (typeof window.confirm === 'function') {
-                if (window.confirm('确定清空日志和全部对话消息吗？')) doClear();
+            } else if (typeof _dlgConfirm === 'function') {
+                _dlgConfirm('确定清空日志和全部对话消息吗？').then(function(ok) { if (ok) doClear(); });
             } else {
                 doClear();
             }

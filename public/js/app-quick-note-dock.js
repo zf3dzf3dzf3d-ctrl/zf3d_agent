@@ -220,9 +220,11 @@
     render();
     setupCanvasDrop();
     // 兜底：quick-note.js 因设置刷新重放后，把已钉住的画布标题再次摘掉
+    // 【2026-11-30 降频】600ms 永续空转 → 2500ms 且无钉挂即跳过（stripCanvasEl 幂等，慢拍无感知差异）
     setInterval(function () {
+      if (!docked.length) return;
       docked.forEach(function (d) { stripCanvasEl(d.id); });
-    }, 600);
+    }, 2500);
   }
 
   if (document.readyState === 'loading') {

@@ -62,9 +62,17 @@ class QQAdapter(BaseAdapter):
 
             def _check_token(self):
                 """[安全] 配置了 access_token 则校验 OneBot 上报请求：
-                要求请求头 Authorization: Bearer <token> 或 ?access_token= 参数匹配。"""
+                要求请求头 Authorization: Bearer <token> 或 ?access_token= 参数匹配。
+                【审计#23 2026-12-04】token 未配置时不再无条件放行：仅接受本机
+                回环来源（NapCat 与本服务同机部署的缺省形态）；非回环一律拒绝
+                （跨机部署的 NapCat 必须配置 token）。"""
                 if not adapter.token:
-                    return True
+                    try:
+                        ip = (self.client_address[0]
+                              if self.client_address else '').strip().lower()
+                    except Exception:
+                        ip = ''
+                    return ip in ('127.0.0.1', '::1', '::ffff:127.0.0.1')
                 got = ""
                 auth = self.headers.get("Authorization") or ""
                 if auth.lower().startswith("bearer "):

@@ -14,7 +14,8 @@ from util_log import get_logger
 
 log = get_logger('race_registry')
 _LOCK = threading.Lock()
-_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', '_race_windows.json')
+_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), 'data', '_race_windows.json')  # 【fix2#200】engines/common/data → server/data
 
 
 def _load():

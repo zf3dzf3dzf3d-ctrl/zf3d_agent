@@ -1,16 +1,57 @@
-﻿{
-    "id":  "engine.relay-auth",
-    "name":  "AI 引擎中转鉴权（桥接）",
-    "version":  "1.0.0",
-    "spec":  1,
-    "type":  "engine",
-    "description":  "S6 AI 引擎插件化：zf_models_relay 线路 X-ZF-Key/X-ZF-User 鉴权头注入单一真源，dual_protocol 经内核调用。",
-    "capabilities":  [
-                         "tool.register",
-                         "log.write"
-                     ],
-    "provides":  "relay_auth_headers",
-    "entry":  {
-                  "py":  "main.py"
-              }
+{
+  "id": "engine.relay-auth",
+  "name": "AI 引擎中转鉴权（桥接）",
+  "version": "1.0.0",
+  "spec": 3,
+  "type": "engine",
+  "description": "S6 AI 引擎插件化：zf_models_relay 线路 X-ZF-Key/X-ZF-User 鉴权头注入单一真源，dual_protocol 经内核调用。",
+  "provides": "relay_auth_headers",
+  "entry": {
+    "py": "main.py"
+  },
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "medium",
+    "flags": [
+      "registers-tools",
+      "writes-logs"
+    ],
+    "reasons": [
+      "注册可执行工具（有行为面）",
+      "写运行日志"
+    ]
+  },
+  "tools": [
+    {
+      "name": "relay_auth_headers",
+      "description": ""
+    },
+    {
+      "name": "relay_auth_status",
+      "description": ""
+    }
+  ],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:d168df2be12fd3f2f368930e1019d1e1bf3bdc6e342e4df94dfc23a1fe6c0030",
+    "sig": "yuzt84RZaoERkEAMFYhazoa+KOXBkor4sV0Rc5+JzSI51I+gwowtE5EyIEjGmR2tCpUQ/8tKWBX4M4uqLhi9Cg==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "tool.register",
+    "log.write"
+  ],
+  "exposes": {
+    "tools": [
+      {
+        "name": "relay_auth_headers",
+        "exposure": "internal"
+      },
+      {
+        "name": "relay_auth_status",
+        "exposure": "internal"
+      }
+    ]
+  }
 }

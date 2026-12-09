@@ -8,6 +8,16 @@ GET  /api/docs/get?file=xx       -> 读单个 .doc.json 全文
 POST /api/docs/save              -> 保存 .doc.json（body: {file, data}，原子写，自动 .bak）
 安全：file 只取 basename，限制在对应数据目录内；自动备份旧文件。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os, json, time
 from routes._shared import *
 from routes.mixin_base import MixinBase
@@ -36,8 +46,8 @@ class MixinDocs(MixinBase):
             try:
                 with open(ver_path, 'r', encoding='utf-8-sig') as f:
                     version = str((json.load(f) or {}).get('version') or version)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L39", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             try:
                 # 【2026-11-25 修复】缓存 key 取 docs/ 下全部 .md 的最大 mtime（含 version.json）：
                 # 旧实现只取目录 mtime，改文件内容不改目录时映射缓存不失效，面板路径更新滞后
@@ -47,8 +57,8 @@ class MixinDocs(MixinBase):
                         if _fn.lower().endswith('.md'):
                             _t = os.path.getmtime(os.path.join(docs_dir, _fn))
                             if _t > _md_mtime: _md_mtime = _t
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_docs.py:L50", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 mtime = max(_md_mtime, os.path.getmtime(docs_dir), os.path.getmtime(ver_path))
             except Exception:
                 mtime = 0
@@ -63,16 +73,16 @@ class MixinDocs(MixinBase):
                         continue
                     url = 'docs/' + fn
                     # 兼容两种命名：旧版「使用帮助/软件介绍/历史版本」与新版「01-介绍/02-帮助/03-版本更新内容」
-                    if fn.startswith('使用帮助') or fn == '02-帮助.md':
+                    if fn.startswith('使用帮助') or fn in ('02-帮助.md', '帮助.md'):
                         lang_key = 'en' if fn.lower().endswith('-en.md') else 'zh'
                         result['help'][lang_key] = url
                     elif fn.startswith('软件介绍') or fn == '01-介绍.md':
                         lang_key = 'en' if fn.lower().endswith('-en.md') else 'zh'
                         result['intro'][lang_key] = url
-                    elif fn.startswith('历史版本') or fn == '03-版本更新内容.md' or fn.startswith('版本变化'):
+                    elif fn.startswith('历史版本') or fn == '03-版本更新内容.md' or fn.startswith('版本变化') or fn == '6.3版本变化.md':
                         result['history'] = url
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L74", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             # fallback：当前版本精确文件缺失时取同名前缀最新 mtime 的文件
             for grp in ('help', 'intro'):
                 if not result[grp].get('zh'):
@@ -82,8 +92,8 @@ class MixinDocs(MixinBase):
                         for fn in os.listdir(docs_dir):
                             if fn.startswith(prefix) and fn.lower().endswith('.md') and not fn.lower().endswith('-en.md'):
                                 cands.append((os.path.getmtime(os.path.join(docs_dir, fn)), 'docs/' + fn))
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_docs.py:L85", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                     if cands:
                         result[grp]['zh'] = max(cands)[1]
             # 简介文档已并入根目录 README.md（单文档维护）：intro 无文件时指向 /api/readme
@@ -94,8 +104,8 @@ class MixinDocs(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L97", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # ---------- /api/readme：根目录 README 原文（简介面板数据源，单文档维护） ----------
     _README_CACHE = {'mtime': None, 'text': ''}
@@ -115,8 +125,8 @@ class MixinDocs(MixinBase):
         except Exception as e:
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L118", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _docs_safe_path(self, kind, name):
         root, sub, ext = _DOCS_ROOTS[kind]
@@ -150,8 +160,8 @@ class MixinDocs(MixinBase):
             log.info(f'[GET /api/{kind}/list] 500: {e}')
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L153", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_docs_get(self, kind, qs):
         try:
@@ -167,8 +177,8 @@ class MixinDocs(MixinBase):
             log.info(f'[GET /api/{kind}/get] 500: {e}')
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L170", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     def _handle_docs_save(self, kind):
         root, sub, ext = _DOCS_ROOTS[kind]
@@ -196,5 +206,5 @@ class MixinDocs(MixinBase):
             log.info(f'[POST /api/{kind}/save] 500: {e}')
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_docs.py:L199", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】

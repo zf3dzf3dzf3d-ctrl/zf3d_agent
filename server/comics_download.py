@@ -80,7 +80,9 @@ def fetch_image(url):
     if host not in _ALLOWED and not any(host.endswith(s) for s in _ALLOWED_SUFFIX):
         raise PermissionError('host not allowed: ' + host)
     req = urllib.request.Request(url, headers={'User-Agent': 'ZFComics/1.0'})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    # 【出域代理 Phase 2.5 2026-12-05】白名单校验之上再过统一闸（急停/策略/敏感扫描+broker）
+    from util_net_guard import gated_urlopen
+    with gated_urlopen(req, timeout=20, actor='comics_download') as r:
         return r.read()
 
 
@@ -154,6 +156,21 @@ def _run_queue():
     except Exception:
         pass
     while True:
+        # 【fix3#146】每批任务前复查 kill_switch（原仅队列入口查一次，运行中拉闸
+        # 无法中断循环内下载；现每轮取任务前重查，拉闸即清队列并退出）
+        try:
+            import kill_switch as _ks2
+            if _ks2.is_on():
+                with _dl_lock:
+                    for t in _queue:
+                        if t.get('status') == 'pending':
+                            t['status'] = 'failed'
+                            t['err'] = 'kill_switch 已开启(运行中), 下载已停止'
+                _save_state()
+                log.info('[comics_download] kill_switch 运行中拉闸: 队列已清空并退出')
+                return
+        except Exception:
+            pass
         task = None
         with _dl_lock:
             for t in _queue:

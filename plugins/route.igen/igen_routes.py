@@ -21,10 +21,21 @@
 - 只调本机 8188，不接受外部 URL
 """
 import os
+import sys
 import json
 import time
 import random
 import urllib.request
+
+# 【fix3#152】自动拉起 ComfyUI 属无确认门的自动执行面：启动前桌面真人拍板
+try:
+    sys.path.insert(0, __import__('os').path.join(
+        __import__('os').path.dirname(__import__('os').path.dirname(
+            __import__('os').path.dirname(__import__('os').path.abspath(__file__)))), 'server'))
+    from util_desktop_confirm import require_desktop_confirm
+except Exception:  # 确认工具不可用 = fail-closed，自动拉起永不发生
+    def require_desktop_confirm(msg, endpoint=''):
+        return False
 import subprocess
 from urllib.parse import parse_qs, urlencode
 
@@ -77,12 +88,27 @@ MODEL_CLIP = 'qwen_2.5_vl_7b_fp8_scaled.safetensors'
 MODEL_VAE = 'qwen_image_vae.safetensors'
 
 
+def _ks_guard():
+    """【fix3#igen】kill_switch 紧急停机闸：开启时拒绝一切对 ComfyUI 的出站交互。
+    （本模块仅访问本机 8188，不接 egress_gate 出域审查；import 失败视为无开关环境放行）"""
+    try:
+        import kill_switch as _ksi
+        if _ksi.is_on():
+            raise RuntimeError('kill_switch 已开启, ComfyUI 交互被拦截')
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+
+
 def _comfy_get(path, timeout=8):
+    _ks_guard()  # fix3#igen
     with urllib.request.urlopen(COMFY + path, timeout=timeout) as r:
         return json.load(r)
 
 
 def _comfy_post(path, obj, timeout=15):
+    _ks_guard()  # fix3#igen
     data = json.dumps(obj).encode('utf-8')
     req = urllib.request.Request(COMFY + path, data=data,
                                  headers={'Content-Type': 'application/json'})
@@ -110,6 +136,12 @@ def _ensure_comfy_alive():
         pass
     if _auto_starting:
         return 'ComfyUI 正在自动启动中，请 30 秒后重试'
+    # 【fix3#152】确认门：拉起外部进程=无确认门自动执行面，需桌面真人拍板；
+    # 超时/拒绝/非图形环境=不拉起，返回提示改手动启动。
+    if not require_desktop_confirm(
+            'ComfyUI(8188) 不在线，是否允许自动启动 ComfyUI？',
+            endpoint='igen-comfy-autostart'):
+        return 'ComfyUI 不在线且自动启动未获桌面确认，请手动启动'
     _auto_starting = True
     try:
         log.info('[igen] 8188 不可达，自动启动 ComfyUI ...')
@@ -225,6 +257,7 @@ def _download_output(entry, prompt_id, date_dir):
     if not fn:
         return None, None
     qs = urlencode({'filename': fn, 'subfolder': sub, 'type': im.get('type', 'output')})
+    _ks_guard()  # fix3#igen
     try:
         with urllib.request.urlopen(COMFY + '/view?' + qs, timeout=30) as r:
             blob = r.read()

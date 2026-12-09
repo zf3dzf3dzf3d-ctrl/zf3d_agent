@@ -17,6 +17,16 @@
 #   改用 Playwright 网络层监听：page.on('response') 对所有 frame（含跨域）可达，
 #   在 sess.run 闭包内注册监听器并挂到 sess 自定义缓冲，轮询阶段从缓冲取正文。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import sys
 import json
@@ -159,8 +169,8 @@ class MixinIauth(object):
                 try:
                     if sse_pattern in (resp.url or ''):
                         _SSE_BUF.setdefault('iauth', []).append(resp.text())
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_iauth.py:L162", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             page.on('response', _on_response)
             # 1. 打开/复用站点页面
             try:
@@ -183,8 +193,8 @@ class MixinIauth(object):
                 # 把上一题残留 SSE 混入下一题答案。
                 try:
                     page.remove_listener('response', _on_response)
-                except Exception:
-                    pass
+                except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                    _dbg("server/routes/mixin_iauth.py:L186", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
         ok = sess.run(_do)
         # 【结果判定修复】sess.run 返回 dict（永远为真值），旧代码 if not ok
@@ -196,8 +206,8 @@ class MixinIauth(object):
                 if (ok or {}).get('timeout') or (ok or {}).get('stuck'):
                     try:
                         engine.kill_session('iauth')
-                    except Exception:
-                        pass
+                    except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                        _dbg("server/routes/mixin_iauth.py:L199", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 return {'ok': False, 'err': 'browser_session_error', 'site': site_id,
                         'detail': reason,
                         'elapsedSec': round(time.time() - t0, 1),

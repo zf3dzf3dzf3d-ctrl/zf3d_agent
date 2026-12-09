@@ -139,11 +139,14 @@ def release(conn, healthy=True):
 
 def discard(conn):
     """丢弃连接（不归还）"""
+    _safe_close(conn)
     try:
-        _bump('discarded')
+        # 【fix2#142 2026-12-04】_bump 计数进锁（契约：计数器写入一律在 _LOCK 内，
+        # 与 release() 的锁内 _bump('rejected_full') 同款；_bump 自身不加锁不重入）
+        with _LOCK:
+            _bump('discarded')
     except Exception:
         pass
-    _safe_close(conn)
 
 
 def _safe_close(conn):
@@ -208,6 +211,27 @@ def reset_stats():
             _WIN_STATS[k] = 0
         global _WIN_START
         _WIN_START = time.time()
+
+# ===== 出域闸共享 helper（【fix3#P0-11-02】闸②，与 _shared.py 闸① 同策略） =====
+def _egress_gate_check(target_url):
+    """出域闸：kill_switch 开 / 策略 deny / 敏感扫描命中 → 抛 OSError 拦截。
+    闸 import 失败降级放行（防闸自损坏瘫痪池通道）；闸调用异常 fail-closed。"""
+    try:
+        from egress_gate import check as _eg_check
+    except Exception:
+        return
+    try:
+        _eg = _eg_check('llm', 'upstream', target_url, actor='conn_pool')
+        if _eg.get('decision') == 'block':
+            # 【可观测性 2026-12-05】带真实原因与目标，终结"三选一谜语"式报错
+            raise OSError('egress blocked: %s | target=%s' % (
+                str((_eg or {}).get('reason') or 'unknown')[:160], str(target_url)[:120]))
+    except OSError:
+        raise
+    except Exception as _ge:
+        raise OSError('egress blocked: gate check failed (fail-closed): %r' % (_ge,))
+
+
 def open_pooled(target_url, method, data, headers, timeout, context=None):
     """向 target_url 发送一次性请求，返回 http.client 响应对象。
 
@@ -215,11 +239,18 @@ def open_pooled(target_url, method, data, headers, timeout, context=None):
     复用到被供应商掐掉的旧连接时，请求阶段会报 RemoteDisconnected/OSError ——
     本函数自动弃旧建新重试一次（只重试一次，防放大重发）。
     重定向（301/302/303/307/308）：手动跟随，最多 3 跳。
+    【fix2#53 2026-12-04】跨主机重定向剥离凭据头（Authorization/Cookie/X-Api-Key/
+    Proxy-Authorization）——上游一个 302 不得把 API Key 带到任意第三方。
+    【fix3#P0-11-02 2026-12-04 bravo】入口接出域闸：conn_pool.enabled=true 时
+    pool_worker 的全部上游流量走本函数，绕开了闸①（_urlopen_retry）——
+    在此接闸堵住该绕行面（P0#11 闸②）。重定向后的新目标同样过闸。
     """
+    _egress_gate_check(target_url)
     p = urlparse(target_url)
     scheme = p.scheme or 'https'
     host = p.hostname
     port = p.port or (80 if scheme == 'http' else 443)
+    _orig_hop = (scheme, host, port)  # 【fix2#53】原始目标，重定向跨主机时剥凭据头
     if not host:
         raise ValueError('invalid target url')
     path_query = (p.path or '/') + (('?' + p.query) if p.query else '')
@@ -253,6 +284,14 @@ def open_pooled(target_url, method, data, headers, timeout, context=None):
                 host = p2.hostname or host
                 port = p2.port or (80 if scheme == 'http' else 443)
                 path_query = (p2.path or '/') + (('?' + p2.query) if p2.query else '')
+                if (scheme, host, port) != _orig_hop:
+                    # 【fix2#53 2026-12-04】跨主机跳转剥凭据头；同主机跳转（如 http→https
+                    # 同域、路径变更）保持原头不变，不破坏正常供应商 302 场景
+                    hdrs = {k: v for k, v in hdrs.items()
+                            if k.lower() not in ('authorization', 'proxy-authorization',
+                                                 'cookie', 'x-api-key')}
+                # 【fix3#P0-11-02】重定向后的新目标同样过闸（防 302 跳私网出口）
+                _egress_gate_check(scheme + '://' + host + (':' + str(port) if port not in (80, 443) else '') + path_query)
                 conn = acquire(scheme, host, port, timeout, context)
                 tag_scheme(conn, scheme)
                 conn.request(method, path_query, body=data, headers=hdrs)

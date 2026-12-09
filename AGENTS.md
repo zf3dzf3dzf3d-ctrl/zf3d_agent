@@ -37,15 +37,33 @@
   确需放根目录，先登记到 `tools/coding/backend/_file_protect.py` 的 `_ROOT_OK_NAMES`，并且**重启之后**再放——
   运行中的守护用的还是旧白名单。
 
+## 垃圾治理（一等公民）
+
+垃圾不是小事：别的智能体读到我们散落的半成品、临时脚本、过期残留，会当成项目现状误读误引。
+垃圾治理由机器执法，规则如下（检测器 `tools/quality/garbage_truck.py`，门禁 `scripts/run_checks.py` 全量序列「垃圾面闸门」，违规阈值 0）：
+
+- **产物落位**：临时探针/一次性脚本 → `tmp/`；正式工具 → `tools/`；文档 → `docs/` 或 `public/项目记录/`。**不许在根目录、源码区随手落文件**。
+- **server/logs 纯净**：只允许日志后缀（`.log/.gz/.rotate/.jsonl` 运行时台账）。诊断脚本、html、临时文本一律不落这里。
+- **版本库纯净**：`.bak/.tmp/.temp/.pyc/.log` 不许进 git 追踪（R2 红线）。运行时归档目录 `蜂群回收/` 已退出版本库（物理保留，勿再 `git add`）。
+- **清理只归档不删除**：`python tools/quality/garbage_truck.py`（dry-run 预览）→ `--apply` 实际归档到 `zf-trash/garbage-truck-<日期>/`（保留相对路径，可随时捞回）。tmp/temp/temp_research 文件 30 天过期自动归档。
+- **机制目录不是垃圾**：`zf-trash/`（归档区）、`蜂群回收/`（运行时归档）、`.quarantine/`、`private/rollback_quarantine/` 是治理机制的一部分，**永远不要手动清空**。
+- **收尾自清**：会话结束前，自己制造的临时文件要么移入 `tmp/`（等过期归档），要么随归档命令清走——别给下个会话留谜面。
+
 ## 提交
 
-- **正式提交受硬门禁**（2026-11-25 晚起 6.2.0 发布版去 git 化：主 .git 与 `.githooks/` 已移除，提交三棒门禁随仓库本体下线；质量自测入口不变：`py scripts/run_checks.py --quick`）。
+- **正式提交受硬门禁**（【2026-12-05 F-01 更新】git 已回归且三棒已真实接线：`core.hooksPath=.githooks`，
+  pre-commit 三棒 = `tools/hygiene_gate.py` → `scripts/check_plugin_only.py` → `tools/hooks/pre_commit_gate.py`，
+  每次提交真实执行；全局 pre-push 保留 GitHub 禁推守卫并已迁入 `.githooks/`。历史备注：2026-11-25 晚
+  6.3.0 发布版曾去 git 化下线门禁，后 git 恢复、2026-12-05 前钩子路径错接全局空目录（三棒实际未执行，
+  见 `tools/hooks/pre_commit_gate.py` docstring）；质量自测入口不变：`py scripts/run_checks.py --quick`）。
   反模式指标（宽泛异常捕获、静默吞异常、`print` 当日志…）**只许降不许涨**。
   注意计数器按源码文本计数：注释里写出字面的宽泛异常捕获语句同样会被计入，注释请用中文描述。
 - 处置上涨只有两条路：当场消化；或在 `tools/quality/waivers.json` 登记**带到期日**的豁免（必须写理由，到期自动失效）。
 - 保护性快照由守护自动完成，不受计数器拦截，每次放行都留痕在 `private/logs/gate_exemptions.jsonl`。
-- **不要绕过门禁**：`--no-verify`、`ZF_SKIP_HYGIENE_GATE=1`、`git -c zf.snapshot=1 commit`、`--soft` 都是应急通道，
+- **不要绕过门禁**：`--no-verify`、`ZF_SKIP_HYGIENE_GATE=1`、`--soft` 都是应急通道，
   用于普通提交即为作弊。确需应急，在提交说明里写明原因。
+  （历史通道 `git -c zf.snapshot=1 commit` 已被 fix3#98 封死：保护性快照提交的唯一豁免判据是
+  env nonce 与 `private/snapshot_nonce.txt` 对账，由快照守护服务端闭眼签发，AI 无法自签。）
 - 提交说明写清“改了什么、为什么、怎么验收的”，一句话即可，不要写成文章。
 - 提交前自测：`py scripts/run_checks.py --quick`。ruff、pytest 的配置与基线文件在只读保护清单里，
   不要在命令行里直接引用 `tools/quality/` 下的它们，统一经 `scripts/run_checks.py` 运行。

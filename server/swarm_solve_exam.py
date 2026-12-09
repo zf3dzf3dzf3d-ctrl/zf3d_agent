@@ -10,11 +10,15 @@ if BASE not in sys.path:
     sys.path.insert(0, BASE)
 import dispatch_swarm as swarm
 
-ROOT = r'F:\朱峰智能体无限_新版本\朱峰智能体无限_5.2.2\评测\AI横屏题目8_朱峰智能体改进01'
+# 【盘符治理 2026-12-05 alpha】旧版写死 F 盘 5.2.2 绝对路径。改为项目内相对路径，
+# 环境变量 ZF_SWARM_ROOT 可覆盖（考卷仓库放他盘时用）。
+ROOT = os.environ.get('ZF_SWARM_ROOT') or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    '评测', 'AI横屏题目8_朱峰智能体改进01')
 Q = os.path.join(ROOT, '1问题')
 OUT = os.path.join(ROOT, '考卷结果')
 os.makedirs(OUT, exist_ok=True)
-PY = r'F:\朱峰智能体无限_新版本\朱峰智能体无限_5.2.2\python\python.exe'
+PY = sys.executable
 
 def rd(p, limit=None):
     with open(p, encoding='utf-8', errors='ignore') as f:

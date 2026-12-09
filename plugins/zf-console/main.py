@@ -85,6 +85,22 @@ def _make_issue_token():
             return _json(h, {"ok": False, "error": "token 发放仅限本机回环"}, 403)
         if host not in _LOOPBACK_HOSTS:
             return _json(h, {"ok": False, "error": "Host 校验失败（防 DNS rebinding）"}, 403)
+        # 【S-02 修复 2026-12-03 charlie】回环直发 token 等于把管理钥匙递给任何本地进程，
+        # 补桌面真人确认（fail-closed）：弹置顶确认框，用户亲点「允许」才发放；
+        # 60s 缓存免设置面板连环弹窗；超时/拒绝/异常一律 403。
+        try:
+            from util_desktop_confirm import require_desktop_confirm
+            if not require_desktop_confirm(
+                    "检测到插件管理面板请求管理 Token（本机高危操作）。\n\n"
+                    "允许发放请点【是】；非本人操作请点【否】。",
+                    endpoint="plugin-local-token", ttl=60.0, box_timeout=30.0):
+                return _json(h, {"ok": False, "error": "桌面确认未通过，token 拒绝发放"}, 403)
+        except Exception:
+            import io as _io
+            import traceback as _tb
+            with _io.open(_trace_log_path(), "a", encoding="utf-8") as _f:
+                _tb.print_exc(file=_f)
+            return _json(h, {"ok": False, "error": "桌面确认链路异常，token 拒绝发放"}, 403)
         from kernel_core import get_admin_token
         return _json(h, {"ok": True, "token": get_admin_token()})
     return _issue_token
@@ -111,16 +127,25 @@ def _register_routes(ctx, route_get, route_post, _guard):
         _json(h, ctx.plugin.enable(pid))
 
     def _disable(h, p, q):
+        # 【扩展生态 2026-12-05 bravo】透传 force/cascade：默认（不带参）行为变化——
+        # 被其它 enabled 插件硬依赖时拒绝禁用并返回 dependents 清单（HTTP 409），
+        # 前端可按清单引导「级联禁用(cascade)」或「强制禁用(force)」。
         pid = _arg(h, q, p, "id")
         if not pid:
             return _json(h, {"ok": False, "error": "id required"})
-        _json(h, ctx.plugin.disable(pid))
+        _force = str(_arg(h, q, p, "force", "") or "").lower() in ("1", "true", "yes")
+        _cascade = str(_arg(h, q, p, "cascade", "") or "").lower() in ("1", "true", "yes")
+        r = ctx.plugin.disable(pid, force=_force, cascade=_cascade)
+        _json(h, r, 409 if (not r.get("ok") and r.get("dependents")) else 200)
 
     def _reload(h, p, q):
         pid = _arg(h, q, p, "id")
         if not pid:
             return _json(h, {"ok": False, "error": "id required"})
-        ctx.plugin.disable(pid)
+        # 【扩展生态 2026-12-05 bravo】热换通道用 force=True 强禁：保住改造前「直接拔出」
+        # 原语义（依赖方在重装期短暂 missing-dep 是既有行为）；若不强制，会被新的依赖
+        # 影响面守卫拦截，破坏 reload。
+        ctx.plugin.disable(pid, force=True)
         _json(h, ctx.plugin.enable(pid))
 
     def _impl(h, p, q):
@@ -159,6 +184,24 @@ def _register_routes(ctx, route_get, route_post, _guard):
     route_post("/api/plugin-manager/set-implementation")(_guard(_impl))
     route_post("/api/plugin-manager/config")(_guard(_config))
     route_post("/api/plugin-manager/tool-call")(_guard(_toolcall))
+    # 【扩展生态 2026-12-05 bravo】启停审计与依赖影响面只读口（管理面，X-Plugin-Token 守卫）：
+    #   GET /api/plugin-manager/audit?limit=50    -> 最近启停审计记录（环形缓冲，最多200条）
+    #   GET /api/plugin-manager/dependents?id=xxx -> 硬依赖该插件的 enabled 插件清单（禁用前影响预览）
+    def _audit(h, p, q):
+        try:
+            _limit = int(_arg(h, q, p, "limit", 50) or 50)
+        except (TypeError, ValueError):
+            _limit = 50
+        _json(h, {"ok": True, "records": ctx._kernel.audit_recent(_limit)})
+
+    def _dependents(h, p, q):
+        pid = _arg(h, q, p, "id")
+        if not pid:
+            return _json(h, {"ok": False, "error": "id required"})
+        _json(h, {"ok": True, "dependents": ctx._kernel.dependents_of(pid)})
+
+    route_get("/api/plugin-manager/audit")(_guard(_audit))
+    route_get("/api/plugin-manager/dependents")(_guard(_dependents))
     # S7 UI 挂载声明（公开只读：仅声明，不含代码内容）
     route_get("/api/plugin-manager/ui-mounts")(
         lambda h, p, q: _json(h, {"ok": True, "ui_mounts": ctx._kernel.ui_mounts}))

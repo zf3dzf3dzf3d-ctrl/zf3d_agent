@@ -162,6 +162,13 @@ function _dlgFallbackPrompt(msg, val){
     }
 
     // ---------- WebSocket 连接 ----------
+    // 【fix2#97】信令主机合法性校验：IPv4 点分十进制 / [IPv6] 括号字面量 / 域名标签（字母数字连字符），
+    // ≤253 字符，禁空白与 URL 特殊字符（含冒号——端口恒走 WSPORT，不接受主机自带端口）
+    function _validWsHost(h) {
+        if (typeof h !== 'string' || !h || h.length > 253) return false;
+        if (/[<>"'\s\/\\%@?=&:+#]/.test(h)) return false;
+        return /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]{2,45}\]|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?)$/i.test(h);
+    }
     function wsUrl() {
         var loc = window.location;
         // 信令服务器地址覆盖：?wshost=IP或域名 优先，其次 localStorage 记忆，最后默认本机
@@ -172,11 +179,17 @@ function _dlgFallbackPrompt(msg, val){
             if (qh === 'clear') {
                 try { localStorage.removeItem('zf_remote_ws_host'); } catch (e) {}
             } else if (qh) {
-                host = qh;
-                try { localStorage.setItem('zf_remote_ws_host', qh); } catch (e) {}
+                // 【fix2#97】拒绝任意值直拼与持久化：不合法主机一律忽略并告警（诱导链接劫持信令的口子封死）
+                if (_validWsHost(qh)) {
+                    host = qh;
+                    try { localStorage.setItem('zf_remote_ws_host', qh); } catch (e) {}
+                } else {
+                    log('?wshost= 值不合法，已忽略（仅允许 IP/[IPv6]/域名，不含端口与特殊字符）');
+                }
             } else {
                 var saved = localStorage.getItem('zf_remote_ws_host');
-                if (saved) host = saved;
+                // 【fix2#97】localStorage 记忆同样过校验（防历史脏值/被其他页面写入的非法值）
+                if (saved && _validWsHost(saved)) host = saved;
             }
         } catch (e) {}
         // https 页面必须用 wss，否则浏览器拦截混合内容
@@ -203,7 +216,7 @@ function _dlgFallbackPrompt(msg, val){
             RM.wsReady = true;
             log('已连接信令服务器');
             // 注册
-            send({ t: 'register', id: RM.idHash, ver: (window.App && App.VERSION) || '5.1.2' });
+            send({ t: 'register', id: RM.idHash, ver: (window.APP_VERSION || (window.App && window.App.version) || '') });  // D8 版本统一：兜底链改真源回写值，原陈旧 5.1.2 字面量已清除
             cb && cb();
         };
         ws.onclose = function () {

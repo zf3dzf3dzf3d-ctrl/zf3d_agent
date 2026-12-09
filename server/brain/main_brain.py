@@ -96,7 +96,7 @@ def _load_interval(base):
             d = json.load(f)
         v = int(d.get('interval') or BRAIN_INTERVAL_DEFAULT)
         _interval = max(BRAIN_INTERVAL_MIN, min(BRAIN_INTERVAL_MAX, v))
-    except Exception:
+    except (OSError, ValueError, TypeError, AttributeError):
         _interval = BRAIN_INTERVAL_DEFAULT
     return _interval
 
@@ -105,7 +105,7 @@ def _save_interval(base):
     try:
         with open(os.path.join(_dir(base), 'config.json'), 'w', encoding='utf-8') as f:
             json.dump({'interval': _interval}, f, ensure_ascii=False)
-    except Exception:
+    except (OSError, TypeError, ValueError):
         logging.debug("swallow", exc_info=True)
 
 # ============================ 落盘 ============================
@@ -209,10 +209,10 @@ def _is_zf_trash_proc(p):
                 if cmdline == curcl and p.create_time() < (cur.create_time() - 60):
                     return True
                 return False
-            except Exception:
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 return False
         return True
-    except Exception:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return False
 
 
@@ -221,7 +221,7 @@ def _collect_cpu(base):
     global _cpu_last, _cpu_val, _cpu_high_streak
     try:
         import psutil
-    except Exception:
+    except ImportError:
         return
     now = time.time()
     try:
@@ -229,7 +229,7 @@ def _collect_cpu(base):
             return
         _cpu_val = psutil.cpu_percent(interval=None)
         _cpu_last = now
-    except Exception:
+    except (OSError, AttributeError):
         return
     if _cpu_val < CPU_HIGH:
         _cpu_high_streak = 0
@@ -248,7 +248,7 @@ def _collect_cpu(base):
                 p.kill()
                 _push_event('cpu_kill', 'warn',
                             '已杀死朱峰智能体遗留垃圾进程 PID=%d（CPU 高负载处置）：%s' % (p.pid, cl), base)
-    except Exception:
+    except (OSError, AttributeError, ValueError):
         logging.debug("swallow", exc_info=True)
 
 
@@ -285,7 +285,7 @@ def _check_proc_cpu(base):
                     top.append((pct, p.pid, p.info.get('name') or '?'))
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-    except Exception:
+    except (OSError, AttributeError, ValueError):
         return
     # 清理已退出进程的缓存
     if len(_proc_cpu_last) > 500:
@@ -369,12 +369,12 @@ def _check_proc_handles_threads(base):
                 if th > THREAD_HIGH or hd > HANDLE_HIGH:
                     try:
                         cpu = p.cpu_percent(interval=None)
-                    except Exception:
+                    except (OSError, AttributeError):
                         cpu = 0.0
                     alerts.append((p.info.get('name') or '?', p.pid, th, hd, cpu))
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-    except Exception:
+    except (OSError, AttributeError, ValueError):
         return
     # 清理已退出进程的缓存
     live = {a[1] for a in alerts}
@@ -401,7 +401,7 @@ def _check_proc_handles_threads(base):
             if _auto_handle_leak(name, pid, th, hd, base):
                 _proc_ht_streak[pid] = 0   # 处置后重置观察期
                 _proc_ht_handled.add(pid)
-        except Exception:
+        except (OSError, AttributeError, ValueError):
             logging.debug("swallow", exc_info=True)
 
 
@@ -411,7 +411,7 @@ def _collect(base):
     _collect_cpu(base)
     try:
         _check_proc_cpu(base)
-    except Exception:
+    except (OSError, RuntimeError):
         logging.debug("swallow", exc_info=True)
     try:
         _check_proc_handles_threads(base)
@@ -444,7 +444,7 @@ def _collect(base):
             for p in glob.glob(os.path.join(trash_notes, '*')):
                 if os.path.isfile(p) and os.path.getmtime(p) > cutoff:
                     _push_event('trash', 'warn', '垃圾箱新记录：%s' % os.path.basename(p), base)
-    except Exception:
+    except (OSError, ValueError):
         logging.debug("swallow", exc_info=True)
     # 3. 闸门车道状态（内存直读，不占车道）
     try:
@@ -458,7 +458,7 @@ def _collect(base):
         queued = int(snap.get('queue_len') or 0)
         if queued >= 6:
             _push_event('gate', 'warn', '闸门排队积压：%d 个请求排队（%d 车道）' % (queued, len(lanes)), base)
-    except Exception:
+    except (AttributeError, TypeError, ValueError, KeyError, OSError):
         logging.debug("swallow", exc_info=True)
     # 5. 对话健康监控：卡死的对话 + 长时间挂起/排队的请求
     try:
@@ -482,7 +482,7 @@ def _collect(base):
                                 _recovered[tk] = time.time()
                             _push_event('chat_health', 'error',
                                         '已自动强制回收卡死请求：%s（ticket=%s）' % (box, tk), base)
-                    except Exception:
+                    except (TypeError, ValueError, KeyError, AttributeError, OSError):
                         logging.debug("swallow", exc_info=True)
             elif st == 'queued' and (it.get('wait_now') or 0) > 120:
                 _push_event('chat_health', 'warn',
@@ -516,7 +516,7 @@ def _collect(base):
                                   str(_b.get('last_fail_err') or _b.get('last_error') or _b.get('error') or '未见记录')[:200],
                                   (time.strftime('%H:%M:%S', time.localtime(_b['last_fail_ts']))
                                    if _b.get('last_fail_ts') else '未知')))
-            except Exception:
+            except (TypeError, ValueError, KeyError, OSError):
                 logging.debug("swallow", exc_info=True)
             _push_event('chat_health', 'error',
                         ('检测到 %d 次新的对话请求失败（累计失败 %d）' % (fails - last_fail, fails))
@@ -592,7 +592,7 @@ def _collect(base):
                             '连续 %d 个周期出现新失败（本轮 %d 次）：建议主脑直接修复——probe 上游模型可用性、临时禁用失败率最高的模型箱、或切换备用 lane。' % (_consec, _new_fails), base)
             with _lock:
                 _state['_last_fail_count'] = fails
-    except Exception:
+    except (OSError, TypeError, ValueError, KeyError):
         logging.debug("swallow", exc_info=True)
     # 6. 对话沉默检测：sessions 表有活跃会话但 chat_history 长时间无新消息且车道在忙
     try:
@@ -785,6 +785,17 @@ def _call_llm(base, messages, max_tokens=600, temperature=0.4, tools=None):
                         logging.debug("swallow", exc_info=True)
             except Exception as _zf_e:
                 log.info('[main_brain._call_llm] relay header inject failed: %r' % _zf_e)
+        # 【出域代理 Phase 3 2026-12-05】主脑模型出网前置闸（急停/策略/敏感扫描；
+        # 传输保持 no-proxy 原生，异常口径 URLError 不变）
+        try:
+            import util_http as _uh
+            _why = _uh.gate(getattr(req, 'full_url', ''), actor='main_brain', channel='llm')
+            if _why:
+                raise urllib.error.URLError('egress blocked: %s' % _why)
+        except urllib.error.URLError:
+            raise
+        except ImportError:
+            pass
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
             with opener.open(req, timeout=60) as resp:
@@ -879,6 +890,22 @@ def _tool_read(base, args):
     ap = _safe_path(base, args.get('path'))
     if not ap or not os.path.isfile(ap):
         return '错误：文件不存在或路径越界：%s' % args.get('path')
+    # 【P0-5 安全接线 2026-12-04】主脑通道此前只有根内收敛（_safe_path），而 private/
+    # 就在 base 之内——读工具可直读对话库、port.json auth_token 等明文（与 coding 通道
+    # 读工具口径对齐）。守卫异常按授权类 fail-closed 拒绝（AGENTS.md 2a），不降级放行。
+    try:
+        from tools.coding.backend import _private_guard as _pv_r
+        if _pv_r.is_private(ap):
+            return '错误：私有目录对读取工具是禁区（%s）。查看模型配置走掩码接口，' \
+                   '记忆类走专用通道。' % args.get('path')
+    except Exception as _e:
+        return '错误：私有目录守卫不可用，fail-closed 拒绝读取: %r' % (_e,)
+    try:
+        from security import is_blocked_system_path as _bsp_r
+        if _bsp_r(ap, for_write=False):
+            return '错误：系统目录禁止读取：%s' % args.get('path')
+    except Exception as _e:
+        return '错误：路径守卫不可用，fail-closed 拒绝读取: %r' % (_e,)
     with io.open(ap, 'r', encoding='utf-8', errors='replace') as f:
         return f.read(8000)
 
@@ -887,6 +914,28 @@ def _tool_write(base, args):
     ap = _safe_path(base, args.get('path'))
     if not ap:
         return '错误：路径越界或为空'
+    # 【P0-5 安全接线 2026-12-04】主脑写通道此前可覆盖只读执法清单内文件、可写 private/
+    # （_safe_path 只防越出项目根，私目录在根内）。补 coding 通道同款闸链，守卫异常
+    # fail-closed（AGENTS.md 2a）：
+    try:
+        from security import is_blocked_system_path as _bsp_w
+        if _bsp_w(ap, for_write=True):
+            return '错误：系统目录禁止写入：%s' % args.get('path')
+    except Exception as _e:
+        return '错误：路径守卫不可用，fail-closed 拒绝写入: %r' % (_e,)
+    try:
+        from tools.coding.backend import _private_guard as _pv_w
+        if _pv_w.is_private(ap):
+            return '错误：私有目录对写工具是禁区（%s）。记忆/日志落私有目录请走各自专用通道。' % args.get('path')
+    except Exception as _e:
+        return '错误：私有目录守卫不可用，fail-closed 拒绝写入: %r' % (_e,)
+    try:
+        from tools.coding.backend import _file_protect as _fprot_w
+        _ok_w, _err_w = _fprot_w.check_write(ap)
+        if not _ok_w:
+            return '错误：文件保护拒绝写入：%s' % _err_w
+    except Exception as _e:
+        return '错误：文件保护闸不可用，fail-closed 拒绝写入: %r' % (_e,)
     # 黑板写前检查：防多智能体并发写同一文件冲突
     try:
         from engines.common import project_blackboard as _pbb
@@ -931,18 +980,23 @@ def _tool_console(base, args):
 
 
 def _tool_shell(base, args):
-    """run_code 执行：shell=True 在本模块内【仅此处出现】（后续命令审计唯一挂点）。"""
+    """run_code 执行：本模块内 shell=True 仅此处（run_code 命令审计挂点）。
+    声明修正（2026-12-02 锐评）：全仓还有 server/swarm_gates.py:19 机器闸 _sp.run(cmd, shell=True)，
+    其命令来自配置 machine_gate.commands（非用户直接输入），但命令审计若只盯本处会漏审，特此更正。"""
     code = str(args.get('code') or '').strip()
     if not code:
         return '错误：命令为空'
-    # 路径守卫：拦截对运行环境/项目外的写、删、移动（P0 防线，异常放行不影响主流程）
+    # 路径守卫：拦截对运行环境/项目外的写、删、移动（P0 防线）。
+    # 【P0-5 安全接线 2026-12-04】原「异常放行不影响主流程」为 fail-open：守卫损坏时
+    # 本通道可对项目内任意路径写删（含 server/private/KILL_SWITCH，guard_run_code 对
+    # 项目根内一律放行）。授权类检查按 AGENTS.md 2a 收紧为 fail-closed。
     try:
         from path_guard import guard_run_code
         _allow, _msg = guard_run_code(code, base)
         if not _allow:
             return _msg
-    except Exception:
-        logging.debug("swallow", exc_info=True)
+    except Exception as _e:
+        return '错误：路径守卫不可用，fail-closed 拒绝执行: %r' % (_e,)
     # 防刷熔断：拦截无业务含义的重复占位命令（异常放行不影响主流程）
     try:
         from echo_breaker import check_echo_loop
@@ -976,6 +1030,15 @@ def _tool_shell(base, args):
 def _tool_search_files(base, args):
     kw = str(args.get('keyword') or '')
     root = _safe_path(base, args.get('path') or 'server') or base
+    # 【P0-5 安全接线 2026-12-04】搜索根补私目录闸：原 walk 只按目录名排除 'private'，
+    # 但 args.path 直接指向 private/ 内部时 root 本身就是私目录，过滤形同虚设。
+    # is_private 用 realpath 比较，联接/链接指向私目录同样拦住。
+    try:
+        from tools.coding.backend import _private_guard as _pv_s
+        if _pv_s.is_private(root):
+            return '错误：私有目录对检索工具是禁区（%s）。' % args.get('path')
+    except Exception as _e:
+        return '错误：私有目录守卫不可用，fail-closed 拒绝检索: %r' % (_e,)
     hits = []
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in ('.git', 'node_modules', '__pycache__', 'private')]
@@ -1024,6 +1087,16 @@ def _brain_tool_exec_inner(base, name, args):
                 return _wx(name, args)
             except Exception as _we:
                 return '错误：工作台工具加载失败 %s' % _we
+        # 【2026-12-06 缺陷攻坚战 alpha】语义检索主力接线（search_memory 工具）
+        if name == 'search_memory':
+            try:
+                from engines.common.vector_memory import search_memory as _sm
+                import json as _json
+                return _json.dumps(
+                    _sm(str(args.get('query') or ''), args.get('top_k')),
+                    ensure_ascii=False)[:8000]
+            except Exception as _se:
+                return '错误：语义检索工具加载失败 %s' % _se
         return '错误：未知工具 %s' % name
     except Exception as e:
         return '工具执行异常：%s' % e

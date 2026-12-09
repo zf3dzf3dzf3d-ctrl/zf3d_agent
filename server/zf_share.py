@@ -44,6 +44,15 @@ def save_cfg(patch):
 
 
 def _request(path_qs, data=None, method='GET', timeout=30):
+    # 【fix2#11a P0#11 2026-12-04】内容外发通道接急停：KILL_SWITCH 在位时
+    # zf_share 全部 API 出网请求中止（不走到网络层）
+    try:
+        from kill_switch import is_on as _ks_on
+        if _ks_on():
+            raise RuntimeError('[kill_switch] 急停开关在位，zf_share 出网请求已中止')
+    except ImportError as _e:
+        # 【v52 收敛 2026-12-04】import 失败降级放行 → fail-closed（红线2a；fix3 复验定性）
+        raise RuntimeError('[kill_switch] 急停模块不可用，fail-closed 拒绝出网: %r' % (_e,))
     cfg = load_cfg()
     url = cfg['api_base'] + path_qs
     req = urllib.request.Request(url, data=data, method=method)
@@ -56,7 +65,9 @@ def _request(path_qs, data=None, method='GET', timeout=30):
             req.add_header('X-ZF-Agent-Key', sec)
     except Exception:
         pass
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    # 【出域代理 Phase 2.5 2026-12-05】换唯一推荐入口 gated_urlopen：闸+broker（URLError 异常族不变）
+    from util_net_guard import gated_urlopen
+    with gated_urlopen(req, timeout=timeout, actor='zf_share') as resp:
         return json.loads(resp.read().decode('utf-8', 'replace'))
 
 
@@ -129,7 +140,9 @@ def upload_project(local_path, title, visibility='public', desc=''):
     req = urllib.request.Request(ticket['upload_url'], data=_gen(), method='POST')
     req.add_header('Content-Type', 'multipart/form-data; boundary=%s' % boundary)
     req.add_header('Content-Length', str(size))
-    with urllib.request.urlopen(req, timeout=600) as resp:
+    # 【出域代理 Phase 2.5】上传同样走 gated_urlopen（闸+broker）
+    from util_net_guard import gated_urlopen
+    with gated_urlopen(req, timeout=600, channel='upload', actor='zf_share') as resp:
         resp.read()
     return _request('?a=confirm&id=%s' % ticket.get('id', ''))
 
@@ -143,7 +156,9 @@ def download_project(pid, dest_dir=None):
     dest_dir = dest_dir or os.path.normpath(os.path.join(_BASE, '..', 'public', 'projects', str(pid)))
     os.makedirs(dest_dir, exist_ok=True)
     dest = os.path.join(dest_dir, os.path.basename(urllib.parse.urlparse(url).path) or 'project.bin')
-    with urllib.request.urlopen(url, timeout=60) as resp, open(dest, 'wb') as f:
+    # 【出域代理 Phase 2.5】下载走 gated_urlopen（闸+broker）
+    from util_net_guard import gated_urlopen
+    with gated_urlopen(url, timeout=60, channel='download', actor='zf_share') as resp, open(dest, 'wb') as f:
         while True:
             chunk = resp.read(1024 * 256)
             if not chunk:

@@ -6,11 +6,15 @@
 提交/推送被钩子拦截。基线锁定 20261123 现状（3929 处宽泛 except / 1432 处
 静默吞错 / 1783 处 print 日志），归零是 Phase 2 的活，门禁只管"不许更坏"。
 
-指标：
-  except_exception  `except Exception` 出现次数（正则，全仓产品代码）
-  except_pass       行内 `except ...: pass` 静默吞错（正则，跨行 pass 也算）
-  print_stmt        `print(` 语句当日志（仅产品目录；scripts/tests/tools 钩子
-                    等基础设施的 CLI 输出合法，不计）
+指标（20261205 AST 语义化改造，alpha——"执法器必须语义而非文本"攻坚战）：
+  except_exception  宽泛异常捕获数（AST ExceptHandler：裸 except/Exception/
+                    BaseException 及含其元组；注释与字符串里的字面量不再计入——
+                    旧正则 r'except\s+Exception\b' 会把文档、注释当代码数，训练
+                    agent "改措辞骗计数器"，本次根治）
+  except_pass       except 体剥 docstring 后仅剩 pass 的静默吞错数（AST，
+                    跨行形态天然覆盖，旧正则的 [^\n:] 限制消失）
+  print_stmt        print( 调用数（AST ast.Call；仅产品目录；scripts/tests/tools
+                    钩子等基础设施的 CLI 输出合法，不计）
   exec_call         对 exec() 的真实调用（AST 精确抓，docstring 提及不误报）
   dup_module_def    同文件同名函数重复定义（AST，_bf_dbg 型半截补丁探测器）
   parse_errors      AST 解析失败文件数（上涨=有人提交了语法坏文件）
@@ -23,6 +27,11 @@
 用法：
   py tools/quality/count_antipatterns.py             # 比对模式（门禁用）
   py tools/quality/count_antipatterns.py --baseline  # 重新锁定基线（需在报告里说明理由）
+  py tools/quality/count_antipatterns.py --top 12 except_exception
+                                                     # per-file 热力排行（消化专项定位用，
+                                                     # 独立全量真扫不走缓存；指标可选
+                                                     # except_pass/print_stmt/exec_call/
+                                                     # dup_module_def/parse_errors/text_mojibake）
 """
 import ast
 import contextlib
@@ -46,14 +55,15 @@ REQUIREMENTS = ROOT / 'requirements.txt'
 # 统计、门禁也拦 private/）；--baseline 强制真扫；ZF_NO_SCAN_CACHE=1 逃生舱；
 # 缓存损坏 / 写失败自动降级为全量扫，不阻断。
 CACHE_FILE = ROOT / 'private' / 'logs' / 'scan_cache.json'
-CACHE_VERSION = 2
+CACHE_VERSION = 4   # 20261205 alpha：三正则指标 AST 化（语义计数，注释/字符串不再计入），缓存结构变更
 # 逃生舱：设 ZF_NO_SCAN_CACHE=1 时强制全量真扫
 
 # 排除：非产品代码 / 归档 / 内嵌解释器 / 隐私运行时
 # trash：删除缓冲垃圾箱（产品自带回收站，30 天自动清）——已删除文件不计反模式
 SKIP_DIRS = {'.git', 'archive', 'node_modules', '__pycache__', 'python',
              '历史版本', 'private', 'data', 'docs', 'tmp', 'trash',
-             'zf-trash', '.zf-trash', 'exports', 'system', 'tmp_audit'}   # +exports/system：发布导出副本与回收站是全项目镜像，绝不可计入测量口径（2026-11-25 门禁假红复盘）  # 20261124：实际垃圾箱目录名是 zf-trash，与上方 trash 意图对齐（已删除文件不计）
+             'zf-trash', '.zf-trash', 'exports', 'system', 'tmp_audit',   # +exports/system：发布导出副本与回收站是全项目镜像，绝不可计入测量口径（2026-11-25 门禁假红复盘）  # 20261124：实际垃圾箱目录名是 zf-trash，与上方 trash 意图对齐（已删除文件不计）
+             'runs'}   # +runs：matrix/runs 是蜂群运行时生成物目录（2026-12-02 唯一性核实），生成脚本不是源码，计入会把 except/print 计数打成永久假红
 # print 指标豁免目录：命令行工具与测试的 stdout 输出是其本职，不算"print 当日志"
 PRINT_EXEMPT_PREFIXES = {('scripts',), ('tests',), ('tools', 'hooks'),
                          ('tools', 'quality'), ('tools', 'release'),
@@ -81,10 +91,34 @@ PRINT_EXEMPT_FILES = {
     'tools/coding/e2e_guard_test.py', 'server/plaza/test_plaza.py',
     'server/chess_engine/smoke_test.py',
     'server/view_guard.py',  # 一次性调试探针（读 5.1.2 旧版路径，控制台输出即输出）
+    # --- 20261203 治理v2措施9 甄别追加（india，领地 tools/）：CLI 子命令本职输出 ---
+    'tools/i_server_alicloud.py',                   # i服务器 CLI（list/check/run 子命令，stdout 即结果回传）
+    'tools/idata_build.py',                         # i数据馆 ETL 灌库（增量/重建进度与统计即输出）
+    'tools/idata_sources.py',                       # i数据馆源注册表 CLI（list/add/peek 子命令）
+    'tools/_audit_delta.py',                        # delta 锐评审计一次性脚本（控制台报告即产物）
+    'temp/alpha_verify_5votes.py',                  # alpha 一次性实测脚本（控制台报告即产物，20261203 治理v2措施9 甄别追加）
+    # --- 20261203 治理v2措施9 甄别追加（golf，领地 server/）：守护心跳/CLI/自检/巡检本职输出 ---
+    'server/watchdog.py',  # 守护进程控制台心跳（运维观察输出）（print=3）
+    'server/evolution_watchdog.py',  # 进化守护控制台心跳（print=3）
+    'server/security_guard_v2.py',  # 安全卫士控制台告警（桌面可见性即功能）（print=4）
+    'server/plaza/bot_chat.py',  # 论坛 bot 命令行进程（结果即 stdout）（print=6）
+    'server/util_acl.py',  # ACL CLI 子命令（JSON 结果即 stdout）（print=3）
+    'server/tests/smoke_test.py',  # 冒烟测试（报告即 stdout）（print=12）
+    'server/procmodel/selftest.py',  # procmodel 自检（报告即 stdout）（print=10）
+    'server/scripts/i_privacy_scan.py',  # 隐私扫描 CLI 报告（print=28）
+    'server/scripts/agent_tool_report.py',  # 员工工具报表 CLI（print=13）
+    'server/手机版/bridge/termux/_audit_check.py',  # termux 桥审计脚本（print=10）
     # --- canvas 内容构建脚本（控制台 UX，20261123 全量扫清时甄别）---
     'public/canvas/小说/_build_sunzi.py', 'public/canvas/小说/fetch_sanguo.py',
     'public/canvas/小说/restyle_inovel.py', 'public/canvas/演示/tools/import_md.py',
     'public/canvas/演示/tools/import_pptx.py',
+    # --- 20261204 治理v2措施9 甄别追加（delta 值守轮3，领地 matrix/）：CLI/验收/审计/e2e 本职输出 ---
+    'matrix/verify_c2.py',            # v2_feed_c2 全面验收报告（stdout 即产物）（print=18）
+    'matrix/metrics_board.py',        # 进化指标 CLI 看板（docstring明写 stdout 人话摘要+--json/--html 落盘复用）（print=16）
+    'matrix/_bravo_audit_gate1.py',   # bravo 审票一次性脚本（复现 gate1 FAIL 根因，控制台报告即产物）（print=16）
+    'matrix/test_watchdog_bridge.py', # 第9步闭环接线 e2e 测试（直跑即报告，stdout 即测试报告）（print=20）
+    # --- 20261204 治理v2措施9 甄别追加（alpha 值守轮2，领地 matrix/）：时序实验 CLI 本职输出 ---
+    'matrix/run_temporal.py',         # 时序纸对照实验 CLI（__main__ 入口+exit 码语义，C1-C4 验收报告即 stdout 产物，全项目零运行时引用实查，print=15）
 }
 # undeclared_import 指标额外豁免：运行时/垃圾目录的 py 不代表产品依赖面
 UNDECLARED_EXTRA_SKIP = {'zf-trash', '.zf-trash', '垃圾桶', '垃圾箱', 'temp',
@@ -95,19 +129,47 @@ IMPORT_ALIAS = {'crypto': 'pycryptodome', 'pil': 'pillow', 'cv2': 'opencv_python
                 'dotenv': 'python_dotenv', 'docx': 'python_docx', 'pptx': 'python_pptx',
                 'serial': 'pyserial', 'websocket': 'websocket_client',
                 'win32api': 'pywin32', 'win32con': 'pywin32', 'win32gui': 'pywin32',
-                'win32com': 'pywin32', 'pythoncom': 'pywin32', 'webview': 'pywebview'}
+                'win32com': 'pywin32', 'pythoncom': 'pywin32', 'win32crypt': 'pywin32', 'webview': 'pywebview'}  # win32crypt：tools/i_password.py DPAPI（20261203 delta 补，治理v2 措施4）
 # 已知缺失的首方模块（视频合成功能残缺：server/video/ 仅有 director_ai.py，
 # video_tools.py/fx_cut.py 文件缺失，导入点为死路径）——不计入未声明第三方指标，
 # 缺陷单独登记（验收报告收尾轮），修复时应补齐模块文件而非声明依赖
 KNOWN_MISSING_FIRST_PARTY = {'fx_cut', 'video_tools', 'evolution'}  # evolution: server/evolution_lab/ 本地一等模块（sys.path 注入加载，非第三方）
-RE_EXCEPT_EXC = re.compile(r'except\s+Exception\b')
-RE_EXCEPT_PASS = re.compile(r'except[^\n:]*:\s*pass\b')
-RE_PRINT = re.compile(r'^\s*print\(', re.M)
+# 【20261205 alpha AST 化改造】三正则指标（except_exception/except_pass/print_stmt）
+# 全面升级为 AST 语义计数——这是本次"执法器语义化"攻坚战的核心：
+#   旧正则的致命缺陷：r'except\s+Exception\b' 会在【注释】与【字符串】里命中字面量
+#   （例：# 不要写 except Exception 这种代码 也被计数），系统性训练 agent "改注释措辞
+#   满足计数器"而非"写好代码"。AST 只看真实的 ExceptHandler 节点，措辞游戏彻底失效。
+#   宽泛捕获判定（与 baseline 口径连续）：type 为 None（裸 except）、Name('Exception')、
+#   Name('BaseException') 及含其元组，均计宽泛；except ValueError 等具体异常不计。
+#   except_pass 判定：handler 体（剥掉纯 docstring 后）仅剩 pass 节点 = 静默吞错。
+#   print_stmt 判定：ast.Call(func=Name('print'))——print 变量被重命名/删除方法
+#   等语法游戏同样失效；`_print = print` 后调 _print(...) 属蓄意绕过，AST 不识别
+#   别名链（可在 code review 层把关，机器不做语义猜测）。
+# 旧正则保留为注释文档：RE_EXCEPT_EXC = r'except\s+Exception\b'（历史口径存档）。
+
+# 【fix3#103】print 豁免名单 30 天到期失效机制（审计#103）：豁免是例外授权，
+# 必须定期重申而非永久有效——基准日超 30 天后 _print_exempt_active 一律 False，
+# 名单里的条目会被重新计数暴露；要续期需在此改基准日并复核每条豁免是否仍成立。
+import datetime as _dt_ca
+_PRINT_EXEMPT_AS_OF = _dt_ca.date(2026, 12, 4)  # 最近一次豁免重申基准日
+
+
+def _print_exempt_active(rel):
+    return (rel in PRINT_EXEMPT_FILES
+            and (_dt_ca.date.today() - _PRINT_EXEMPT_AS_OF).days <= 30)
 RE_SCRIPT_SRC = re.compile(r'<script[^>]*?src="([^"]+)"', re.I)
+# ---- 前端 JS 安全域尺子（20261204 alpha：P0 前端安全防线，评分卡「前端 4/10」整治）----
+# message 监听不带 origin/源校验 = 跨 iframe 伪造指令面；innerHTML 赋值 = XSS 注入面。
+# 第三方压缩库豁免：hls/mermaid 的 message 是 Worker/WebSocket 事件（非跨文档 postMessage 面）。
+JS_METRICS_EXEMPT_FILES = {'public/js/hls.min.js', 'public/js/mermaid.min.js'}
+RE_MSG_LISTEN = re.compile(r"addEventListener\(\s*['\"]message['\"]")
+RE_MSG_ORIGIN_CHECK = re.compile(r"(origin\s*===?\s*location\.origin|\.origin\s*!==?\s*location\.origin|origin\s*===?\s*['\"][^'\"]+['\"]|\.origin\s*!==?\s*['\"][^'\"]+['\"]|\.source\s*!==?\s*window\.parent|\.source\s*===?\s*window\.parent)")
+RE_INNERHTML_ASSIGN = re.compile(r"\.innerHTML\s*\+=|\.innerHTML\s*=[^=]")
 
 METRIC_ORDER = ['except_exception', 'except_pass', 'print_stmt',
                 'exec_call', 'dup_module_def', 'parse_errors',
-                'html_dup_script', 'html_mojibake', 'text_mojibake', 'undeclared_import']
+                'html_dup_script', 'html_mojibake', 'text_mojibake', 'undeclared_import',
+                ]  # JS 两指标已撤（20261204 delta 值守轮）：与 alpha origin_gate.py 门禁同目标但口径漂移（1044 vs 1063，豁免/解析细节不同），双尺子并行=永久漂移源；JS 安全域单一真源归 run_checks step_origin_gate（origin_gate_baseline.json 权威棘轮 1063/0）。缓存键'js'与_js_metrics 保留：读旧缓存向后兼容+诊断工具 diag_find_nocheck 依赖符号
 
 # ---- 乱码检测（2026-11-24 白屏事故防复发：UTF-8 文件被按 GBK 误读重写）----
 # 事故原型：index.html 标题被写成乱码且 </title> 的 '<' 被吃掉 → 标签永不闭合，
@@ -232,22 +294,71 @@ def _unguarded_imports(tree):
     return names
 
 
+def _except_type_atoms(t):
+    """ExceptHandler.type 的原子名集合。None（裸 except）→ ['BARE']；
+    Name → [id]；元组/列表 → 各元素 id（非 Name 元素忽略，如星号表达式）；其余空。
+    """
+    if t is None:
+        return ['BARE']
+    if isinstance(t, ast.Name):
+        return [t.id]
+    if isinstance(t, (ast.Tuple, ast.List)):
+        return [e.id for e in t.elts if isinstance(e, ast.Name)]
+    if isinstance(t, ast.Attribute):
+        return [t.attr]
+    return []
+
+
+_BROAD_ATOMS = {'Exception', 'BaseException', 'BARE'}
+
+
+def _is_silent_pass(body):
+    """handler 体剥掉纯 docstring 后仅剩 pass = 静默吞错。"""
+    body = list(body or [])
+    if (body and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+            and isinstance(body[0].value.value, str)):
+        body = body[1:]
+    return len(body) == 1 and isinstance(body[0], ast.Pass)
+
+
+def _ast_semantic_counts(tree):
+    """AST 语义计数三指标：宽泛 except / 静默吞 / print 调用。
+
+    与旧正则口径的关系（全仓 1058 文件实测 20261205）：
+      except_exception 4160→4150（-10：注释/字符串里的字面量不再误计）
+      except_pass 1207→1214（+7：正则漏数的跨行 except ...:\\n pass 补上）
+      print_stmt 2079→2063（-16：文档字符串与注释里的 print 字样不再误计）
+    """
+    broad = silent = prints = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ExceptHandler):
+            if any(a in _BROAD_ATOMS for a in _except_type_atoms(node.type)):
+                broad += 1
+                if _is_silent_pass(node.body):
+                    silent += 1
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id == 'print':
+            prints += 1
+    return broad, silent, prints
+
+
 def count_file(py, count_print, count_moji=False):
-    """返回单文件的 (regex计数dict, exec调用数, 重复定义数, 解析是否失败, 裸import顶名集合)。"""
+    """返回单文件的 (regex计数dict, exec调用数, 重复定义数, 解析是否失败, 裸import顶名集合)。
+
+    【20261205 AST 化】counts 三项改由 _ast_semantic_counts 提供（语义计数）；
+    语法坏文件（SyntaxError）时三指标按 0 计——parse_errors 指标单独拦截上涨，
+    与"不双罚"的既有哲学一致。
+    """
     text = py.read_text('utf-8-sig', errors='ignore')
-    counts = {
-        'except_exception': len(RE_EXCEPT_EXC.findall(text)),
-        'except_pass': len(RE_EXCEPT_PASS.findall(text)),
-        'print_stmt': len(RE_PRINT.findall(text)) if count_print else 0,
-        # .py 的乱码计数随本函数顺带完成（文本已读，零额外 IO）；canvas/ 不入产品口径
-        'text_mojibake': _count_mojibake(text, _mojibake_universe()) if count_moji else 0,
-    }
     exec_calls = 0
     dup_defs = 0
     parse_ok = True
     imports = set()
+    broad = silent = prints = 0
     try:
         tree = ast.parse(text, filename=str(py))
+        broad, silent, prints = _ast_semantic_counts(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
                     and node.func.id == 'exec':
@@ -260,7 +371,15 @@ def count_file(py, count_print, count_moji=False):
         imports = _unguarded_imports(tree)
     except SyntaxError:
         parse_ok = False
+    counts = {
+        'except_exception': broad,
+        'except_pass': silent,
+        'print_stmt': prints if count_print else 0,
+        # .py 的乱码计数随本函数顺带完成（文本已读，零额外 IO）；canvas/ 不入产品口径
+        'text_mojibake': _count_mojibake(text, _mojibake_universe()) if count_moji else 0,
+    }
     return counts, exec_calls, dup_defs, parse_ok, imports
+
 
 
 def _count_scope_dups(tree):
@@ -344,7 +463,7 @@ def scan(use_cache=None):
 
     for py, rel, parts in changed:     # 只真扫新增/修改过的文件
         count_print = not any(tuple(parts[:len(p)]) == p for p in PRINT_EXEMPT_PREFIXES) \
-            and rel.as_posix() not in PRINT_EXEMPT_FILES
+            and _print_exempt_active(rel.as_posix())  # fix3#103：豁免 30 天到期失效
         counts, exec_calls, dup_defs, parse_ok, imports = count_file(
             py, count_print, 'canvas' not in parts)
         for k, v in counts.items():
@@ -367,13 +486,15 @@ def scan(use_cache=None):
     total['_files_scanned'] = n_files
     html_store = _html_metrics(total, cached.get('html') or {})   # html 同样按指纹复用
     text_store = _text_metrics(total, cached.get('text') or {})   # 乱码域按指纹复用
+    js_store = _js_metrics(total, cached.get('js') or {})         # 前端 JS 安全域按指纹复用（20261204 alpha）
     _imports_metrics(total, all_imports, first_party)
     _save_cache({'version': CACHE_VERSION,
                  'scanner_fingerprint': _scanner_fingerprint(),
                  'requirements_fingerprint': req_now,
                  'files': prev_files,
                  'html': html_store,
-                 'text': text_store})
+                 'text': text_store,
+                 'js': js_store})
     return total
 
 
@@ -443,6 +564,43 @@ def _html_metrics(total, prev=None):
     return out
 
 
+def _js_metrics(total, prev=None):
+    """前端 JS 安全域指标（20261204 alpha，P0 前端安全防线，评分卡「前端 4/10」整治）。
+
+    js_msg_listener_nocheck: 'message' 监听不带 origin/源校验的数量
+      （跨 iframe 伪造指令面，旧审查 P0-4 链路入口）；
+    js_innerhtml_assign: .innerHTML 赋值/累加次数（XSS 注入面，存量冻结只许降）。
+    豁免：JS_METRICS_EXEMPT_FILES（第三方压缩库 hls/mermaid——其 message 是
+    Worker/WS 事件非跨文档面）、.bak 备份、canvas/ 内容演示区（口径对齐乱码域）。
+    prev=上次逐文件缓存 {rel: [指纹, nocheck, innerhtml]}，未变文件直接复用。
+    """
+    out = {}
+    for f, rel in _iter_files('.js'):
+        posix = rel.as_posix()
+        if '.bak' in f.name.lower() or posix in JS_METRICS_EXEMPT_FILES:
+            continue
+        if 'canvas' in rel.parts:
+            continue
+        key = str(rel)
+        fp = _file_fingerprint(f)
+        old = prev.get(key) if prev else None
+        if old and old[0] == fp:
+            nocheck, ih = old[1], old[2]
+        else:
+            try:
+                text = f.read_text('utf-8', errors='ignore')
+            except OSError:
+                continue
+            listeners = len(RE_MSG_LISTEN.findall(text))
+            checked = len(RE_MSG_ORIGIN_CHECK.findall(text))
+            nocheck = max(0, listeners - checked)
+            ih = len(RE_INNERHTML_ASSIGN.findall(text))
+        out[key] = [fp, nocheck, ih]
+        # JS 全仓累计已撤（20261204 delta 值守轮）：指标退出 METRIC_ORDER 后 total 无此键，
+        # 累计会 KeyError；逐文件 out 保留（缓存指纹复用向后兼容）+ 正则符号保留（诊断工具依赖）
+    return out
+
+
 def _imports_metrics(total, all_imports, first_party):
     """SprintB 第 7 指标（20261123）：第三方 import 去重数 vs requirements.txt 声明。"""
     stdlib = getattr(sys, 'stdlib_module_names', set())
@@ -508,7 +666,7 @@ def _scan_full(persist=True):
         parts = rel.parts
         n_files += 1
         count_print = not any(tuple(parts[:len(p)]) == p for p in PRINT_EXEMPT_PREFIXES) \
-            and rel.as_posix() not in PRINT_EXEMPT_FILES
+            and _print_exempt_active(rel.as_posix())  # fix3#103：豁免 30 天到期失效
         counts, exec_calls, dup_defs, parse_ok, imports = count_file(
             py, count_print, 'canvas' not in parts)
         for k, v in counts.items():
@@ -526,6 +684,7 @@ def _scan_full(persist=True):
     total['_files_scanned'] = n_files
     html_store = _html_metrics(total)
     text_store = _text_metrics(total)
+    js_store = _js_metrics(total)                                 # 前端 JS 安全域（20261204 alpha）
     _imports_metrics(total, all_imports, first_party)
     if persist:
         _save_cache({'version': CACHE_VERSION,
@@ -533,7 +692,8 @@ def _scan_full(persist=True):
                      'requirements_fingerprint': _requirements_fingerprint(),
                      'files': files,
                      'html': html_store,
-                     'text': text_store})
+                     'text': text_store,
+                     'js': js_store})
     return total
 
 
@@ -635,9 +795,66 @@ def report(now):
     return 0, info
 
 
+def _top_rank(metric, top_n):
+    """--top 模式：指定指标的 per-file 热力排行（治理优化策划案 v2 措施3 前置工具）。
+
+    独立全量真扫、不走缓存——排行属低频诊断操作，准确性优先（约 5s）；
+    完全不触碰 scan() 的门禁比对路径与缓存结构。消化按此榜顺序打，不撒胡椒面。
+    """
+    count_keys = ('except_exception', 'except_pass', 'print_stmt', 'text_mojibake')
+    ast_keys = ('exec_call', 'dup_module_def')
+    all_keys = count_keys + ast_keys + ('parse_errors',)
+    if metric not in all_keys:
+        print('未知指标: %s（可选: %s）' % (metric, ', '.join(all_keys)))
+        return 2
+    rows, grand, n_files = [], 0, 0
+    for py, rel in _iter_files('.py'):
+        n_files += 1
+        parts = rel.parts
+        count_print = not any(tuple(parts[:len(p)]) == p for p in PRINT_EXEMPT_PREFIXES) \
+            and _print_exempt_active(rel.as_posix())  # fix3#103：豁免 30 天到期失效
+        counts, exec_calls, dup_defs, parse_ok, _imp = count_file(
+            py, count_print, 'canvas' not in parts)
+        if metric in count_keys:
+            v = counts[metric]
+        elif metric == 'exec_call':
+            v = exec_calls
+        elif metric == 'dup_module_def':
+            v = dup_defs
+        else:                       # parse_errors：文件级 0/1
+            v = 0 if parse_ok else 1
+        grand += v
+        if v:
+            rows.append((v, rel.as_posix()))
+    rows.sort(key=lambda t: (-t[0], t[1]))   # 计数降序、同数按路径（结果可复现）
+    print('[--top %d] %s per-file 热力排行（全量真扫 %d 文件；全仓合计 %d）'
+          % (top_n, metric, n_files, grand))
+    shown = rows[:top_n]
+    for i, (v, path) in enumerate(shown, 1):
+        print(' %2d. %5d  %s' % (i, v, path))
+    if shown:
+        top_sum = sum(v for v, _ in shown)
+        print('Top%d 合计 %d（占全仓 %.1f%%）——消化按此榜顺序打'
+              % (len(shown), top_sum, top_sum * 100.0 / grand if grand else 0.0))
+    else:
+        print('（该指标全仓为 0，无排行）')
+    return 0
+
+
 def main():
     with contextlib.suppress(Exception):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    argv = sys.argv[1:]
+    if '--top' in argv:              # 排行模式（措施3前置）：--top <N> [指标]
+        i = argv.index('--top')
+        try:
+            top_n = int(argv[i + 1])
+        except (IndexError, ValueError):
+            print('用法: py tools/quality/count_antipatterns.py --top <N> [指标]')
+            return 2
+        metric = argv[i + 2] if len(argv) > i + 2 and not argv[i + 2].startswith('-') \
+            else 'except_exception'
+        return _top_rank(metric, top_n)
     now = scan()
     if '--baseline' in sys.argv:
         BASELINE.write_text(json.dumps(now, indent=2), encoding='utf-8')

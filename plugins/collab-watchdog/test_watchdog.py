@@ -4,6 +4,7 @@
 用法：python\python.exe plugins\collab-watchdog\test_watchdog.py
 覆盖：①沉默超阈→只救未 done 成员 ②冷却期内不重投 ③有新活动不扰 ④TTL 过期组不救
 ⑤点卯模式活跃组也投 ⑥点卯与巡检共用冷却 ⑦点卯 TTL 过期不救 ⑧点卯零活动组也投
+⑨组活跃但成员单侧沉默→成员级救援 ⑩成员沉默未超成员级阈值不扰 ⑪成员级共用冷却
 """
 import os
 import time
@@ -36,7 +37,7 @@ def _mk_snap(last_ts):
 captured = []
 
 
-def _fake_nudge(ctx, ccc, t, cn, chat, silent, boot=False):
+def _fake_nudge(ctx, ccc, t, cn, chat, silent, boot=False, member=False):
     captured.append((t, cn, chat, int(silent), bool(boot)))
     return True
 
@@ -107,4 +108,52 @@ wd._tick(_StubCtx(), snap8, boot=True)
 assert captured == [(TID, 'sleepy', 'box_fake_1', 0, True)], 'T8 fail: %r' % captured
 print('TEST8 PASS: 点卯模式零活动组也投')
 
-print('ALL 8 TESTS PASS')
+# ⑨ 组整体活跃（A 心跳新掩盖组级判定），B 单侧沉默 30 分钟 → 成员级救援只投 B
+#    （v6.3 修复③核心场景：A 挂 review_wait 等 B 出票，B 死了组级判定永不触发）
+wd._last_nudge.clear()
+captured.clear()
+now9 = time.time()
+snap9 = {TID: {
+    'created': now9 - 7200, 'task': 'wd-member-test',
+    'members': {
+        'waiter': {'chat_id': 'box_a', 'ear': 1, 'joined': now9 - 7200,
+                   'left': None, 'status': 'working', 'done_at': None},
+        'worker': {'chat_id': 'box_b', 'ear': 1, 'joined': now9 - 7200,
+                   'left': None, 'status': 'working', 'done_at': None},
+    },
+    'say_log': [{'ts': now9, 'codename': 'waiter'}],
+    'inj_log': [],
+    'l1_log': [{'ts': now9, 'codename': 'waiter'},
+               {'ts': now9 - 1800, 'codename': 'worker'}],
+}}
+wd._tick(_StubCtx(), snap9)
+assert captured == [(TID, 'worker', 'box_b', 1800, False)], 'T9 fail: %r' % captured
+print('TEST9 PASS: 组活跃但成员单侧沉默 → 成员级救援只投 worker')
+
+# ⑩ 成员沉默 10 分钟 < 成员级阈值 15 分钟 → 不投（不误伤慢任务成员）
+wd._last_nudge.clear()
+captured.clear()
+now10 = time.time()
+snap10 = {TID: {
+    'created': now10 - 7200, 'task': 'wd-member-test',
+    'members': {
+        'waiter': {'chat_id': 'box_a', 'ear': 1, 'joined': now10 - 7200,
+                   'left': None, 'status': 'working', 'done_at': None},
+        'worker': {'chat_id': 'box_b', 'ear': 1, 'joined': now10 - 7200,
+                   'left': None, 'status': 'working', 'done_at': None},
+    },
+    'say_log': [{'ts': now10, 'codename': 'waiter'}],
+    'inj_log': [],
+    'l1_log': [{'ts': now10, 'codename': 'waiter'},
+               {'ts': now10 - 600, 'codename': 'worker'}],
+}}
+wd._tick(_StubCtx(), snap10)
+assert captured == [], 'T10 fail: %r' % captured
+print('TEST10 PASS: 成员沉默未超阈值不扰')
+
+# ⑪ 成员级救援共用冷却表：紧接⑨重跑同快照 → 冷却期内不重投
+wd._tick(_StubCtx(), snap9)
+assert len(captured) == 1, 'T11 fail: %r' % captured
+print('TEST11 PASS: 成员级救援共用冷却表防轰炸')
+
+print('ALL 11 TESTS PASS')

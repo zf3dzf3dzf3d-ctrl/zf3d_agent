@@ -241,6 +241,5 @@
     Object.assign(App, { createImageCanvasNode, saveImageNodes, loadImageNodes, _imageConnections: _connections, watchCanvasTransform });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { watchCanvasTransform(); loadImageNodes(); });
     else setTimeout(() => { watchCanvasTransform(); loadImageNodes(); }, 200);
-    // console.log('[imagenode] 图片节点 + 连线模块已加载');  // 已去除
 })();
 

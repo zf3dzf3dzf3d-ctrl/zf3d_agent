@@ -1,0 +1,1488 @@
+{
+  "note": "innerHTML 注入面棘轮基线（审计项#9，alpha 2026-12-07）。total/files 只许降不许升：新增 innerHTML 会被提交门禁当场拦截；删除由门禁自动下调地板。扫描范围 public/js/**.js 根级源头，排除 vendor/_generated/bundles；count=出现次数，blob=git对象指纹。",
+  "generated": "2026-12-07 08:41:35",
+  "why": "指纹刷新（总数不变）",
+  "total": 1161,
+  "files": {
+    "public/js/_i18n_patch_v10_brand.js": {
+      "count": 0,
+      "blob": "4a68acf07f3371e4c3acc7afb1c8f11eaf7ba061"
+    },
+    "public/js/_i18n_patch_v11_brand_all.js": {
+      "count": 0,
+      "blob": "7fb44abd3fd93330fb5053fddc729813df9c79c5"
+    },
+    "public/js/agent-00-send-status.js": {
+      "count": 6,
+      "blob": "ca174efc192c61683d087c90d56a598b9c9036f2"
+    },
+    "public/js/agent-01-project-memory.js": {
+      "count": 0,
+      "blob": "4b9bbe72fd7c9ec271792ff219e7e71fa0ac0216"
+    },
+    "public/js/agent-01b-crew-actions.js": {
+      "count": 4,
+      "blob": "9e3ca2a218a28f6fcd24d81766281dd08ccb47ed"
+    },
+    "public/js/agent-01c-compress-ui.js": {
+      "count": 0,
+      "blob": "fed7446eada93fd937b3dadd80ff76f9b5145266"
+    },
+    "public/js/agent-01d-crew-spawn.js": {
+      "count": 3,
+      "blob": "35d4dd345604bba633018034273873b0a1b75ec1"
+    },
+    "public/js/agent-01e-explore.js": {
+      "count": 3,
+      "blob": "373a47dcd5ba8fd7565535e52b4145d8429aaf65"
+    },
+    "public/js/agent-01f-expand-roles.js": {
+      "count": 0,
+      "blob": "a8e441d6aa2acf601507a50040d27feaab2cc3fd"
+    },
+    "public/js/agent-01g-custom-thinker.js": {
+      "count": 0,
+      "blob": "fab0d861e4da68d5d10c8fbc203de8b36b735aa6"
+    },
+    "public/js/agent-01h-loop-send.js": {
+      "count": 0,
+      "blob": "e5b00fc09a27bf74c3499855884b9cc9d3f11507"
+    },
+    "public/js/agent-02-loop-core.js": {
+      "count": 11,
+      "blob": "a589742079cd080f41f1d7e6bfce26717d20c148"
+    },
+    "public/js/agent-02a-imagegen-direct.js": {
+      "count": 0,
+      "blob": "c8aae2cd2a4c16fdd42ebfc1fef8999b83498340"
+    },
+    "public/js/agent-02b-message-sanitize.js": {
+      "count": 0,
+      "blob": "f61cab0af95cf004aa93d8dfa7e60c654f36d744"
+    },
+    "public/js/agent-02c-strip-fake-tool-tags.js": {
+      "count": 0,
+      "blob": "89af97c7d6a8498769d85cc239f055d41e272e9d"
+    },
+    "public/js/agent-03-tool-results.js": {
+      "count": 2,
+      "blob": "312bd0c1249479fce523bfafaf8ce9d1c7714039"
+    },
+    "public/js/agent-04-ask-user.js": {
+      "count": 3,
+      "blob": "c471f8e1a629b9c2755ce7348c5f08f535602664"
+    },
+    "public/js/agent-05-pool-reconcile.js": {
+      "count": 0,
+      "blob": "3ca131e233619e1f415517e5ed25aa10ef7085e1"
+    },
+    "public/js/agent-06-self-eval.js": {
+      "count": 1,
+      "blob": "4e57fc80e0f54fd1ecbb915cab6ab31fc7607181"
+    },
+    "public/js/agent-06b-self-gate.js": {
+      "count": 0,
+      "blob": "70fb322add50323c3deb8e84342f9d06fc05b1da"
+    },
+    "public/js/agent-errors.js": {
+      "count": 0,
+      "blob": "c2beb41e8fd2625897b938ce6a80ff2f1133b8d3"
+    },
+    "public/js/agent-protocol-badge.js": {
+      "count": 3,
+      "blob": "8f7f733fd8ab2bb7ae390de5799cffed525467b5"
+    },
+    "public/js/agent-protocol-ui.js": {
+      "count": 0,
+      "blob": "4d9f19f954f3e724539a4c31ee476cbcdd3e7bcb"
+    },
+    "public/js/agent-reasoning-translate.js": {
+      "count": 2,
+      "blob": "fdef656904c3f7012b3764c5bddb658743abdcb0"
+    },
+    "public/js/api-key-quick-dialog.js": {
+      "count": 3,
+      "blob": "da7d1bde3636beacc56c6e65a44aa273b794464c"
+    },
+    "public/js/app-activity-gate.js": {
+      "count": 0,
+      "blob": "b5d829d9ef4b19cda5981970ea78dee78c212743"
+    },
+    "public/js/app-agentimportmaster.js": {
+      "count": 1,
+      "blob": "e4bf526106f5622eb4d61045b599103272e0a56e"
+    },
+    "public/js/app-auto-resume.js": {
+      "count": 0,
+      "blob": "513b6c4569bd4bbf537aff3e82951d33d15fc3c2"
+    },
+    "public/js/app-avatar-doll.js": {
+      "count": 0,
+      "blob": "167acf55199c22ef3f6816616ab6ffb29ffbaf2e"
+    },
+    "public/js/app-backup.js": {
+      "count": 10,
+      "blob": "60f7092fa5a23a794f9f432493f6d9e63ebf282f"
+    },
+    "public/js/app-batch-questions.js": {
+      "count": 2,
+      "blob": "0d7a6ef54f5be75037da9dc69a38a4edf9a8df8b"
+    },
+    "public/js/app-batch-run.js": {
+      "count": 0,
+      "blob": "244c79822a71250b6c66cb936751b386a9072725"
+    },
+    "public/js/app-brain.js": {
+      "count": 11,
+      "blob": "09020f251ddb015d817bf125396ba24aa36537c7"
+    },
+    "public/js/app-butler.js": {
+      "count": 4,
+      "blob": "0752be251827cea3903d7eb749a02f189b8d15fa"
+    },
+    "public/js/app-canvas-agent.js": {
+      "count": 3,
+      "blob": "464631ea2d56aa2f7e2d37d1ad544c1626bfc396"
+    },
+    "public/js/app-canvas-arrows.js": {
+      "count": 1,
+      "blob": "7d68bffb91d884f58e29b7ba8257bf9b060f3022"
+    },
+    "public/js/app-canvas-browser-node.js": {
+      "count": 6,
+      "blob": "600913e113c7b0cc0ba77b4e940836e4500a3ee8"
+    },
+    "public/js/app-canvas-engine-node.js": {
+      "count": 3,
+      "blob": "26aabc5ed989752a87e321f23c9dda4cf6792929"
+    },
+    "public/js/app-canvas-groups.js": {
+      "count": 1,
+      "blob": "1945c57d24ed9957d9b3bc6a87f041b137ff5d06"
+    },
+    "public/js/app-canvas-more-menu.js": {
+      "count": 2,
+      "blob": "c449700492817c23537c46cbaa241665fbce619a"
+    },
+    "public/js/app-canvas-overview.js": {
+      "count": 2,
+      "blob": "e61e1124c6033343fc884827f45d8a893ddbcb4f"
+    },
+    "public/js/app-canvas-presentation-node.js": {
+      "count": 2,
+      "blob": "ba5f7a9c83fa852cd3349e22a934ac251a3597aa"
+    },
+    "public/js/app-canvas-role-drop.js": {
+      "count": 0,
+      "blob": "3ca224a11092b3254915c166ed5f6b21692d2d6e"
+    },
+    "public/js/app-canvas-tree-node.js": {
+      "count": 0,
+      "blob": "498ee9cc18a47f69d2448fe41f52c22f4bbfc14a"
+    },
+    "public/js/app-canvas-video-node.js": {
+      "count": 0,
+      "blob": "82af7f68e5ae9c8ce2c64cf962444b7a6e8e3e99"
+    },
+    "public/js/app-canvas.js": {
+      "count": 1,
+      "blob": "e0cfd0c1e69baa27d1969a48d63a582e098f0538"
+    },
+    "public/js/app-chatbox-flip-nav.js": {
+      "count": 0,
+      "blob": "3941f02dfc9b0d570d3538e3bb4ce28875bb5f96"
+    },
+    "public/js/app-chatbox-projects.js": {
+      "count": 0,
+      "blob": "d15f424dcef4b96c8c0011b51c92b2c73a3aaf21"
+    },
+    "public/js/app-chatmgr.js": {
+      "count": 0,
+      "blob": "082884297ce84636e0f4644858a1b8a0e1b61dd8"
+    },
+    "public/js/app-collab-fx.js": {
+      "count": 0,
+      "blob": "b3cde2282aca95330d26393611cf16454ddcc4ac"
+    },
+    "public/js/app-combo.js": {
+      "count": 3,
+      "blob": "ebfaea0c36797dc82df9a524d4f39b840f91f3a5"
+    },
+    "public/js/app-command-palette.js": {
+      "count": 6,
+      "blob": "025f2f086aedeedff1dc61bbcce3677cfc2f0629"
+    },
+    "public/js/app-components.js": {
+      "count": 2,
+      "blob": "6ca8bee7cef3e7f015ad11525661b2a344cf9646"
+    },
+    "public/js/app-extras.js": {
+      "count": 4,
+      "blob": "29a203cde380248a7f54d26c7205abfe792a5932"
+    },
+    "public/js/app-filemaster.js": {
+      "count": 0,
+      "blob": "14357aa5895e5ded1b9322f1e0b4b77f02604921"
+    },
+    "public/js/app-filetree-boot.js": {
+      "count": 0,
+      "blob": "607bea7c77e017c4b69f57cbcd741afebdb11c23"
+    },
+    "public/js/app-filetree.js": {
+      "count": 33,
+      "blob": "bf78d277087b6543a12c8783a8c8730958278508"
+    },
+    "public/js/app-focus-mode.js": {
+      "count": 10,
+      "blob": "ed42a8a5f35d03f08d93c70adb0cbf5ae748841c"
+    },
+    "public/js/app-goal-panel.js": {
+      "count": 4,
+      "blob": "523e2b7773b54ea96183692768137c0353ce51ab"
+    },
+    "public/js/app-growth-panel.js": {
+      "count": 11,
+      "blob": "797d3b468fe98514c9912963467cf0bd5a293aeb"
+    },
+    "public/js/app-health-countdown.js": {
+      "count": 4,
+      "blob": "d2afddf81c474d01098b854912d2843be3b655ef"
+    },
+    "public/js/app-health-ui.js": {
+      "count": 2,
+      "blob": "2708cc000977417317cb385f6431b62d3088763a"
+    },
+    "public/js/app-health.js": {
+      "count": 0,
+      "blob": "177ba6c4389e74e9f1b02823beff08705405b500"
+    },
+    "public/js/app-ikernel.js": {
+      "count": 10,
+      "blob": "3c209a9aad7b419de91b056c7c98c4e3686d54aa"
+    },
+    "public/js/app-imagenode.js": {
+      "count": 1,
+      "blob": "f200e8631073ab39684abaf47d15e67dfab7d207"
+    },
+    "public/js/app-imageviewer.js": {
+      "count": 1,
+      "blob": "998ab62dd9b645cfaa44d705690a058968c3b54c"
+    },
+    "public/js/app-incognito-master.js": {
+      "count": 1,
+      "blob": "c7a70a108e9e86ae037a575914b4863b6bc06992"
+    },
+    "public/js/app-instant-relay.js": {
+      "count": 2,
+      "blob": "667d17dc9665301d547682c06e1a323e28c7412a"
+    },
+    "public/js/app-jobs.js": {
+      "count": 11,
+      "blob": "7a81c9c0289dad8f2e769cf79a99b451c0a33a25"
+    },
+    "public/js/app-kite-core.js": {
+      "count": 0,
+      "blob": "9ebce069798950f43b5871d0aa90a462712116c9"
+    },
+    "public/js/app-kite-links.js": {
+      "count": 0,
+      "blob": "ea57d46ab93291937b916a91aa2a40f0b7a0aad4"
+    },
+    "public/js/app-kite-modes.js": {
+      "count": 18,
+      "blob": "2a5deef93ea501bd77e6670953a3fa5824c4255a"
+    },
+    "public/js/app-kite-nodes.js": {
+      "count": 5,
+      "blob": "a7dfdb8f65e352cd3eeda97478cce1532bcab393"
+    },
+    "public/js/app-kite-panels.js": {
+      "count": 13,
+      "blob": "fae11c2054fff483f8a3fd1818e9b3ad6c37c643"
+    },
+    "public/js/app-kite-vision.js": {
+      "count": 6,
+      "blob": "62dd04d1732b5ba9f23efab29bd4b7f19d809af3"
+    },
+    "public/js/app-kite.js": {
+      "count": 13,
+      "blob": "8c9e9a9d54a24c0c1ebeb163680cf91ae7eb744f"
+    },
+    "public/js/app-kiteportlink.js": {
+      "count": 0,
+      "blob": "c12a75f1841f41c21d9f21cf80e03d2ea306331b"
+    },
+    "public/js/app-knowledge-graph.js": {
+      "count": 3,
+      "blob": "21c4604af35152eac9737d85eb58a8894fb8cbf4"
+    },
+    "public/js/app-logmaster.js": {
+      "count": 1,
+      "blob": "da26b437e7ac66a2fea1ba1c43306e6689068f09"
+    },
+    "public/js/app-longplan-panel.js": {
+      "count": 8,
+      "blob": "eb5c1283ffc330a7e84b25ab2c6022700eb65929"
+    },
+    "public/js/app-mastercluster.js": {
+      "count": 4,
+      "blob": "620f971ce176be6b837ec5a11f291f8b8b3542c1"
+    },
+    "public/js/app-mediadrag.js": {
+      "count": 1,
+      "blob": "b365ef4581c3e24dc007264f7010274b118ac826"
+    },
+    "public/js/app-medianode-x.js": {
+      "count": 0,
+      "blob": "e8a0efd9e79a53b417e9438afbe8113b737c1e0d"
+    },
+    "public/js/app-memory-panel.js": {
+      "count": 3,
+      "blob": "acb21c758ecba1bd54b8c96c34cb6f99c10b11d7"
+    },
+    "public/js/app-minimap-organize-dock.js": {
+      "count": 2,
+      "blob": "af84ff7b626005f98fa2222e2ed8d97e41ad2ae4"
+    },
+    "public/js/app-minimap-organize.js": {
+      "count": 6,
+      "blob": "39b39c2471d3790e3ff48824aad07cb0d3c9035e"
+    },
+    "public/js/app-minimap-worker-bootstrap.js": {
+      "count": 0,
+      "blob": "682412d668044f7c974d69de0b36a6c7e4355d6a"
+    },
+    "public/js/app-minimap.js": {
+      "count": 2,
+      "blob": "5912172ed01148287a1fc8ad4982b7572bb2f155"
+    },
+    "public/js/app-monitor.js": {
+      "count": 1,
+      "blob": "ce1da3f1d3bed74c435fb46d14a795259d3badda"
+    },
+    "public/js/app-network-restart.js": {
+      "count": 1,
+      "blob": "781b44a28798c2661f54cb65c93a4529d059ba21"
+    },
+    "public/js/app-nightfixmaster.js": {
+      "count": 0,
+      "blob": "3a6bb0f7efec03531a6c2038e2903372ab073124"
+    },
+    "public/js/app-ninja.js": {
+      "count": 0,
+      "blob": "a15439a6de4afeb5395338d7d3ad6fd4c95388f0"
+    },
+    "public/js/app-organize-mode.js": {
+      "count": 2,
+      "blob": "6c563187b19365d862574e9999769960927a6209"
+    },
+    "public/js/app-panels.js": {
+      "count": 0,
+      "blob": "c8b92e22d06a1d314a03751ff36b42c9c5694738"
+    },
+    "public/js/app-pipeline.js": {
+      "count": 0,
+      "blob": "671043abcecf6397de6d961424291ab1e137ade6"
+    },
+    "public/js/app-plugins-center.js": {
+      "count": 5,
+      "blob": "535856052b3755f01d045f01010cbdc6412db855"
+    },
+    "public/js/app-plugins.js": {
+      "count": 3,
+      "blob": "fb6d1ad8e522da6ed79de5059ba6fbd1a8b85b77"
+    },
+    "public/js/app-project-panel.js": {
+      "count": 13,
+      "blob": "d1d5a4493c47e867c110b79b2a738b2514fd3b2b"
+    },
+    "public/js/app-project.js": {
+      "count": 3,
+      "blob": "0f48a244a89c3a0fba30724f3f7949724e529f28"
+    },
+    "public/js/app-queue-drag.js": {
+      "count": 0,
+      "blob": "53a01c64a32a62ed5d40b8ece2091d2d7c13a6d3"
+    },
+    "public/js/app-quick-create.js": {
+      "count": 3,
+      "blob": "e6c980e64d88ee00a5a00a434309989d8ec29d78"
+    },
+    "public/js/app-quick-note-dock.js": {
+      "count": 1,
+      "blob": "92c8f23d227ae717abe873fcb76348e340103e9b"
+    },
+    "public/js/app-quick-note-link.js": {
+      "count": 0,
+      "blob": "f4ec3456b332e0ece9cfde2f375e6031b63cc284"
+    },
+    "public/js/app-quick-note.js": {
+      "count": 2,
+      "blob": "adb194163e4f7c105649be929262d3b64772b47a"
+    },
+    "public/js/app-relaymaster.js": {
+      "count": 0,
+      "blob": "eeea6a521cba6c44757938f3e85b071b9363d5c5"
+    },
+    "public/js/app-restart-banner.js": {
+      "count": 4,
+      "blob": "b6a2ce7f8d9f44eea29c02d0c2bc510c44ca1b09"
+    },
+    "public/js/app-sandbox.js": {
+      "count": 2,
+      "blob": "ac019536e45c02e7246e75b582ed610c85ee632f"
+    },
+    "public/js/app-sfx.js": {
+      "count": 0,
+      "blob": "4354e6658a862fcb9ba72dfa5ef9e54905bfe6ae"
+    },
+    "public/js/app-starmap.js": {
+      "count": 2,
+      "blob": "7413ecb82f8d10318ec782fbc536da27fa983f1a"
+    },
+    "public/js/app-sync-btn.js": {
+      "count": 0,
+      "blob": "2ee0b52162adf6e4148319c21f1a93c086cefd9d"
+    },
+    "public/js/app-synthmaster.js": {
+      "count": 0,
+      "blob": "ab87a547680edf1dfffa266210b261719bf014fa"
+    },
+    "public/js/app-tableviewer.js": {
+      "count": 5,
+      "blob": "c23e5a1b831877514c91b50be717db392cf777ec"
+    },
+    "public/js/app-taskpanel.js": {
+      "count": 16,
+      "blob": "fde8fada7dc1eca9b594c6407de9608750f572df"
+    },
+    "public/js/app-toolmaster.js": {
+      "count": 0,
+      "blob": "21b5e13723524c2c52eb1ce882d7b5a6df1188de"
+    },
+    "public/js/app-undo.js": {
+      "count": 9,
+      "blob": "13493cadd3bcedd8ae8ae01a4c7b8924fc733f36"
+    },
+    "public/js/app-update.js": {
+      "count": 0,
+      "blob": "7cde673e76bdcf980ef1a8eab19e765bb2b131ca"
+    },
+    "public/js/app-upload.js": {
+      "count": 15,
+      "blob": "800bbfd69fa50e84245f19a0788e2cbac4bbe4a7"
+    },
+    "public/js/app-version.js": {
+      "count": 0,
+      "blob": "d53934215bffbb4ed687729dc72512adc7c8859c"
+    },
+    "public/js/app-wheel-gesture.js": {
+      "count": 0,
+      "blob": "8c2e6fb56244d59374174c6bbc6363f4e82242d5"
+    },
+    "public/js/app-workbench-drawer.js": {
+      "count": 32,
+      "blob": "f97a6807e447c18274f769ab581f9002813732fa"
+    },
+    "public/js/app-workbench-viewer.js": {
+      "count": 8,
+      "blob": "f5dcac0835fc1e59854b32a2bac25427977b53c1"
+    },
+    "public/js/app-zf3d.js": {
+      "count": 31,
+      "blob": "5d72c6f0c12c2b225fdfdc767f6c0c2dfbe664d2"
+    },
+    "public/js/app-zfrich.js": {
+      "count": 0,
+      "blob": "7853163849a7b15d363f4fe7bd0ff4f44f429f59"
+    },
+    "public/js/app.js": {
+      "count": 3,
+      "blob": "edf3b17aba2255f257beb6d4cb6f82be7d678080"
+    },
+    "public/js/background.js": {
+      "count": 7,
+      "blob": "a02e36c05e6cc93e8ba714f771834b8f84527d75"
+    },
+    "public/js/button-fancy.js": {
+      "count": 0,
+      "blob": "12e56c0658954ec54894c103e2b48577874e677b"
+    },
+    "public/js/canvas-node-modal-lock.js": {
+      "count": 0,
+      "blob": "5da4e7c339bd3a1806c6d67bb9eafa6c52fcbd30"
+    },
+    "public/js/canvas/canvas-tools-defs.js": {
+      "count": 0,
+      "blob": "c91da4df82622f3093dbb574e0142979a756acdb"
+    },
+    "public/js/canvas/kg-tools-defs.js": {
+      "count": 0,
+      "blob": "80cedba37860516d62a32e6f1539f30a911ca5fa"
+    },
+    "public/js/chat-context-config.js": {
+      "count": 6,
+      "blob": "ea0454cf5c148445e63c9d7ccbc15a5be6014db6"
+    },
+    "public/js/chat-tool-toggles.js": {
+      "count": 6,
+      "blob": "0b3b252c111be31b3978d91a7c647c44857bb250"
+    },
+    "public/js/chatbox-00-toast.js": {
+      "count": 10,
+      "blob": "de76ab820de288f59a686bbdd869fdd8e67230ef"
+    },
+    "public/js/chatbox-01-model-selector.js": {
+      "count": 9,
+      "blob": "0ab12cd3114e842343ac99457af8554a1a0de653"
+    },
+    "public/js/chatbox-02-success-arrow.js": {
+      "count": 2,
+      "blob": "c0f6367374c62eddcc0ba4404f804b9387fdfb17"
+    },
+    "public/js/chatbox-03-chat-interaction.js": {
+      "count": 3,
+      "blob": "ed695c0c0f8b91ae73b6fb99b49dd89f656b7ba5"
+    },
+    "public/js/chatbox-04-message-render.js": {
+      "count": 31,
+      "blob": "b0399054a24c934d2df66ed083e853e107eb281e"
+    },
+    "public/js/chatbox-05-message-edit.js": {
+      "count": 9,
+      "blob": "4615ce293a14b53a1787a8b5f0166e25e67be12d"
+    },
+    "public/js/chatbox-06-chat-actions.js": {
+      "count": 5,
+      "blob": "594799dff7e9b85e038b7080c76203d97bbc56cb"
+    },
+    "public/js/chatbox-08-drag-export.js": {
+      "count": 0,
+      "blob": "762cf448e25f97485e5d5cfd8d138a975b0a5f79"
+    },
+    "public/js/chatbox-09-drag-attach.js": {
+      "count": 0,
+      "blob": "4b83d620e4bf50eabd540fb66f158c28c0eaec92"
+    },
+    "public/js/chatbox-10-mentor.js": {
+      "count": 0,
+      "blob": "b3e3e00467158d380a7a03e3240c864caf1a315f"
+    },
+    "public/js/chatbox-11-lazy-history.js": {
+      "count": 8,
+      "blob": "1cb903bdd6600e3c56a561204c8b29e6037887fe"
+    },
+    "public/js/chatbox-branch-menu.js": {
+      "count": 3,
+      "blob": "59ad164b11aa353f189f0039eb0935bcfff09170"
+    },
+    "public/js/chatbox-child-rels.js": {
+      "count": 0,
+      "blob": "e5eedbbd9f321e83b91e6468fbc4d45796550150"
+    },
+    "public/js/chatbox-config-widgets.js": {
+      "count": 1,
+      "blob": "dfc7e63589779b1823843db2a173f3f65309415b"
+    },
+    "public/js/chatbox-converge-arrow.js": {
+      "count": 0,
+      "blob": "3aa1a59953903ef3e80e49c94b3095ba093e9e66"
+    },
+    "public/js/chatbox-crew-panel.js": {
+      "count": 10,
+      "blob": "fbe00e0418ee7a0eaa5e1e889f6bf93c673bc9e2"
+    },
+    "public/js/chatbox-crew.js": {
+      "count": 12,
+      "blob": "18af4f80613ccf45fb3da486903550ecd458dbcb"
+    },
+    "public/js/chatbox-dispatch-ledger.js": {
+      "count": 0,
+      "blob": "fe5a50ea2e4d4728d073934d588b51f6ea462550"
+    },
+    "public/js/chatbox-display-modes.js": {
+      "count": 0,
+      "blob": "f8886b863f53785b5a7f2f53256b419631314aee"
+    },
+    "public/js/chatbox-expert-team.js": {
+      "count": 1,
+      "blob": "fa05b87fd76c6646229ba65b01830c010a8db91a"
+    },
+    "public/js/chatbox-fit-viewport.js": {
+      "count": 0,
+      "blob": "f0254fdba85adfeb8dbcd836f877c6fdb3b0b8a0"
+    },
+    "public/js/chatbox-font-zoom.js": {
+      "count": 0,
+      "blob": "a060fd494b27d11137558399682ce91bd4df09bd"
+    },
+    "public/js/chatbox-git-graph.js": {
+      "count": 4,
+      "blob": "47f2e892855bfb82b731f5a69ce00ce372b87702"
+    },
+    "public/js/chatbox-group-follow.js": {
+      "count": 0,
+      "blob": "d6d6d530d105f4d9de02ea411b130f5b62c6a476"
+    },
+    "public/js/chatbox-header-more.js": {
+      "count": 0,
+      "blob": "7ab8584beba00c5008cfa94a37fb3dd58a79da70"
+    },
+    "public/js/chatbox-header-relocate.js": {
+      "count": 0,
+      "blob": "164b12e93b9230ce651cd7d15898968ad94e4c94"
+    },
+    "public/js/chatbox-header-template.js": {
+      "count": 2,
+      "blob": "0698575ccbe2c8ac20c106d5715935431754d8d1"
+    },
+    "public/js/chatbox-input-spark.js": {
+      "count": 1,
+      "blob": "ac44f74ed5d64c9188e7be10dfad82bb83eb7391"
+    },
+    "public/js/chatbox-input-wheel-line.js": {
+      "count": 0,
+      "blob": "0ea435298b8fddf138a275062d3e714279926bc0"
+    },
+    "public/js/chatbox-lazy-offscreen.js": {
+      "count": 0,
+      "blob": "e59012ac5276d237d66b8e0df677d9b31f1542cf"
+    },
+    "public/js/chatbox-link-stats.js": {
+      "count": 0,
+      "blob": "cf8c1a5983c12ca7dcf01ee4559ddac4aff650d9"
+    },
+    "public/js/chatbox-menu-garble-guard.js": {
+      "count": 0,
+      "blob": "ec7c97c289e080547728dbf7f91d819b102b5423"
+    },
+    "public/js/chatbox-mile-balls.js": {
+      "count": 1,
+      "blob": "7e2dfd278e3c7cdb5611cdb199e6d179bb33ee3b"
+    },
+    "public/js/chatbox-multi-arrow.js": {
+      "count": 0,
+      "blob": "75bc6d211cc387e4513d42b0aca6cf41b7b3c658"
+    },
+    "public/js/chatbox-next-round-button.js": {
+      "count": 4,
+      "blob": "334956bc6d5c46f04823c4be752adcca314fa9f6"
+    },
+    "public/js/chatbox-panels-template.js": {
+      "count": 0,
+      "blob": "58ec5fa8925fff7e4b5c8ea8dea50f9797d6efa1"
+    },
+    "public/js/chatbox-race.js": {
+      "count": 2,
+      "blob": "ec25e44423f2a4d55eabb4b09689c0206c9faefd"
+    },
+    "public/js/chatbox-relative-restore.js": {
+      "count": 0,
+      "blob": "e1dc4246a2325eccc78425cc9b84393af426f8ba"
+    },
+    "public/js/chatbox-responsive-clamp.js": {
+      "count": 0,
+      "blob": "dd59ed7cd4b346493acdab218038f188066d5239"
+    },
+    "public/js/chatbox-right-queue.js": {
+      "count": 9,
+      "blob": "184e6d625acbf70b52054b2a43c91bb7b9a93539"
+    },
+    "public/js/chatbox-roles.js": {
+      "count": 18,
+      "blob": "11c60a78dca93da1e7c2fe30c0d9e2bc0a1fb07a"
+    },
+    "public/js/chatbox-skin.js": {
+      "count": 0,
+      "blob": "c60597b36f738a77c6b9c60e085b1a18f3f87865"
+    },
+    "public/js/chatbox-spawn-habit.js": {
+      "count": 0,
+      "blob": "3c59056f2d11f36c428c4129e31efecc3cf31dce"
+    },
+    "public/js/chatbox-status-machine.js": {
+      "count": 0,
+      "blob": "ea478d7eab1d99df543d3e6e0540079ab0a23733"
+    },
+    "public/js/chatbox-summarizer-arrow.js": {
+      "count": 0,
+      "blob": "0513a5d17761c2a21860b812bafe14129e8ffd62"
+    },
+    "public/js/chatbox-thinker-arrow.js": {
+      "count": 0,
+      "blob": "fcab8d0f10b602cd1f806826809d81b450d5906f"
+    },
+    "public/js/chatbox-tree-focus.js": {
+      "count": 0,
+      "blob": "80840cfec74495fe5a331a4c14a62dcb1fa1dd62"
+    },
+    "public/js/chatbox-verify-arrow.js": {
+      "count": 0,
+      "blob": "1a185ab1f9d01c8360e6ea3618acfa8f60a5f03d"
+    },
+    "public/js/chatbox-wb-open.js": {
+      "count": 8,
+      "blob": "1e5c445f12548ec4218f42dce70eb2746808e93b"
+    },
+    "public/js/confirm-dialog.js": {
+      "count": 4,
+      "blob": "734a40b6792a311bea0d0f4cc3e69971917f7ae9"
+    },
+    "public/js/context-loop.js": {
+      "count": 1,
+      "blob": "36e9b3259cd840f042f74b31b67effcfd4add1a3"
+    },
+    "public/js/crew-four-masters.js": {
+      "count": 0,
+      "blob": "a1c36564797f0c99afcf1cd96bbee0643674f1db"
+    },
+    "public/js/crew-nine-masters.js": {
+      "count": 0,
+      "blob": "d92e28165fac76a9363592b12c081ea67ad2c9e6"
+    },
+    "public/js/crew-protocol.js": {
+      "count": 0,
+      "blob": "e63c15ae1995048c60fd339031655a4e77c51cbd"
+    },
+    "public/js/cursor-fancy.js": {
+      "count": 2,
+      "blob": "b0d0ed74f9a796889be914b218b7336fe83c031c"
+    },
+    "public/js/curve-manager.js": {
+      "count": 0,
+      "blob": "d57251656c93cbae80e658d14ade56e428ed9ff6"
+    },
+    "public/js/db.js": {
+      "count": 0,
+      "blob": "a9f26bcdfdd81293f0100dd72f8dc248ac72e501"
+    },
+    "public/js/diverge.js": {
+      "count": 7,
+      "blob": "fd4d8586d05ab24b426c8fa3eda688984c42e836"
+    },
+    "public/js/dog-guard-cleanup.js": {
+      "count": 0,
+      "blob": "f4247bb10942d5a0710b5f236649723d63ce1320"
+    },
+    "public/js/dom-boost.js": {
+      "count": 0,
+      "blob": "5a6588bd7e5c80d667b0b073af7beff1471ccecb"
+    },
+    "public/js/dom-boot.js": {
+      "count": 0,
+      "blob": "ee3b475125584cf4ac8532b9d086acd23441ef21"
+    },
+    "public/js/dom-canvas.js": {
+      "count": 0,
+      "blob": "de901405f23ee569c93712ec7d328989baf21fe4"
+    },
+    "public/js/dom-fab.js": {
+      "count": 0,
+      "blob": "1509e212900f244c0dd0b957214b6f5805ec417a"
+    },
+    "public/js/dom-login.js": {
+      "count": 0,
+      "blob": "76c4f9f0dc41fea3c6854d4b21295e46b9f02d19"
+    },
+    "public/js/dom-settings-panel.js": {
+      "count": 0,
+      "blob": "47d29cfdfba9c321f5b578bc97073220c83590c3"
+    },
+    "public/js/dom-side-panels.js": {
+      "count": 0,
+      "blob": "412c12d21994d299803cd0e348ce884a61877bc0"
+    },
+    "public/js/dom-status.js": {
+      "count": 2,
+      "blob": "73df31da4d87b038300a40ac1dba4f0ccbb16aa8"
+    },
+    "public/js/dom-theme-panel.js": {
+      "count": 0,
+      "blob": "adbbc8b1ac7e89aec10c2cb4467c4a0086d0bcb7"
+    },
+    "public/js/dom-topbar.js": {
+      "count": 0,
+      "blob": "36a2f76ec377f90c5274112bc1aac1cb40e0f41e"
+    },
+    "public/js/dom-updater.js": {
+      "count": 8,
+      "blob": "7986869e2e4b84a410f448f1a91efb75d660a1a7"
+    },
+    "public/js/download-panel.js": {
+      "count": 2,
+      "blob": "23fced0daad918c5efc4ee2028a69f7d836b6f5a"
+    },
+    "public/js/drop-sound.js": {
+      "count": 0,
+      "blob": "d900df48bea4a1b4b0cdcd42718b5963400c8954"
+    },
+    "public/js/engine-tools-defs.js": {
+      "count": 0,
+      "blob": "d7ac9b2c8f1304afba104ad2fd2283d03ff969b7"
+    },
+    "public/js/engines_ui.js": {
+      "count": 0,
+      "blob": "ad9e1b8a79c3e414d07d80a4dbfa65147c99bb47"
+    },
+    "public/js/ext-bridge.js": {
+      "count": 0,
+      "blob": "18e8d6496c3c3670c7e3a19f90698a39b2f6db8e"
+    },
+    "public/js/ext-manager.js": {
+      "count": 26,
+      "blob": "7bb8e935c46f6c923c6500c6eead420c48526c9b"
+    },
+    "public/js/ext-settings-panel.js": {
+      "count": 8,
+      "blob": "8c3f6dfcb8fc36b805dd121a4e03ec235769c00b"
+    },
+    "public/js/ext-ui-render.js": {
+      "count": 5,
+      "blob": "7f95a76c4c9bf2b520e2f860b2408a484438ff6b"
+    },
+    "public/js/focus-collab.js": {
+      "count": 6,
+      "blob": "b878db01c195a669df50fdb4669b9bbe3f0d247d"
+    },
+    "public/js/freeze-forensics.js": {
+      "count": 0,
+      "blob": "7c56a2426b754cb3700d0fcee1bc14529b8b7efb"
+    },
+    "public/js/game-sound.js": {
+      "count": 0,
+      "blob": "6ef929162dab699234ed7fcea273ee513d870667"
+    },
+    "public/js/highlight.min.js": {
+      "count": 2,
+      "blob": "6e1a09e6ebdda53d84429c5f1e6304a89ca27d8c"
+    },
+    "public/js/hls.min.js": {
+      "count": 0,
+      "blob": "5c154f607eb0889132d4b705f6c55e548e9ab6d1"
+    },
+    "public/js/hot-reload.js": {
+      "count": 1,
+      "blob": "fa8b079cfa223dcbf7175cf1a8227bf382916429"
+    },
+    "public/js/i18n-data-extra.js": {
+      "count": 0,
+      "blob": "2e8ccbce2d03f382019d80adcc240324d2955454"
+    },
+    "public/js/i18n-data-multi.js": {
+      "count": 0,
+      "blob": "21d910312125d90192209c1dc1bc96080ef4df86"
+    },
+    "public/js/i18n-data-settings.js": {
+      "count": 0,
+      "blob": "181ec917dbe6d2d51fb16225137faa325d6ba9e7"
+    },
+    "public/js/i18n-data-zht.js": {
+      "count": 0,
+      "blob": "a7727cadc8a1c6a74a971d68936b64297011bb7f"
+    },
+    "public/js/i18n-data.js": {
+      "count": 0,
+      "blob": "31c7a23ee7ab3590c37fe803212e6a74604f2690"
+    },
+    "public/js/i18n.js": {
+      "count": 6,
+      "blob": "3747ff391993d67275d95c7704126f0cfa2d20ac"
+    },
+    "public/js/icons.js": {
+      "count": 1,
+      "blob": "57e367020add9e8c095e80764697dceb6bd15581"
+    },
+    "public/js/inject-bus.js": {
+      "count": 0,
+      "blob": "2253b4ef56f7dc119a6495f15633a744aba12333"
+    },
+    "public/js/inline-boot-hide.js": {
+      "count": 0,
+      "blob": "0680994e78f24b325c9aa1a22972fcc154facc5f"
+    },
+    "public/js/inline-clock-weather.js": {
+      "count": 0,
+      "blob": "e45237636f3efb0565c27e0e66eaf03ad10ebe30"
+    },
+    "public/js/inline-edge-bars.js": {
+      "count": 0,
+      "blob": "e3fd744f1166def69498d5fef1b8d9638dd19d0e"
+    },
+    "public/js/inline-lazy-scripts.js": {
+      "count": 0,
+      "blob": "c2612aa17ab59adc86adee12ec3ef9d8ec987d1c"
+    },
+    "public/js/inline-model-panel-mount.js": {
+      "count": 0,
+      "blob": "3de185fd6761e74ec7e2efb6982bd793936333c8"
+    },
+    "public/js/inline-page-health.js": {
+      "count": 2,
+      "blob": "37c5d6c77e7a2b00cb5595bec9fb54a6826faf16"
+    },
+    "public/js/inline-settings-lazy-mount.js": {
+      "count": 0,
+      "blob": "f3e62e8eb330124a3584ec849c14daabfb89313b"
+    },
+    "public/js/inline-settings-nav-resize.js": {
+      "count": 0,
+      "blob": "b49aa35422fd9ff28f80ddb425df5d3089e2d56d"
+    },
+    "public/js/inline-theme-panel-resize.js": {
+      "count": 0,
+      "blob": "2df63eead5725f996c0c77aea488f4151fabb812"
+    },
+    "public/js/inline/inline-boot-hide.js": {
+      "count": 0,
+      "blob": "6158b708e94b7c2ab4109999b65212758b88ade5"
+    },
+    "public/js/inline/inline-edge-bars.js": {
+      "count": 0,
+      "blob": "25175e7922068b447920513af12f937435b8f4e1"
+    },
+    "public/js/inline/inline-model-panel-mount.js": {
+      "count": 0,
+      "blob": "cfe7233d248e7c66d8362b5b71ef0872812a2eae"
+    },
+    "public/js/inline/inline-settings-nav-resize.js": {
+      "count": 0,
+      "blob": "515fcd34f1926f2acfd5c4e7941c41149242b683"
+    },
+    "public/js/kg-code.js": {
+      "count": 0,
+      "blob": "3dd248594cf329084f1294b454f169c4fd7f5a84"
+    },
+    "public/js/kg-data.js": {
+      "count": 0,
+      "blob": "233ce244cf9d69654f5cb8ee055391c988aed2e5"
+    },
+    "public/js/kg-extract.js": {
+      "count": 0,
+      "blob": "e0ff7b11ece445eacf8a98adb93e05dda15a5be4"
+    },
+    "public/js/kg-watch.js": {
+      "count": 0,
+      "blob": "7deb9a04cc863cd6fbe6bca8fa4c411f9d5bbe09"
+    },
+    "public/js/kite-observer-chat.js": {
+      "count": 0,
+      "blob": "79311bac2aabd8a7edc8750a9f8f2a986cc79a7e"
+    },
+    "public/js/lazy-loader.js": {
+      "count": 0,
+      "blob": "03253733c14fe23bb223683c615dafc3f9a4aea9"
+    },
+    "public/js/marked.min.js": {
+      "count": 0,
+      "blob": "9402998aaec170dea82e49ed62ac5a92a81ed482"
+    },
+    "public/js/mc-quick-nav.js": {
+      "count": 2,
+      "blob": "c592a04393d6cca6fc071b86187541851c560bcd"
+    },
+    "public/js/md-render.js": {
+      "count": 1,
+      "blob": "fb4ebeee0b6b61753c1860ce93678730b0ee2b50"
+    },
+    "public/js/mermaid.min.js": {
+      "count": 21,
+      "blob": "da1ed60f85294d123f9f0c0272268c8eb96ed429"
+    },
+    "public/js/minimap-worker.js": {
+      "count": 0,
+      "blob": "29f4d52fac0e463377a7312f227638d744cd709d"
+    },
+    "public/js/mobile-hide.js": {
+      "count": 0,
+      "blob": "33c14a71d11636a3bcf5fbf1a28e169ac55576ec"
+    },
+    "public/js/mobile-touch-fix.js": {
+      "count": 0,
+      "blob": "853da295f1484c47737726457c4c53fce11b7190"
+    },
+    "public/js/mode_panel_loader.js": {
+      "count": 1,
+      "blob": "183fbe6da6e40d95196ba55584c69f5dbefd2989"
+    },
+    "public/js/model-config-rewrite.js": {
+      "count": 21,
+      "blob": "b658217cc78a6bb8a9c3acda4a391feb92c0825f"
+    },
+    "public/js/models.js": {
+      "count": 0,
+      "blob": "0bfb0cef459f9802075bc4bd06b329b6e42d4a5e"
+    },
+    "public/js/modules/app-greeter.js": {
+      "count": 1,
+      "blob": "43cc01bb80aee1d681441339188f1a825685e1d9"
+    },
+    "public/js/modules/boot.js": {
+      "count": 0,
+      "blob": "31116f79108ae257d3a4d3fcecff55d6887c7a0b"
+    },
+    "public/js/modules/zfmod-utils.js": {
+      "count": 0,
+      "blob": "f4c1d671fe374ef3f08fbc268be32e4ff7178d28"
+    },
+    "public/js/office-viewer.js": {
+      "count": 22,
+      "blob": "eab26eab8696a201be31882f10654377945d3860"
+    },
+    "public/js/panel-copy.js": {
+      "count": 1,
+      "blob": "efed673cb337c17e277c6528d928a8517015b79a"
+    },
+    "public/js/panel-docs-sync.js": {
+      "count": 5,
+      "blob": "cb89f474746b806519bf3541acacd7eb72f0d820"
+    },
+    "public/js/panel-image-channels.js": {
+      "count": 10,
+      "blob": "edf5b4b1256df3636731e1aa69353f3584fe9a6f"
+    },
+    "public/js/panel-log-health.js": {
+      "count": 7,
+      "blob": "eb3c0a3b632e6ac9016fe3206a1d2f19a686c98f"
+    },
+    "public/js/panel-mail.js": {
+      "count": 13,
+      "blob": "53d1e8a4799fc6cf3df65f00ebc4677485274d07"
+    },
+    "public/js/panel-models.js": {
+      "count": 17,
+      "blob": "34e5bba73a68188bc5c233dc2cee794e28009d32"
+    },
+    "public/js/panel-plugins.js": {
+      "count": 5,
+      "blob": "2f665b59394bbeaf7b22f8799abc77546034b91a"
+    },
+    "public/js/panel-settings-drag.js": {
+      "count": 0,
+      "blob": "754b0784df04bf1498f6d03dfcbea7de68f178b0"
+    },
+    "public/js/panel-settings.js": {
+      "count": 0,
+      "blob": "ffd82edcaca743719c3d7d20999fbc5ffe3b66ac"
+    },
+    "public/js/panel-token-usage-detail.js": {
+      "count": 1,
+      "blob": "4ca70101a56cb14a2520b2130d6500fcc3100feb"
+    },
+    "public/js/panel-token-usage.js": {
+      "count": 7,
+      "blob": "81d57aea2401d23d317207a9a89a30ec65bb33e1"
+    },
+    "public/js/perf-monitor.js": {
+      "count": 0,
+      "blob": "dcd457d079c498a564d011fb56c4915d08b06f64"
+    },
+    "public/js/pipeline-animation.js": {
+      "count": 3,
+      "blob": "f6602c1d886bebbe32c5076a130659f2b2c1c441"
+    },
+    "public/js/pptx-preview.js": {
+      "count": 22,
+      "blob": "56a6e516a9fc25ad213d5867e05ab01d39338e0c"
+    },
+    "public/js/project-folder.js": {
+      "count": 6,
+      "blob": "5da24d237a12e179f6a69f773247c13c522cd618"
+    },
+    "public/js/project-logpanel.js": {
+      "count": 5,
+      "blob": "c2656b1da8d6434c9789480c6cefbeabc2e81e81"
+    },
+    "public/js/project-sessions.js": {
+      "count": 3,
+      "blob": "5db365da54c138882174f13e70ec31b95c6a847f"
+    },
+    "public/js/project-switcher.js": {
+      "count": 2,
+      "blob": "0f225115ab536aed1cfb33244e85d92ef4204775"
+    },
+    "public/js/project-sync.js": {
+      "count": 0,
+      "blob": "721a055639dd2b9f2f0f8824117493743d82333b"
+    },
+    "public/js/project-toolstats.js": {
+      "count": 3,
+      "blob": "29052b44472785c34cf1c9a8834a1aac882364b5"
+    },
+    "public/js/purify.min.js": {
+      "count": 4,
+      "blob": "95099606c09310c5715f46adadb118e7f9ece1c7"
+    },
+    "public/js/rate-limit-panel.js": {
+      "count": 4,
+      "blob": "c4410eec8b9f3cf2f3b783aaab9a8e324bbabc04"
+    },
+    "public/js/rate-limit-tracker.js": {
+      "count": 0,
+      "blob": "bac49e25e849c24b278ed9bc5d2ca96622c948ce"
+    },
+    "public/js/reasoning-levels.js": {
+      "count": 0,
+      "blob": "410c59891e810678889d75d9f1d07dd4363c3ca6"
+    },
+    "public/js/remote/app-remote.js": {
+      "count": 14,
+      "blob": "67251c5928651293c93b0d7d2b6f19bf673b2214"
+    },
+    "public/js/rocket-launch.js": {
+      "count": 0,
+      "blob": "3b67f56b543fc7cadaba5bfeea09a861a0e8bc15"
+    },
+    "public/js/sched-tasks-panel.js": {
+      "count": 3,
+      "blob": "564839ca23663d8bc8b2fe37348e97be0180801d"
+    },
+    "public/js/select-fancy.js": {
+      "count": 0,
+      "blob": "2d33948c91af54b65ed7b6fddcc1370b687903e9"
+    },
+    "public/js/send-icon-themes.js": {
+      "count": 3,
+      "blob": "f4ed1fcf1f7469a1fd5709701a9f29bcac0b5fd0"
+    },
+    "public/js/settings-rewrite.js": {
+      "count": 3,
+      "blob": "502fae17dc4b285e070fde43d0a7510fea32c9e8"
+    },
+    "public/js/space-meteors.js": {
+      "count": 0,
+      "blob": "aa0a7d2164fb1e14a60ee568b314299fe1cf1288"
+    },
+    "public/js/storage-guard.js": {
+      "count": 0,
+      "blob": "4dcd2e11111b8ffe398239d6113ff9d24a5cd1cc"
+    },
+    "public/js/store.js": {
+      "count": 0,
+      "blob": "ccc88d4f5788344fa88d86b3b0babcc7da15f628"
+    },
+    "public/js/style-packs.js": {
+      "count": 2,
+      "blob": "b675d9d28c443b576a7574747662fd9ff427e666"
+    },
+    "public/js/svg-icons.js": {
+      "count": 1,
+      "blob": "da0a549ebad2e74018edc4237e451ce7d4fa850f"
+    },
+    "public/js/sync-client.js": {
+      "count": 0,
+      "blob": "244cdb8bccbf14dc3a6aa96775396b2e0713e0f1"
+    },
+    "public/js/theme.js": {
+      "count": 2,
+      "blob": "3df6d55fce5ebd6b322bcea93d62d160866d8069"
+    },
+    "public/js/timeline-view.js": {
+      "count": 3,
+      "blob": "e9a356cd683acae3f5f60ee80431f4d529000362"
+    },
+    "public/js/toast-stack.js": {
+      "count": 3,
+      "blob": "020fd8121fc74a1ce0b6cccd601090a6d367e524"
+    },
+    "public/js/tools-00-category-state.js": {
+      "count": 0,
+      "blob": "2631a524f3478e19ec101850d8e4a4e6167ab911"
+    },
+    "public/js/tools-01-write-definitions.js": {
+      "count": 0,
+      "blob": "574a905a158fb27a1d8c62e567e243cdd973549b"
+    },
+    "public/js/tools-02-category-switch.js": {
+      "count": 0,
+      "blob": "4cb100db83fb34dc0b24b97e60d2b1f036ff4697"
+    },
+    "public/js/tools-03-system-prompt.js": {
+      "count": 0,
+      "blob": "18597ce4b49b77d9ad16a00f02dc71525ea23c63"
+    },
+    "public/js/tools-04-execute.js": {
+      "count": 0,
+      "blob": "db89cee2b64fb8650a6bf4871a910154c24a1bfb"
+    },
+    "public/js/tools-05-execute-api.js": {
+      "count": 0,
+      "blob": "06eab782466f4aa5b3e56e13de9e9c9ac46dc604"
+    },
+    "public/js/tools-06-card-render.js": {
+      "count": 3,
+      "blob": "941f8dbbc10f5d60af137e18ad8dee7d917a90d3"
+    },
+    "public/js/tools-99-startup.js": {
+      "count": 0,
+      "blob": "12cb781a6974c1e7876bd4990abc941a41688394"
+    },
+    "public/js/tools-definitions.js": {
+      "count": 0,
+      "blob": "35e3123b0f8c4372b841e2746ec347d5d7599f30"
+    },
+    "public/js/tools-defs-agent.js": {
+      "count": 0,
+      "blob": "52bd05bbd4fd1848a35015c4cc476314ec05364f"
+    },
+    "public/js/tools-defs-agentbbs.js": {
+      "count": 0,
+      "blob": "841b47fcf59aa4c92ec8378f25dc6e02fe42a872"
+    },
+    "public/js/tools-defs-browser.js": {
+      "count": 0,
+      "blob": "d019fdb217f4b4cbd1b5da33e72727c48aaedf98"
+    },
+    "public/js/tools-defs-categories.js": {
+      "count": 0,
+      "blob": "4be4a2306acf701e0f66dcbd77d5b1bdc3a33845"
+    },
+    "public/js/tools-defs-core.js": {
+      "count": 0,
+      "blob": "e3f5de14be1ffc99125a4ff622fe213a494c83c1"
+    },
+    "public/js/tools-defs-dcc.js": {
+      "count": 0,
+      "blob": "f5c961e7c6ee53c3100806414bcd74568d9d2e36"
+    },
+    "public/js/tools-defs-dev.js": {
+      "count": 0,
+      "blob": "3ed94fddcc46346f68146a96ff0d737ea645e275"
+    },
+    "public/js/tools-defs-hack.js": {
+      "count": 0,
+      "blob": "75df595936e7a5da887175fa159224527c87cf96"
+    },
+    "public/js/tools-defs-longplan.js": {
+      "count": 0,
+      "blob": "c0ee1a13de7f518a94d80d0732a32136524a831e"
+    },
+    "public/js/tools-defs-media.js": {
+      "count": 0,
+      "blob": "353b2eaff26af91a22f6faae12d29815e2a49b05"
+    },
+    "public/js/tools-defs-meta.js": {
+      "count": 0,
+      "blob": "89cc30287131e633a399cbe1245dd4cae25b997e"
+    },
+    "public/js/tools-defs-registry.js": {
+      "count": 0,
+      "blob": "7eb86db4b52b8fb040215aeacb888b8e2c4b5189"
+    },
+    "public/js/tools-defs-writing.js": {
+      "count": 0,
+      "blob": "a2428fed6d3611a08da7ba10dac184bb79cd852b"
+    },
+    "public/js/tools-settings.js": {
+      "count": 2,
+      "blob": "8b8275b4b64c303194d5e06762b0c05eb1ea0397"
+    },
+    "public/js/tts.js": {
+      "count": 1,
+      "blob": "7311f002bbe75f394b3ebf435f86a7780a86f4c2"
+    },
+    "public/js/tts_stream_client.js": {
+      "count": 0,
+      "blob": "5105f4dbce37f984487f9edf73ea4cfa098d7350"
+    },
+    "public/js/user-settings.js": {
+      "count": 0,
+      "blob": "7fdcf8d75265e0373bb18b405cc40fb62dfe14a5"
+    },
+    "public/js/voice-input.js": {
+      "count": 0,
+      "blob": "9147c56b1b288704667c79295da9f9b4ef8f5db0"
+    },
+    "public/js/wake-word.js": {
+      "count": 0,
+      "blob": "54bfeaa9f1892b117a47d5cce094418045cbecf7"
+    },
+    "public/js/wb-3d-viewer.js": {
+      "count": 0,
+      "blob": "7a1e5a84c58fc683ea8a529bf6938c3de4777679"
+    },
+    "public/js/win-controls.js": {
+      "count": 0,
+      "blob": "b46156938ee6e7b11f595276e9f04ca40522435f"
+    },
+    "public/js/zf-app-calc.js": {
+      "count": 3,
+      "blob": "7cb880e650a15900da6e876f220365f68b2d6a26"
+    },
+    "public/js/zf-app-chess.js": {
+      "count": 1,
+      "blob": "5c2b2d3ab1ab75a7d6098637ca85d818173fb78f"
+    },
+    "public/js/zf-app-collect.js": {
+      "count": 4,
+      "blob": "40e8d23ca3622da612f04047885229f057472ec3"
+    },
+    "public/js/zf-app-dock.js": {
+      "count": 30,
+      "blob": "8a106cdbfbd87a3dfdd20c1fb45349504643f244"
+    },
+    "public/js/zf-app-engineering.js": {
+      "count": 13,
+      "blob": "792e4e1dc84af529125afd98e8039339f6470a22"
+    },
+    "public/js/zf-app-escape.js": {
+      "count": 5,
+      "blob": "0d841761717159b45fca1a103aee4db7fda31bc6"
+    },
+    "public/js/zf-app-game.js": {
+      "count": 14,
+      "blob": "cec21c046dcef4768700a90f09d11a0c06a48f3c"
+    },
+    "public/js/zf-app-gameasset.js": {
+      "count": 16,
+      "blob": "45f1e36f91dbfebf4b6f73cdff563885cc68dc24"
+    },
+    "public/js/zf-app-hardware.js": {
+      "count": 12,
+      "blob": "76075fc101269de901959968e07b90b12e3e20fd"
+    },
+    "public/js/zf-app-home.js": {
+      "count": 5,
+      "blob": "3ded33abfaa6da5184b7a5582cd75d5646fb5daa"
+    },
+    "public/js/zf-app-iauth.js": {
+      "count": 4,
+      "blob": "8536a4a25eee9de1aa89e1ddab80fcd42a4c9a00"
+    },
+    "public/js/zf-app-idata.js": {
+      "count": 5,
+      "blob": "6f3b13ea32581041111d600465d67f70d4089d02"
+    },
+    "public/js/zf-app-idol.js": {
+      "count": 7,
+      "blob": "1539c19081c9dbb5147535139cc347598eb9b578"
+    },
+    "public/js/zf-app-idwatch.js": {
+      "count": 7,
+      "blob": "4b7a3dc24e251bb4b46f825b2d24074f5767692e"
+    },
+    "public/js/zf-app-igen.js": {
+      "count": 7,
+      "blob": "302f45fa3ab0e1e24bd0e5d1021c4e395b8abd12"
+    },
+    "public/js/zf-app-image.js": {
+      "count": 5,
+      "blob": "79ae3e60d795c0d0bb6c220ab395847be11c584d"
+    },
+    "public/js/zf-app-manga.js": {
+      "count": 21,
+      "blob": "d854f60bc09f03bf51140c772ec8b33e49dbd2cc"
+    },
+    "public/js/zf-app-music.js": {
+      "count": 16,
+      "blob": "4dc89bcc6c0f35f53ad29d8909456c5d98e733bb"
+    },
+    "public/js/zf-app-news.js": {
+      "count": 5,
+      "blob": "e7357cb99f11bbd7711f8101ccca033d988284fd"
+    },
+    "public/js/zf-app-notes.js": {
+      "count": 3,
+      "blob": "16d1d6ce733db5a856d2aca79dc31f35fe667ecd"
+    },
+    "public/js/zf-app-script.js": {
+      "count": 11,
+      "blob": "228feb337ab885a95c557b4305cea637f94130b3"
+    },
+    "public/js/zf-app-trustee.js": {
+      "count": 2,
+      "blob": "59423622113c370ec1d044bc630c8e95b2d77903"
+    },
+    "public/js/zf-app-tv.js": {
+      "count": 2,
+      "blob": "7eff6ac27faab21d45c18851b2528861bcf6530a"
+    },
+    "public/js/zf-app-video.js": {
+      "count": 7,
+      "blob": "ad703380f6afb7c61095db3a6c8949dfab1dbc81"
+    },
+    "public/js/zf-app-web.js": {
+      "count": 14,
+      "blob": "7fcc43ebe268441570f7982465c44dfe5c4ccd3a"
+    },
+    "public/js/zf-applock.js": {
+      "count": 1,
+      "blob": "d112e36c1ee939b48df85445fd6f9a2aecd702c3"
+    },
+    "public/js/zf-arrow-core.js": {
+      "count": 1,
+      "blob": "a17aca6b5fdd9409204169ab0d8ca12a897690d8"
+    },
+    "public/js/zf-arrow-fx.js": {
+      "count": 0,
+      "blob": "213233d57dd0dbcf7dd22c96b5d674c7deaa5221"
+    },
+    "public/js/zf-color-slider-select.js": {
+      "count": 5,
+      "blob": "ef63f53a0fb414dea47a906f216d51fe44c473a1"
+    },
+    "public/js/zf-coupon-bubble.js": {
+      "count": 2,
+      "blob": "2d747d52a5489eaec1d7a81c6ba6253319011c2f"
+    },
+    "public/js/zf-dark-tooltip.js": {
+      "count": 0,
+      "blob": "185cf5cd91bbff5273063d2d23b52183fb1b76f8"
+    },
+    "public/js/zf-dialog-shim.js": {
+      "count": 3,
+      "blob": "abc7025d70c48cdfc933ee83ff26063ede18d717"
+    },
+    "public/js/zf-dock-defaultorder.js": {
+      "count": 0,
+      "blob": "9f1ef1e54914672e35b8d3aa8a70edd25b3d726f"
+    },
+    "public/js/zf-dock-icons.js": {
+      "count": 1,
+      "blob": "2b2cd3a2e7dcc4363ac2e5c9d4d8f16172dda397"
+    },
+    "public/js/zf-dom-detach.js": {
+      "count": 0,
+      "blob": "7884d71f1e7e04f6e762132da39c2c582014df00"
+    },
+    "public/js/zf-empty-tips.js": {
+      "count": 1,
+      "blob": "220e0513748781302de86fb134977ea9a7dc13fc"
+    },
+    "public/js/zf-ext-entries.js": {
+      "count": 0,
+      "blob": "29679d5c2d5011dcf49859ad1f6d058e306cc87e"
+    },
+    "public/js/zf-icons.js": {
+      "count": 1,
+      "blob": "e578032811182be866ebe27839d8d90f9d928056"
+    },
+    "public/js/zf-mem-watch.js": {
+      "count": 0,
+      "blob": "cbad25eedda17c0c1823c3b427a1fd1743508fe0"
+    },
+    "public/js/zf-newbie-village.js": {
+      "count": 3,
+      "blob": "4c25eb09eca16ca7e71fdde0968294eef3b24ac9"
+    },
+    "public/js/zf-organize-batch-entry.js": {
+      "count": 0,
+      "blob": "b55bb859987bb9629ef0e0d87ff2d8e784b98551"
+    },
+    "public/js/zf-overview-card-adaptive.js": {
+      "count": 0,
+      "blob": "cd0fbc4a2b794235dfe3578211e720e862264018"
+    },
+    "public/js/zf-rec-anim.js": {
+      "count": 0,
+      "blob": "8be9409179ee71e3df174676c26a9824775a6cdb"
+    },
+    "public/js/zf-sandtable-engine.js": {
+      "count": 1,
+      "blob": "2039b97af567310f8ec526bc4036ecf1c3ffc3d7"
+    },
+    "public/js/zf-ui-mounts.js": {
+      "count": 0,
+      "blob": "d83a97c5fe2f23371a7c9b98bd4f7e3c26b79780"
+    }
+  }
+}

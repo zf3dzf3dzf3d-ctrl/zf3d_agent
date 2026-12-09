@@ -4,6 +4,15 @@
 import os
 from tools.coding.backend import _private_guard as _pg
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'list_dir handler',
+}
+
 TOOL_NAME = 'list_dir'
 
 

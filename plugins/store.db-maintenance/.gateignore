@@ -1,0 +1,5 @@
+# 过渡豁免登记（策划案v4 T5b，2026-12-01 bravo）
+# old-track-import = 桥接 server/db 维护线程启停口（_start_maintenance_thread /
+# stop_maintenance，实现体留在内核 db.py，线程启停权归本插件——与 schedule.employee
+# T5a 同构）；实现体下沉/内核收口（T8 完成态）后删除本豁免。
+old-track-import

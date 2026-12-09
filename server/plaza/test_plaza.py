@@ -4,7 +4,7 @@
 
 【隔离保证 2026-11-23】默认通过 ZF_PLAZA_PORT 环境变量（ws_plaza 支持）把测试
 实例钉在随机空闲端口上，绝不直连生产大厅；要针对活服务做直连验收，须显式
-`set ZF_PLAZA_PORT=8625` 后运行（此时昵称/trace_id 仍带随机后缀防撞车）。
+`set ZF_PLAZA_PORT=8635` 后运行（此时昵称/trace_id 仍带随机后缀防撞车）。
 """
 import os, sys, json, time, socket, threading, random
 

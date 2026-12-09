@@ -41,7 +41,7 @@
 
 ## 8. 运行命令
 - 默认 shell 用 Windows cmd(项目在 Windows)
-- Python 脚本用 `C:\Python313\python.exe`,不要假设 python 在 PATH
+- Python 脚本用项目内解释器 `python\python.exe`（工作根目录下的 python 子目录，完整路径以「工作环境」节为准）,不要假设 python 在 PATH
 - 长任务加 `timeout`(秒)
 
 ## 9. 工具分类

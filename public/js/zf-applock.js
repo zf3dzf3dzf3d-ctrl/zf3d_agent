@@ -77,7 +77,7 @@
       api('/api/applock/check?app=' + encodeURIComponent(app)).then(function (res) {
         if (res && res.ok && !res.needUnlock) { onPass(); }
         else if (res && res.wait > 0) {
-          alert('该应用因多次密码错误被锁定，请 ' + Math.ceil(res.wait / 60) + ' 分钟后再试');
+          _dlgAlert('该应用因多次密码错误被锁定，请 ' + Math.ceil(res.wait / 60) + ' 分钟后再试');
         } else { show(app, onPass); }
       }).catch(onPass); /* 查询失败不拦人（服务器不可达时前端不该更严） */
     },

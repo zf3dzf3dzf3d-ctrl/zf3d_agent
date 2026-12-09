@@ -22,19 +22,18 @@
 | # | 展示位 | 内容来源 | 同步方式 | 验证方法 |
 |---|---|---|---|---|
 | 1 | 设置面板·简介/帮助 | 直接 fetch `docs/*.md` 渲染（`public/js/panel-docs-sync.js`） | **零操作**，改 MD 刷新页面即生效 | 打开面板看内容 |
-| 2 | GitHub 仓库 | `README.md` | git push 两个仓库（见下） | jsdelivr CDN：`cdn.jsdelivr.net/gh/<owner>/<repo>@main/README.md` |
+| 2 | ~~GitHub 仓库~~ **已禁** | `README.md` | ⛔ 用户明令（2026-11-27）：未经用户允许一律禁止推 GitHub。全局 pre-push 钩子 github-guard 已物理拦截，勿再执行 `git push github` | （历史 CDN 缓存可能仍存） |
 | 3 | Gitee 仓库 | 同一份 `README.md` | git push + 简介版本号走 API | 打开 gitee.com/zf3d/zf3d_agent |
 | 4 | 官网 agent.asp | `C:\work\web\agent.asp`（排版独立，正文对齐 docs） | curl 触发同步（**禁止在 C:\work\web 执行 git push**，该目录 origin 是 zf3d_agent 仓库） | 30 秒后 curl 官网页面核对 |
 
-### git push 两个仓库（内容相同时一次提交两处推送）
+### git push（仅 gitee；GitHub 已禁）
 ```
-cd /d F:\朱峰智能体无限_新版本\朱峰智能体无限_5.1.2_发布版
+cd /d <本项目根目录>
 git add docs README.md
 git commit -m "docs: ..."
 git push gitee main
-git push github main
 ```
-（remote 名以 `git remote -v` 实际输出为准）
+> ⛔ 禁止 `git push github`：用户 2026-11-27 明令未经允许禁止推 GitHub（全局钩子会拦截）。历史上 GitHub 曾是发布渠道，现已撤销。
 
 ### 官网发布（C:\work\web 仓库）
 ```

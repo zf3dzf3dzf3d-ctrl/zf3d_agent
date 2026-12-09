@@ -2,11 +2,35 @@
   "id": "ui.middle-note",
   "name": "随手标题·中键双击",
   "version": "1.0.0",
-  "spec": 1,
+  "spec": 3,
   "type": "ui",
-  "entry": { "py": "main.py" },
-  "capabilities": ["ui.mount", "log.write"],
+  "entry": {
+    "py": "main.py"
+  },
   "provides": "ui_middle_note",
   "description": "i缩小整理模式+无限画布：空白处双击鼠标中键，在鼠标位置创建随手标题（QuickNote）。防三连击/防拖拽误触。",
-  "zfVersion": ">=6.0.0"
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "low",
+    "flags": [
+      "ui-mounts",
+      "writes-logs"
+    ],
+    "reasons": [
+      "挂载 UI 面板",
+      "写运行日志"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:cc35b146c6a00d94e7cb70f676c05a000d113e1b7db0364836c7d128aae088ba",
+    "sig": "ZQ1tMq1SayG8Z7x2YIipVd0WImhNbIAJcFL05YlYvoXLl2D+z7qfvlMOPOM8nRGW/lRxQA4kxVsAKPMGlP0LDA==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "ui.mount",
+    "log.write"
+  ]
 }

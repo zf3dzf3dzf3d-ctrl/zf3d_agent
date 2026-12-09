@@ -34,6 +34,40 @@ class HandlerBase(BaseHTTPRequestHandler):
     # 缓冲调小：wfile 每次写尽快落到 socket，配合每写必 flush 保证低延迟
     wbufsize = 0  # 无缓冲直写（BaseHTTPRequestHandler 默认 0，显式声明防被子类覆盖）
 
+    # 【CSP 响应头化 2026-12-03 bravo 值守轮2】纵深防御（delta 审计台账残留项）：
+    # index.html L24 的 CSP meta 在 innerHTML 注入场景不生效，响应头是唯一可靠层。
+    # 策略与 meta 逐字一致（交集=自身，零回归）；响应已带 CSP 头（如 webproxy 沙箱页
+    # mixin_webproxy 的 CSP:sandbox）则跳过不覆盖；异常兜底退化为无头，不影响响应本体。
+    # 【fix2#87 评估 2026-12-04】unsafe-inline=内联引导块依赖（去内联挂治理案 nonce 化路线，
+    # md-render #92 已禁写 on*）；connect-src http:/https:=用户自配模型端点+本地多端口 LLM
+    # （Ollama :11434 等，'self' 仅本页端口）硬依赖，不可白名单化。改策略须 meta/头两处同步。
+    _CSP_VALUE = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                  "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; "
+                  "media-src 'self' data: blob: https:; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:* https:; "
+                  "frame-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; "
+                  "child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'")
+
+    def end_headers(self):
+        """覆写统一出口：所有响应（static/_send_json/proxy/webproxy）均经此处。
+        锁审计：无锁参与，BaseHTTPRequestHandler 单请求单线程，无并发重入风险。"""
+        try:
+            buf = getattr(self, '_headers_buffer', None)
+            if buf:
+                already = any(isinstance(h, bytes) and b'content-security-policy' in h.lower()
+                              for h in buf)
+                if not already:
+                    self.send_header('Content-Security-Policy', self._CSP_VALUE)
+        except Exception:
+            pass  # 兜底：头部注入失败不影响响应本体（退化为现状=仅 meta）
+        super().end_headers()
+        # 【验证#84 2026-12-04】headers_sent 标记补赋值点：end_headers 是所有响应的
+        # 统一出口（static/_send_json/proxy/webproxy 均经此处），经此处即视为响应头已发出。
+        # handle_one_request 兜底据此防流式/SSE 二次 send_response 协议污染（原标记永 False=死代码）。
+        try:
+            self._headers_sent = True
+        except Exception:
+            pass
+
     def send_error(self, code, message=None, explain=None):
         """【兜底 2026-10-11】把标准库的 HTML 错误页（手机峰控看到的就是这种乱码 500 页）
         统一替换为项目 JSON 错误格式，前端/APP 才能展示可读信息。"""
@@ -54,6 +88,14 @@ class HandlerBase(BaseHTTPRequestHandler):
             # 防止本兜底自身递归：只兜一次
             try:
                 self.close_connection = True
+                # 【审计#84·delta 2026-12-04】headers_sent 防二次响应污染：
+                # 流式/SSE 场景响应头和分块可能已发出，此时再 send_response 会
+                # 把新状态行拼进流里（协议污染）；Content-Length 模式下重复发送
+                # 则让声明长度与实际不符。已发过头就只断连+记日志，不再写 socket。
+                if getattr(self, '_headers_sent', False):
+                    self.close_connection = True
+                    traceback.print_exc()
+                    return
                 # 安全：对外不回异常原文（可能含内部路径/细节），只回类型描述；详情见日志
                 self._send_json({'ok': False, 'error': '服务器内部错误: %s' % type(_e).__name__}, 500)
             except Exception:
@@ -90,12 +132,20 @@ class HandlerBase(BaseHTTPRequestHandler):
         host = (self.headers.get('Host') or '').strip()
         if host and origin.rstrip('/') == f'http://{host}':
             return True
-        if origin.startswith('http://127.0.0.1') or origin.startswith('http://localhost'):
-            # 【安全修复 2026-11-07】前缀匹配可被 http://127.0.0.1.evil.com 绕过，
-            # 改用 security.py 同款严格主机白名单正则
-            import re as _re
-            _m = _re.match(r'^https?://([^/:]+)(?::\d+)?/?$', origin, _re.I)
-            if _m and _m.group(1).lower() in ('localhost', '127.0.0.1', '[::1]', '::1'):
+        # 【安全修复 2026-11-07】前缀匹配可被 http://127.0.0.1.evil.com 绕过，
+        # 改用 security.py 同款严格主机白名单正则。
+        # 【审计#16 2026-12-04】再加端口一致性：Origin 端口必须与 Host 端口相同，
+        # 本机其他端口的页面不再视为可信源（跨端口 CSRF 收口）。
+        import re as _re
+        _m = _re.match(r'^https?://([^/:]+)(?::(\d+))?/?$', origin, _re.I)
+        if _m and _m.group(1).lower() in ('localhost', '127.0.0.1', '[::1]', '::1'):
+            _oport = _m.group(2) or ''
+            _hport = ''
+            if host:
+                _hm = (_re.match(r'^\[(.+?)\]:(\d+)$', host)
+                       or _re.match(r'^([^:]+):(\d+)$', host))
+                _hport = _hm.group(2) if _hm else ''
+            if _oport == _hport:
                 return True
         self._send_json({'ok': False, 'error': 'Forbidden: cross-origin request rejected'}, 403)
         return False
@@ -110,6 +160,11 @@ class HandlerBase(BaseHTTPRequestHandler):
                 self.close_connection = True  # 无法简单排干，直接断开
                 return
             length = int(self.headers.get('Content-Length', 0) or 0)
+            # 【审计#82·delta 2026-12-04】CL 声明值先做合理性闸：负数/超大（>100MB）
+            # 直接断开，既防整数游戏也防用巨声明占内存慢慢读的本地 DoS。
+            if length < 0 or length > 100 * 1024 * 1024:
+                self.close_connection = True
+                return
             if length > 0:
                 # body 只读一次并缓存：后续 _read_body() 直接取缓存，
                 # 避免"先排干再读取"导致二次读为空、json.loads 报
@@ -117,6 +172,16 @@ class HandlerBase(BaseHTTPRequestHandler):
                 raw = self.rfile.read(length)
                 self._cached_raw_body = raw
                 self._body_consumed = True
+                # 【审计#82·delta 2026-12-04】声明/实际一致性检测：按声明读完后
+                # socket 仍有立即可读数据 = CL 与实际不符（本地走私面：残留字节
+                # 会被 keep-alive 当下一个请求的请求行解析）。标记断开连接。
+                try:
+                    import select as _sel
+                    _sock = getattr(self, 'connection', None)
+                    if _sock is not None and _sel.select([_sock], [], [], 0)[0]:
+                        self.close_connection = True
+                except Exception:
+                    pass
         except Exception:
             self.close_connection = True
 
@@ -131,16 +196,39 @@ class HandlerBase(BaseHTTPRequestHandler):
         return self.rfile.read(length) if length > 0 else b''
 
     def _read_json(self):
-        """Safely read JSON body, return {} on failure."""
+        """Safely read JSON body.
+        【审计#83·delta 2026-12-04】解析失败不再静默返回 {}：静默空参会让写端点
+        拿着默认值把危险动作当"没填参数"执行掉（如 action 缺省走第一个分支）。
+        现在缓存解析状态，调用方可用 _json_error 判断；空 body 仍按 {} 处理
+        （GET 式调用无 body 属正常形态），只有"声称有 body 但解析失败"才标记错误。
+        """
+        self._json_error = None
         try:
             length = int(self.headers.get('Content-Length', 0) or 0)
             raw = self._cached_body(length) if length > 0 else b''
             if not raw:
                 return {}
             data = json.loads(raw.decode('utf-8', 'ignore'))
-            return data if isinstance(data, dict) else {}
-        except Exception:
+            if not isinstance(data, dict):
+                self._json_error = 'body is not a JSON object'
+                return {}
+            return data
+        except Exception as _je:
+            self._json_error = 'invalid JSON body: %s' % type(_je).__name__
             return {}
+
+    def _require_json(self):
+        """【审计#83 配套】写端点入口可调用：JSON 解析失败时直接 400，
+        杜绝"空参走默认动作"的事故面。返回 None 表示可继续（body 正常或无 body）。
+        用法：err = self._require_json(); if err: return（_require_json 已回 400）。
+        """
+        if getattr(self, '_json_error', None):
+            try:
+                self._send_json({'ok': False, 'error': '请求体 JSON 解析失败: %s' % self._json_error}, 400)
+            except Exception:
+                pass
+            return self._json_error
+        return None
     def _send_json(self, data, code=200, extra_headers=None):
         body = json.dumps(data, ensure_ascii=True).encode('utf-8')
         try:
@@ -174,14 +262,15 @@ class HandlerBase(BaseHTTPRequestHandler):
 
     def _send_error(self, msg, code=400):
         tb_str = traceback.format_exc()
-        # 安全：静默模式下不向客户端返回 Python traceback（泄露内部路径）；
-        # 排查问题时把 config.QUIET_CONSOLE 改为 False 即可恢复。
-        try:
-            from config import QUIET_CONSOLE
-        except Exception:
-            QUIET_CONSOLE = True
-        self._send_json({'ok': False, 'error': msg,
-                         'traceback': None if QUIET_CONSOLE else (tb_str[-500:] if tb_str != 'NoneType: None\n' else None)}, code)
+        # 【渗透整改 2026-12-01 V8】彻底不再向客户端回 traceback（即便 QUIET_CONSOLE=False）：
+        # 栈帧含内部绝对路径/模块结构，属信息泄露面；排查走服务端日志
+        # （data/_err_trace.log + 控制台 print_exc），前端字段保留仅为兼容旧 JS 判空。
+        if tb_str and tb_str.strip() and tb_str.strip() != 'NoneType: None':
+            try:
+                traceback.print_exc()
+            except Exception:
+                pass
+        self._send_json({'ok': False, 'error': msg, 'traceback': None}, code)
 
     @staticmethod
     def _sanitize_surrogates(obj):
@@ -203,7 +292,7 @@ class HandlerBase(BaseHTTPRequestHandler):
         """400 诊断专用落盘（不依赖 stdout——10:44 起服务器 stdout 在 bat 控制台窗口，
         server_stdout.log 已失联）。仅在异常路径触发，正常请求零开销。"""
         try:
-            with open(os.path.join(BASE_DIR, 'server', 'diag_body_400.log'), 'a', encoding='utf-8') as _f:
+            with open(os.path.join(BASE_DIR, 'server', 'logs', 'diag_body_400.log'), 'a', encoding='utf-8') as _f:
                 _f.write(s + '\n')
         except Exception:
             pass
@@ -295,8 +384,16 @@ class HandlerBase(BaseHTTPRequestHandler):
         if not rel:
             return None
         # 解析并规范化，确保仍在 base 内
+        # 【fix2#205 2026-12-04 charlie】对齐 tool_base.py 口径（normcase+realpath）：
+        # 原裸 abspath+commonpath 大小写敏感（Windows 盘符/目录大小写变体可绕过）且
+        # 不解 symlink/junction（项目内 junction 指向项目外可逃逸）。realpath 落点
+        # 仍须在 normcase(base) 内，双保险一致后放行。
         full = os.path.abspath(os.path.join(base, rel))
-        if os.path.commonpath([base, full]) != base:
+        real = os.path.realpath(full)
+        base_n, full_n, real_n = os.path.normcase(base), os.path.normcase(full), os.path.normcase(real)
+        if os.path.commonpath([base_n, full_n]) != base_n:
+            return None
+        if os.path.commonpath([base_n, real_n]) != base_n:
             return None
         return full
 

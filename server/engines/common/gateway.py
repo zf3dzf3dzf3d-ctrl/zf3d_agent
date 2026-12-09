@@ -10,26 +10,29 @@
 
 引擎调用方（agent_loop / mega_task / mixin 线路）统一收敛到本入口，
 通过 policy 参数实现按调用灰度切换，不再全局硬编码。
+
+【P0#63 修复 2026-12-04（echo 车道，审计 #63）】
+旧实现：全进程 _PERCALL_LOCK 包住整个 _dp.call_upstream（内含 120~300s 上游 HTTP），
+所有上游 LLM 调用被强制串行——蜂群「并发」完全失效，一个慢请求卡死全部智能体。
+新实现：per-call 覆盖存于 dual_protocol 的 threading.local（每线程独立），
+同线程 set→调用→finally 恢复严格配对，跨线程零争用；_PERCALL_LOCK 彻底移除，
+上游调用恢复完全并发。锁审计：本文件已无任何锁，无持锁重入风险。
 """
-import threading
-
 import common.dual_protocol as _dp
-
-# per-call 覆盖的换入/换出必须串行：_PERCALL_OVERRIDE 是 dual_protocol 模块级全局，
-# 并发"读旧值→设置→finally 恢复"会互相踩（A 恢复时抹掉 B 的覆盖，或 B 读到 A 的 prev）
-_PERCALL_LOCK = threading.Lock()
 
 
 def call_upstream(ctx, payload, policy=None):
     policy = policy or {}
-    with _PERCALL_LOCK:
-        prev = _dp._PERCALL_OVERRIDE
-        if policy.get('protocol') or policy.get('ctx_mode'):
-            _dp._PERCALL_OVERRIDE = {
-                'protocol': policy.get('protocol') or (prev or {}).get('protocol') or 'auto',
-                'ctx_mode': policy.get('ctx_mode') or (prev or {}).get('ctx_mode') or 'truncate',
-            }
-        try:
-            return _dp.call_upstream(ctx, payload)
-        finally:
-            _dp._PERCALL_OVERRIDE = prev
+    if not (policy.get('protocol') or policy.get('ctx_mode')):
+        # 无 per-call 覆盖：直通，不碰线程本地状态（绝大多数调用走此快速路径）
+        return _dp.call_upstream(ctx, payload)
+    # 有覆盖：换入（仅本线程可见）→ 调用 → finally 恢复
+    prev = _dp.get_percall_override()
+    _dp.set_percall_override({
+        'protocol': policy.get('protocol') or (prev or {}).get('protocol') or 'auto',
+        'ctx_mode': policy.get('ctx_mode') or (prev or {}).get('ctx_mode') or 'truncate',
+    })
+    try:
+        return _dp.call_upstream(ctx, payload)
+    finally:
+        _dp.set_percall_override(prev)

@@ -8,13 +8,38 @@ except Exception:
 # 角色数据库文件路径
 _ROLES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            'private', 'roles_db.json')
+# 出厂种子：随安装包分发的初始角色库（server/factory_roles_seed.json，源自 6.1.0 正式角色库 45 角色）
+_FACTORY_SEED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'factory_roles_seed.json')
 _lock = threading.Lock()
+_seed_tried = False
+
+
+def _ensure_factory_seed():
+    """出厂种子播种：仅在 roles_db.json 完全不存在（全新安装/首次运行）时，
+    用安装包内置种子初始化角色库；已有任何数据的老用户一律不覆盖。一次性尝试，失败静默降级。"""
+    try:
+        if os.path.exists(_ROLES_PATH) or not os.path.exists(_FACTORY_SEED_PATH):
+            return
+        with open(_FACTORY_SEED_PATH, 'r', encoding='utf-8-sig') as f:
+            seed = json.load(f)
+        if isinstance(seed, dict) and seed.get('roles'):
+            os.makedirs(os.path.dirname(_ROLES_PATH), exist_ok=True)
+            tmp = _ROLES_PATH + '.seed_tmp'
+            with open(tmp, 'w', encoding='utf-8-sig') as f:
+                json.dump(seed, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, _ROLES_PATH)
+    except Exception:
+        pass  # 种子缺失/损坏时静默降级，维持空角色列表
 
 # 【性能优化1】进程内缓存：避免每次请求都读磁盘。以文件 mtime 判断失效。
 _cache = {'mtime': 0, 'data': None}
 
 
 def _load():
+    global _seed_tried
+    if not _seed_tried:
+        _seed_tried = True
+        _ensure_factory_seed()
     try:
         mtime = os.path.getmtime(_ROLES_PATH)
         # 缓存仍有效，直接返回

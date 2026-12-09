@@ -9,6 +9,8 @@
 <head>
 
 
+    
+
     <link rel="stylesheet" href="css/theme-quiet.css?v=62968af8">
 
 <script>try { var _qt = localStorage.getItem('quiet-theme'); if (_qt) document.documentElement.dataset.theme = _qt; } catch(e) {}</script>
@@ -19,7 +21,11 @@
 
     
 
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' ws: wss: http: https:; frame-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <!-- 【fix2#87 CSP 评估 2026-12-04】现行策略为有意的功能平衡，非疏忽：
+         ① script-src unsafe-inline：全站内联 <script> 引导块（无构建哲学）依赖它，去内联需 hash 化全部内联块（309 个无 defer script），渐进路线见 md-render #92（on* 已禁写）；候选 nonce 化改造挂治理案 v2。
+         ② connect-src http:/https: 全开放：用户自配模型端点（任意 https API）+ 本地多端口 LLM 服务（Ollama :11434 / LM Studio :1234 等，'self' 只含本页 8630 端口，删 http: 即断本地 LLM）——白名单不可枚举，保留。
+         ③ 已收紧项：object-src 'none'、base-uri/form-action 'self'、worker/child-src blob: 白名单。响应头层与 meta 逐字同步（handler_base._CSP_VALUE），改此处必同步彼处。 -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' ws: wss: http://127.0.0.1:* http://localhost:* https:; frame-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 
     <meta name="google" content="notranslate">
 
@@ -33,30 +39,30 @@
 
 
 
-    <script src="js/zf-dialog-shim.js?v=d8dbbbbb"></script>
-<script src="js/dog-guard-cleanup.js?v=c0884588"></script>
+    <script src="js/zf-dialog-shim.js?v=954d3295"></script>
+<script src="js/dog-guard-cleanup.js?v=3b4c3389"></script>
 
 <link rel="stylesheet" href="css/app-workbench-drawer.css?v=ef5af9dd">
 
     
 
-    <link rel="icon" href="assets/favicon.png?v=2">
+    <link rel="icon" href="assets/favicon.png?v=bad59394">
 
 
 
-    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=2">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=57563453">
 
-    <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png?v=2">
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png?v=ea8fdcaf">
 
 
 
-        <link rel="stylesheet" href="css/style-base.css?v=3ec3f077">
+        <link rel="stylesheet" href="css/style-base.css?v=26b9a3cc">
 
         <link rel="stylesheet" href="css/canvas-arrows.css?v=11ab29f0">
 
 
 
-    <link rel="stylesheet" href="css/splits/split-01-base.css?v=e1beab25">
+    <link rel="stylesheet" href="css/splits/split-01-base.css?v=bc61a9b1">
 
     <link rel="stylesheet" href="css/splits/split-02-layout.css?v=ef385107">
 
@@ -66,7 +72,7 @@
 
     <link rel="stylesheet" href="css/splits/split-05-panels.css?v=d1db93b0">
 
-    <link rel="stylesheet" href="css/splits/split-06-sidebar.css?v=6bbb98ee">
+    <link rel="stylesheet" href="css/splits/split-06-sidebar.css?v=1db07a47">
 
     <link rel="stylesheet" href="css/splits/split-07-markdown.css?v=fd98cd8b">
 
@@ -80,12 +86,12 @@
 
 
 
-    <link rel="stylesheet" href="css/style-chatbox.css?v=f87cd41c">
-    <link rel="stylesheet" href="css/chatbox-display-modes.css?v=2cd001e8">
+    <link rel="stylesheet" href="css/style-chatbox.css?v=fadc9c6a">
+    <link rel="stylesheet" href="css/chatbox-display-modes.css?v=c5ad9da2">
 
     <link rel="stylesheet" href="css/zf-box-anim.css?v=45d18b22">
 
-    <link rel="stylesheet" href="css/chatbox-skins.css?v=0125a84d">
+    <link rel="stylesheet" href="css/chatbox-skins.css?v=94bb74c9">
 
     <link rel="stylesheet" href="css/chatbox-bottom-merge.css?v=660271e3">
 
@@ -95,17 +101,18 @@
 
     <link rel="stylesheet" href="css/image-node.css?v=092cbe52">
 
-    <link rel="stylesheet" href="css/style-kite.css?v=86a9d57f">
+    <link rel="stylesheet" href="css/style-kite.css?v=74fe5d7a">
 
-    <link rel="stylesheet" href="css/style-kite-modes.css?v=cb3f3d23">
+    <link rel="stylesheet" href="css/style-kite-modes.css?v=69976385">
 
     <link rel="stylesheet" href="css/app-imageviewer.css?v=9cdb52b3">
 
-    <link rel="stylesheet" href="css/style-tools.css?v=6d140d1e">
+    <link rel="stylesheet" href="css/style-tools.css?v=a6dc8be1">
 
     <link rel="stylesheet" href="css/style-settings-nav.css?v=68c23eef">
 
-    <link rel="stylesheet" href="css/model-config-types.css?v=dba67906">
+    <link rel="stylesheet" href="css/model-config-types.css?v=3233b3a0">
+    <link rel="stylesheet" href="css/model-config-groups.css?v=698364c1">
 
     
 
@@ -119,7 +126,7 @@
 
 
 
-    <link rel="stylesheet" href="css/style-extras.css?v=50709206">
+    <link rel="stylesheet" href="css/style-extras.css?v=4e6a593a">
 
     <link rel="stylesheet" href="css/tool-stats.css?v=445ecc4b">
 
@@ -129,11 +136,11 @@
 
     <!-- 2026-11-19 删除废弃i整理相关CSS引用（minimap-organize已下线） -->
 
-    <link rel="stylesheet" href="css/logpanel.css?v=4646e48d">
+    <link rel="stylesheet" href="css/logpanel.css?v=fceea0ff">
 
 
 
-    <link rel="stylesheet" href="css/style-taskpanel.css?v=242f348c">
+    <link rel="stylesheet" href="css/style-taskpanel.css?v=9db525d9">
 
     <link rel="stylesheet" href="css/style-sidepanel-polish.css?v=fef205fc">
 
@@ -147,9 +154,9 @@
 
 <link rel="stylesheet" href="css/turbo-kite.css?v=7e04c0ac">
 
-    <link rel="stylesheet" href="/css/style-brain.css?v=2" />
+    <link rel="stylesheet" href="css/style-brain.css?v=7a43a01d" />
 
-    <link rel="stylesheet" href="/css/style-dream.css?v=1" />
+    <link rel="stylesheet" href="css/style-dream.css?v=bbbef1f8" />
 
     <link rel="stylesheet" href="css/style-health.css?v=ac770528">
 
@@ -170,7 +177,7 @@
 <link rel="stylesheet" href="css/inline-boot.css?v=fdc4878b">
 
 
-<script src="js/chatbox-responsive-clamp.js?v=42de6a2a"></script>
+<script src="js/chatbox-responsive-clamp.js?v=3e0ddbd0"></script>
 </head>
 
 
@@ -185,7 +192,7 @@
 
     
 
-    <script src="js/dom-boot.js?v=754d2676"></script>
+    <script src="js/dom-boot.js?v=65577937"></script>
 
     <link rel="stylesheet" href="css/inline-login.css?v=150356eb">
 
@@ -195,7 +202,7 @@
 
     
 
-    <script src="js/dom-login.js?v=8b01bde3"></script>
+    <script src="js/dom-login.js?v=fc3d9436"></script>
 
 
 
@@ -205,9 +212,12 @@
 
     
 
-    <script src="js/dom-topbar.js?v=58f79e04"></script>
+    <script src="js/dom-topbar.js?v=7f3070e5"></script>
+    <script src="js/dom-updater.js?v=d65a819d" defer></script>
 
     <script src="js/win-controls.js?v=80f60366"></script>
+<!-- 【fix4 白屏税治理】ui-fancy 组合包（3→1，源文件见 public/js/bundles/ui-fancy.js 头部分隔注释） -->
+    <script src="js/bundles/ui-fancy.js?v=bca6946e" defer></script>
 
 
 
@@ -217,7 +227,7 @@
 
     
 
-    <script src="js/dom-theme-panel.js?v=98cc9dd5"></script>
+    <script src="js/dom-theme-panel.js?v=8db5c61a"></script>
 
 <link rel="stylesheet" href="css/inline-misc3.css?v=811a88dd">
 
@@ -233,7 +243,7 @@
 
     
 
-    <script src="js/dom-canvas.js?v=cef59ce1"></script>
+    <script src="js/dom-canvas.js?v=17a48a5c"></script>
 
 
 
@@ -243,9 +253,9 @@
 
     
 
-    <script src="js/chatbox-tree-focus.js?v=0bd09cf9"></script>
+    <script src="js/chatbox-tree-focus.js?v=61d0bc3e"></script>
 
-    <script src="js/dom-status.js?v=1cef8ad1"></script>
+    <script src="js/dom-status.js?v=b97f82ed"></script>
     <script src="js/app-canvas-tree-node.js?v=e23cf29f"></script>
 
 
@@ -258,7 +268,7 @@
 
     <script src="js/zf-icons.js?v=3beeebd8"></script>
 
-    <script src="js/dom-settings-panel.js?v=a652770f"></script>
+    <script src="js/dom-settings-panel.js?v=f97702d9"></script>
 
 
 
@@ -268,13 +278,13 @@
 
     
 
-    <script src="js/dom-fab.js?v=e29b74cc"></script>
+    <script src="js/dom-fab.js?v=fe71497d"></script>
 
 
 
     
 
-    <script src="js/dom-side-panels.js?v=6afb81b4"></script>
+    <script src="js/dom-side-panels.js?v=aec807d7"></script>
 
 
 
@@ -284,6 +294,9 @@
 
     
 
+    <!-- 【v42 版本锚定】跨版本覆盖安装后自动重置 dock/桌面/窗口几何脏数据（详见 js/zf-dock-reset-on-version.js） -->
+    <meta name="zf-version" content="6.3.0">
+    <!-- 【v43 2026-12-09】reset-on-version 已并入 dock-core-997 bundle（防双执行），单独加载行移除 -->
     <script src="js/zf-dock-icons.js?v=353ed84c"></script>
 
 
@@ -294,11 +307,11 @@
 
     <script src="js/tts.js?v=cbc906a1"></script>
 
-    <script src="js/tts_stream_client.js?v=e9a4c544"></script>
+    <script src="js/tts_stream_client.js?v=73952b36"></script>
 
     <script src="js/i18n-data.js?v=fa074dac"></script>
 
-    <script src="js/sync-client.js?v=63a97249"></script>
+    <script src="js/sync-client.js?v=4312b9cb"></script>
 
     <script src="js/i18n-data-multi.js?v=62085db4"></script>
 
@@ -310,7 +323,7 @@
 
     <script src="js/i18n.js?v=51d72977"></script>
 
-    <script src="js/panel-docs-sync.js?v=0ec42c42"></script>
+    <script src="js/panel-docs-sync.js?v=e6bdfb6f"></script>
 
     <script src="js/confirm-dialog.js?v=3d4f2762"></script>
 
@@ -326,9 +339,9 @@
 
     <script src="js/marked.min.js?v=eddc21cb"></script>
 
-    <script src="js/md-render.js?v=cc1be11e"></script>
+    <script src="js/md-render.js?v=f6cde3bf"></script>
 
-<script src="js/app-zfrich.js?v=6d881b36"></script>
+<script src="js/app-zfrich.js?v=187c68cd"></script>
 
     
 
@@ -398,165 +411,144 @@
 
 
 
-    <script src="js/db.js?v=1d5eecd6"></script>
+    <script src="js/db.js?v=0b28feca" defer></script>
 
-    <script src="js/app-activity-gate.js?v=cd8775b9"></script>
+    <script src="js/app-activity-gate.js?v=cd8775b9" defer></script>
 
-    <script src="js/mode_panel_loader.js?v=4c30c0d2"></script>
+    <script src="js/mode_panel_loader.js?v=4c30c0d2" defer></script>
 
-    <script src="js/engines_ui.js?v=75cc88f1"></script>
-
-
-
-    <script src="js/reasoning-levels.js?v=884167e6"></script>
+    <script src="js/engines_ui.js?v=75cc88f1" defer></script>
 
 
 
-    <script src="js/models.js?v=d12c7d88"></script>
-
-    <script src="js/api-key-quick-dialog.js?v=b3096301"></script>
-
-    <script src="js/rate-limit-tracker.js?v=5f294ab1"></script>
+    <script src="js/reasoning-levels.js?v=884167e6" defer></script>
 
 
 
-    <script src="js/store.js?v=84fe25f2"></script>
+    <script src="js/models.js?v=757bc832" defer></script>
+
+    <script src="js/api-key-quick-dialog.js?v=e8cbe9c8" defer></script>
+
+    <script src="js/rate-limit-tracker.js?v=5f294ab1" defer></script>
+
+
+
+    <script src="js/store.js?v=14e996f9" defer></script>
 
 
 
     
 
-    <script src="js/tools-defs-registry.js?v=02c3f1ff"></script>
+<!-- 【fix4 白屏税治理】tools-defs-meta-439 组合包（2→1，源文件见 public/js/bundles/tools-defs-meta-439.js 头部分隔注释） -->
+    <script src="js/bundles/tools-defs-meta-439.js?v=c91a81a5" defer></script>
 
-    <script src="js/tools-defs-longplan.js?v=706c12d2"></script>
+    <script src="js/tools-defs-longplan.js?v=047da6ce" defer></script>
 
-    <script src="js/tools-defs-browser.js?v=508b8cb2"></script>
+    <script src="js/tools-defs-browser.js?v=0d698f10" defer></script>
 
-    <script src="js/app-longplan-panel.js?v=dc8e990a"></script>
+    <script src="js/app-longplan-panel.js?v=dc8e990a" defer></script>
 
-    <script src="js/app-goal-panel.js?v=3f603518"></script>
+    <script src="js/app-goal-panel.js?v=3f603518" defer></script>
 
-    <script src="js/app-memory-panel.js?v=324bb750"></script>
+    <script src="js/app-memory-panel.js?v=324bb750" defer></script>
 
-    <script src="js/tools-defs-categories.js?v=90c2ae24"></script>
+    <script src="js/tools-defs-categories.js?v=2d3b2f0c" defer></script>
 
-    <script src="js/tools-defs-agentbbs.js?v=af5e49a9"></script>
+    <script src="js/tools-defs-agentbbs.js?v=af5e49a9" defer></script>
 
-    <script src="js/tools-defs-hack.js?v=fc56a222"></script>
+    <script src="js/tools-defs-hack.js?v=fc56a222" defer></script>
 
-    <script src="js/engine-tools-defs.js?v=a983f2e6"></script>
+    <script src="js/engine-tools-defs.js?v=163efc3d" defer></script>
 
-    <script src="js/tools-defs-core.js?v=fb7b9317"></script>
+<!-- 【fix4 白屏税治理】tools-core-458 组合包（13→1，源文件见 public/js/bundles/tools-core-458.js 头部分隔注释） -->
+    <script src="js/bundles/tools-core-458.js?v=f4f83113" defer></script>
 
-    <script src="js/tools-defs-agent.js?v=c5e49651"></script>
 
-    <script src="js/tools-defs-dev.js?v=04a4be2c"></script>
 
-    <script src="js/tools-defs-media.js?v=f347afda"></script>
 
-    <script src="js/tools-defs-writing.js?v=b72a5c46"></script>
 
-  <script src="js/tools-defs-dcc.js?v=4dc38bc6"></script>
 
-    <script src="js/tools-00-category-state.js?v=268f9940"></script>
 
-    <script src="js/tools-01-write-definitions.js?v=aec48708"></script>
 
-    <script src="js/tools-02-category-switch.js?v=c7840df7"></script>
 
-    <script src="js/tools-03-system-prompt.js?v=795874c2"></script>
 
-    <script src="js/tools-04-execute.js?v=10bdc513"></script>
 
-    <script src="js/tools-05-execute-api.js?v=007ea599"></script>
 
-    <script src="js/tools-06-card-render.js?v=6b174a1e"></script>
 
-    <script src="js/app-combo.js?v=0fcbb434"></script>
+    <script src="js/app-combo.js?v=0fcbb434" defer></script>
 
-    <script src="js/app-ninja.js?v=ee69d282"></script>
+    <script src="js/app-ninja.js?v=ee69d282" defer></script>
 
-    <script src="js/tools-99-startup.js?v=81f666c6"></script>
+    <script src="js/tools-99-startup.js?v=81f666c6" defer></script>
 
-    <script src="js/tools-settings.js?v=307bbd4d"></script>
+    <script src="js/tools-settings.js?v=307bbd4d" defer></script>
 
     
 
-    <script src="js/ext-ui-render.js?v=e9e973b2"></script>
+    <script src="js/ext-ui-render.js?v=d5458b5b" defer></script>
 
-    <script src="js/ext-manager.js?v=85ecc4bc"></script>
+    <script src="js/ext-manager.js?v=187f8f39" defer></script>
 
-    <script src="js/ext-settings-panel.js?v=719910ba"></script>
+    <script src="js/ext-settings-panel.js?v=719910ba" defer></script>
 
-    <script src="js/app-plugins.js?v=3c1913f7"></script>
+    <script src="js/app-plugins.js?v=3c1913f7" defer></script>
 
-    <script src="js/app-plugins-center.js?v=24623221"></script>
+    <script src="js/app-plugins-center.js?v=24623221" defer></script>
 
-    <script src="js/app-components.js?v=0662d570"></script>
+    <script src="js/app-components.js?v=9b0be076" defer></script>
 
-    <script src="js/app-sandbox.js?v=eed884cc"></script>
+    <script src="js/app-sandbox.js?v=eed884cc" defer></script>
 
-    <script src="js/ext-bridge.js?v=3d5bc2ba"></script>
+    <script src="js/ext-bridge.js?v=fd4121a0" defer></script>
 
 
 
-    <script src="js/user-settings.js?v=5254195b"></script>
+    <script src="js/user-settings.js?v=5254195b" defer></script>
 
-    <script src="js/inline-theme-panel-resize.js?v=1d8096a0"></script>
+    <script src="js/inline-theme-panel-resize.js?v=1d8096a0" defer></script>
 
-    <script src="js/theme.js?v=ec09c35c"></script>
+    <script src="js/theme.js?v=d492f627" defer></script>
     <link rel="stylesheet" href="css/zf-app-light.css?v=52678f0f">
 
-    <script src="js/style-packs.js?v=d026441c"></script>
+    <script src="js/style-packs.js?v=d026441c" defer></script>
 
-    <script src="js/svg-icons.js?v=16d6a4c9"></script>
-
-
-
-        <script src="js/app.js?v=c6fa1c9b"></script>
-
-    <script src="js/chatbox-header-template.js?v=f2d55fc4"></script>
-
-    <script src="js/chatbox-header-more.js?v=50717be0"></script>
-
-    <script src="js/chatbox-header-relocate.js?v=13bbab2c"></script>
-
-    <script src="js/chatbox-menu-garble-guard.js?v=a0467cf4"></script>
-
-   <!-- <script src="js/chatbox-role-trace.js?v=4"></script> -->
-
-
-    <script src="js/chatbox-link-stats.js?v=b8eca74d"></script>
-
-    <script src="js/chatbox-skin.js?v=00498a05"></script>
-
-    <script src="js/chatbox-panels-template.js?v=94942b61"></script>
-
-<script src="js/chatbox-input-spark.js?v=8060f33c"></script>
-
-    <script src="js/chatbox-font-zoom.js?v=4b6ecff0"></script>
-
-<script src="js/chatbox-input-wheel-line.js?v=3486730b"></script>
-<script src="js/app-wheel-gesture.js?v=55fb9d4c"></script>
-
-    <script src="js/chatbox-config-widgets.js?v=3dfddf1a"></script>
-
-    <script src="js/chatbox-branch-menu.js?v=2d04abde"></script>
-
-    <script src="js/chatbox-git-graph.js?v=93709bdd"></script>
+    <script src="js/svg-icons.js?v=16d6a4c9" defer></script>
 
 
 
-    <script src="js/app-sfx.js?v=9588a808"></script>
+        <script src="js/app.js?v=9065260f" defer></script>
+
+<!-- 【fix4 白屏税治理】chatbox-core-527 组合包（10→1，源文件见 public/js/bundles/chatbox-core-527.js 头部分隔注释） -->
+    <script src="js/bundles/chatbox-core-527.js?v=547171ca" defer></script>
 
 
-    <script src="js/app-canvas.js?v=54522200"></script>
 
-    <script src="js/app-canvas-overview.js?v=372a99b9"></script>
-    <script src="js/zf-overview-card-adaptive.js?v=2e0e0b6a"></script>
-    <script src="js/app-canvas-groups.js?v=218092a4"></script>
 
-    <script src="js/zf-mem-watch.js?v=f3c3b17f"></script>
+
+
+
+
+
+
+<script src="js/app-wheel-gesture.js?v=55fb9d4c" defer></script>
+
+    <script src="js/chatbox-config-widgets.js?v=9e2e184f" defer></script>
+
+    <script src="js/chatbox-branch-menu.js?v=2d04abde" defer></script>
+
+    <script src="js/chatbox-git-graph.js?v=9e07dc3e" defer></script>
+
+
+
+    <script src="js/app-sfx.js?v=9588a808" defer></script>
+
+
+    <script src="js/app-canvas.js?v=a2d28e8c" defer></script>
+
+<!-- 【fix4 白屏税治理】canvas-overview-545 组合包（3→1，源文件见 public/js/bundles/canvas-overview-545.js 头部分隔注释） -->
+    <script src="js/bundles/canvas-overview-545.js?v=b350768c" defer></script>
+
+    <script src="js/zf-mem-watch.js?v=f3c3b17f" defer></script>
 
 
 
@@ -568,7 +560,7 @@
 
 
 
-    <link rel="stylesheet" href="css/style-cbq.css?v=4fc02d8f">
+    <link rel="stylesheet" href="css/style-cbq.css?v=3f9eb190">
 
     <link rel="stylesheet" href="css/chatbox-roles.css?v=90c9de19">
 
@@ -602,301 +594,266 @@
 
     </script>
 
-    <script src="js/chatbox-00-toast.js?v=776e9174"></script>
-    <script src="js/chatbox-display-modes.js?v=1fc0fe13"></script>
-    <script src="js/chatbox-status-machine.js?v=4e9a1cff"></script>
-    <script src="js/chatbox-11-lazy-history.js?v=f53f8bc8"></script>
+<!-- 【fix4 白屏税治理】chatbox-core-595 组合包（4→1，源文件见 public/js/bundles/chatbox-core-595.js 头部分隔注释） -->
+    <script src="js/bundles/chatbox-core-595.js?v=342cdcf6" defer></script>
 
-    <script src="js/voice-input.js?v=5c2c009c"></script>
+    <script src="js/voice-input.js?v=c7abbd57" defer></script>
 
-    <script src="js/wake-word.js?v=7d398da8"></script>
+    <script src="js/wake-word.js?v=64efb6b0" defer></script>
 
-    <script src="js/chatbox-01-model-selector.js?v=630b5542"></script>
+    <script src="js/chatbox-01-model-selector.js?v=8697ce68" defer></script>
 
-    <script src="js/chatbox-02-success-arrow.js?v=b1dc98df"></script>
+    <script src="js/chatbox-02-success-arrow.js?v=b1dc98df" defer></script>
 
-    <script src="js/chatbox-child-rels.js?v=de101712"></script>
+    <script src="js/chatbox-child-rels.js?v=e6c6c91c" defer></script>
 
-    <script src="js/chatbox-next-round-button.js?v=1e56350c"></script>
+    <script src="js/chatbox-next-round-button.js?v=1e56350c" defer></script>
 
-    <script src="js/app-instant-relay.js?v=0894ff96"></script>
+    <script src="js/app-instant-relay.js?v=17da424f" defer></script>
 
-    <script src="js/chatbox-03-chat-interaction.js?v=02309810"></script>
+    <script src="js/chatbox-03-chat-interaction.js?v=61434208" defer></script>
 
-    <script src="js/app-chatbox-flip-nav.js?v=df72cd9f"></script>
+    <script src="js/app-chatbox-flip-nav.js?v=df72cd9f" defer></script>
 
-    <script src="js/chatbox-04-message-render.js?v=e7a46a0b"></script>
-    <script src="js/chatbox-wb-open.js?v=ad67921f"></script>
+<!-- 【fix4 白屏税治理】chatbox-core-635 组合包（5→1，源文件见 public/js/bundles/chatbox-core-635.js 头部分隔注释） -->
+    <script src="js/bundles/chatbox-core-635.js?v=2e5fb6da" defer></script>
 
-    <script src="js/chatbox-05-message-edit.js?v=cac4a0d0"></script>
 
-    <script src="js/chatbox-06-chat-actions.js?v=a2af429c"></script>
 
-    <script src="js/chatbox-lazy-offscreen.js?v=a4ceaf54"></script>
 
-    <script src="js/pipeline-animation.js?v=53e2f2e8"></script>
+    <script src="js/pipeline-animation.js?v=53e2f2e8" defer></script>
 
-    <script src="js/zf-dom-detach.js?v=89355dbe"></script>
+    <script src="js/zf-dom-detach.js?v=078055b5" defer></script>
 
-    <script src="js/app-sync-btn.js?v=fdae682c"></script>
+    <script src="js/app-sync-btn.js?v=00a04b3c" defer></script>
 
-    <script src="js/chatbox-08-drag-export.js?v=5696422b"></script>
+    <script src="js/chatbox-08-drag-export.js?v=5696422b" defer></script>
 
-<script src="js/chatbox-09-drag-attach.js?v=468834cc"></script>
+<script src="js/chatbox-09-drag-attach.js?v=468834cc" defer></script>
 
-    <script src="js/chatbox-10-mentor.js?v=c4c5d6b6"></script>
+    <script src="js/chatbox-10-mentor.js?v=c4c5d6b6" defer></script>
 
-    <script src="js/chatbox-roles.js?v=81007c60"></script>
+    <script src="js/chatbox-roles.js?v=24291691" defer></script>
 
 
 
 
 
-    <script src="js/chatbox-crew.js?v=ddae268a"></script>
+    <script src="js/chatbox-crew.js?v=51c9ffc2" defer></script>
 
-    <script src="js/chatbox-crew-panel.js?v=5b3aa2b7"></script>
+    <script src="js/chatbox-crew-panel.js?v=184a58a4" defer></script>
     
-    <script src="js/chatbox-mile-balls.js?v=8dc8a3cf"></script>
+    <script src="js/chatbox-mile-balls.js?v=0a47fc55" defer></script>
 
-    <script src="js/crew-protocol.js?v=7ab8daa7"></script>
+    <script src="js/crew-protocol.js?v=7ab8daa7" defer></script>
 
-    <script src="js/crew-four-masters.js?v=5de111f1"></script>
+    <script src="js/crew-four-masters.js?v=5de111f1" defer></script>
 
-    <script src="js/crew-nine-masters.js?v=ddabe6bb"></script>
+    <script src="js/crew-nine-masters.js?v=ddabe6bb" defer></script>
 
-    <script src="js/chatbox-expert-team.js?v=9167419d"></script>
+    <script src="js/chatbox-expert-team.js?v=55e54289" defer></script>
 
-    <script src="js/app-canvas-role-drop.js?v=06360c96"></script>
+    <script src="js/app-canvas-role-drop.js?v=06360c96" defer></script>
 
     
 
     
 
-    <script src="js/project-sync.js?v=36fcd1be"></script>
+    <script src="js/project-sync.js?v=5a80dd80" defer></script>
 
-    <script src="js/project-switcher.js?v=8cb778b7"></script>
+    <script src="js/project-switcher.js?v=07d98e62" defer></script>
 
-    <script src="js/project-folder.js?v=fb32acd0"></script>
+    <script src="js/project-folder.js?v=da205515" defer></script>
 
-    <script src="js/project-toolstats.js?v=ce01eb48"></script>
+    <script src="js/project-toolstats.js?v=54e30451" defer></script>
 
-    <script src="js/app-logmaster.js?v=8713f99f"></script>
-
-    <script src="js/app-nightfixmaster.js?v=8a0cfa04"></script>
-
-    <script src="js/app-toolmaster.js?v=c38627db"></script>
-
-    <script src="js/app-synthmaster.js?v=d760aa12"></script>
-
-    <script src="js/app-relaymaster.js?v=f6fd3ef1"></script>
-
-    <script src="js/app-mastercluster.js?v=ef363242"></script>
-
-    <script src="js/app-agentimportmaster.js?v=d2e50b48"></script>
-
-    <script src="js/app-filemaster.js?v=4f8db2a2"></script>
-
-    <script src="js/app-incognito-master.js?v=54dcbcaa"></script>
-
-    <script src="js/project-logpanel.js?v=89651dbf"></script>
-
-    <script src="js/download-panel.js?v=e2d68c9e"></script>
-
-    <script src="js/wb-3d-viewer.js?v=6ecac702"></script>
-    <script src="js/app-workbench-drawer.js?v=a18efee9"></script>
-
-    <link rel="stylesheet" href="css/workbench-viewer.css?v=3d98490b">
-
-    <script src="js/app-workbench-viewer.js?v=6c445e8c"></script>
-
-    <script src="js/project-sessions.js?v=ca0d0c16"></script>
+<!-- 【fix4 白屏税治理】app-core-690 组合包（9→1，源文件见 public/js/bundles/app-core-690.js 头部分隔注释） -->
+    <script src="js/bundles/app-core-690.js?v=5eead718" defer></script>
 
 
 
-    <script src="js/app-imagenode.js?v=87790448"></script>
 
-    <script src="js/app-mediadrag.js?v=fc49628f"></script>
 
-    <script src="js/app-medianode-x.js?v=125ac9c4"></script>
 
-    <script src="js/app-imageviewer.js?v=67075c8e"></script>
 
-    <script src="js/agent-errors.js?v=8c2cf295"></script>
 
-    <script src="js/inject-bus.js?v=8f6235b8"></script>
 
-    <script src="js/agent-00-send-status.js?v=9cfb2efc"></script>
+    <script src="js/project-logpanel.js?v=89651dbf" defer></script>
 
-    <script src="js/send-icon-themes.js?v=7ec12cc7"></script>
+    <script src="js/download-panel.js?v=e2d68c9e" defer></script>
 
-    <script src="js/agent-01-project-memory.js?v=9432d046"></script>
-    <script src="js/agent-01b-crew-actions.js?v=b683a172"></script>
+<!-- 【fix4 白屏税治理】wb-drawer-685 组合包（2→1，源文件见 public/js/bundles/wb-drawer-685.js 头部分隔注释） -->
+    <script src="js/bundles/wb-drawer-685.js?v=0634ca2f" defer></script>
 
-<script src="js/app-batch-run.js?v=22a080bf"></script>
+    <link rel="stylesheet" href="css/workbench-viewer.css?v=d6134fc7">
 
-<script src="js/app-batch-questions.js?v=679eb26e"></script>
-    <script src="js/app-minimap-organize.js?v=20151b7a"></script>
-    <script src="js/zf-organize-batch-entry.js?v=fb0c787d"></script>
+    <script src="js/app-workbench-viewer.js?v=17d2cd4e" defer></script>
 
-<script src="js/app-auto-resume.js?v=e73201d5"></script>
+    <script src="js/project-sessions.js?v=11d2ec7f" defer></script>
 
-    <script src="js/agent-02a-imagegen-direct.js?v=a57548d9"></script>
 
-    <script src="js/agent-02b-message-sanitize.js?v=59fe5aeb"></script>
 
-    <script src="js/agent-02c-strip-fake-tool-tags.js?v=50f5855d"></script>
+    <script src="js/app-imagenode.js?v=93bc06e3" defer></script>
 
-    <script src="js/agent-02-loop-core.js?v=2dd3e23c"></script>
+    <script src="js/app-mediadrag.js?v=fc49628f" defer></script>
+
+    <script src="js/app-medianode-x.js?v=125ac9c4" defer></script>
+
+    <script src="js/app-imageviewer.js?v=67075c8e" defer></script>
+
+    <script src="js/agent-errors.js?v=8c2cf295" defer></script>
+
+    <script src="js/inject-bus.js?v=6015c712" defer></script>
+
+<!-- 【fix4 白屏税治理】agent-queue-708 组合包（2→1，源文件见 public/js/bundles/agent-queue-708.js 头部分隔注释） -->
+    <script src="js/bundles/agent-queue-708.js?v=1a9165cf" defer></script>
+
+    <script src="js/send-icon-themes.js?v=7ec12cc7" defer></script>
+
+<!-- 【fix4 白屏税治理】agent-core-740 组合包（8→1，源文件见 public/js/bundles/agent-core-740.js 头部分隔注释） -->
+    <script src="js/bundles/agent-core-740.js?v=30846ed9" defer></script>
+
+<script src="js/app-batch-run.js?v=22a080bf" defer></script>
+
+<!-- 【fix4 白屏税治理】organize-core-718 组合包（4→1，源文件见 public/js/bundles/organize-core-718.js 头部分隔注释） -->
+    <script src="js/bundles/organize-core-718.js?v=9e4bd383" defer></script>
+
+<script src="js/app-auto-resume.js?v=04e84e66" defer></script>
+
+    <script src="js/agent-02a-imagegen-direct.js?v=8bcb195e" defer></script>
+
+    <script src="js/agent-02b-message-sanitize.js?v=59fe5aeb" defer></script>
+
+    <script src="js/agent-02c-strip-fake-tool-tags.js?v=50f5855d" defer></script>
+
+    <script src="js/agent-02-loop-core.js?v=8922e68d" defer></script>
 
     <link rel="stylesheet" href="css/self-eval.css?v=ccaee3fb">
 
-    <script src="js/agent-06-self-eval.js?v=723c4bab"></script>
+    <script src="js/agent-06-self-eval.js?v=723c4bab" defer></script>
 
-    <script src="js/agent-06b-self-gate.js?v=c370b5cc"></script>
+    <script src="js/agent-06b-self-gate.js?v=2253b143" defer></script>
 
-    <script src="js/agent-reasoning-translate.js?v=c17e5ecb"></script>
+    <script src="js/agent-reasoning-translate.js?v=c17e5ecb" defer></script>
 
-    <script src="js/rate-limit-panel.js?v=c829a71f"></script>
+    <script src="js/rate-limit-panel.js?v=c829a71f" defer></script>
 
-    <script src="js/agent-03-tool-results.js?v=2510dc5e"></script>
+    <script src="js/agent-03-tool-results.js?v=24a33201" defer></script>
 
-    <script src="js/agent-04-ask-user.js?v=24afa9d8"></script>
+    <script src="js/agent-04-ask-user.js?v=bef40138" defer></script>
 
-    <script src="js/app-kite.js?v=1aa41257"></script>
+    <script src="js/app-kite.js?v=82c66161" defer></script>
 
-    <script src="js/zf-empty-tips.js?v=fbfaf2a7"></script>
+    <script src="js/zf-empty-tips.js?v=09109cc8" defer></script>
 
-    <script src="js/app-kite-modes.js?v=7f95ebfd"></script>
+    <script src="js/app-kite-modes.js?v=7f95ebfd" defer></script>
 
-    <script src="js/kite-observer-chat.js?v=62ccb9d5"></script>
+    <script src="js/kite-observer-chat.js?v=62ccb9d5" defer></script>
 
-    <script src="js/app-kiteportlink.js?v=a135c5f8"></script>
+<!-- 【fix4 白屏税治理】app-core-788 组合包（7→1，源文件见 public/js/bundles/app-core-788.js 头部分隔注释） -->
+    <script src="js/bundles/app-core-788.js?v=88932558" defer></script>
 
-    <script src="js/app-kite-core.js?v=1711c9d3"></script>
 
-    <script src="js/app-kite-panels.js?v=411c9700"></script>
 
-    <script src="js/app-kite-vision.js?v=2e0e4505"></script>
 
-    <script src="js/app-kite-nodes.js?v=9efd6e26"></script>
 
-    <script src="js/app-kite-links.js?v=b8a2ab53"></script>
 
-    <script src="js/app-quick-note.js?v=f425cf7c"></script>
 
-    <script src="js/zf-arrow-core.js?v=e43acc82"></script>
-    <script src="js/zf-arrow-fx.js?v=e0425b41"></script>
+<!-- 【fix4 白屏税治理】zf-arrow-764 组合包（2→1，源文件见 public/js/bundles/zf-arrow-764.js 头部分隔注释） -->
+    <script src="js/bundles/zf-arrow-764.js?v=6c7710a1" defer></script>
 
-    <script src="js/app-canvas-arrows.js?v=10ce74da"></script>
+    <script src="js/app-canvas-arrows.js?v=10ce74da" defer></script>
 
-    <script src="js/chatbox-verify-arrow.js?v=e58e85d2"></script>
+<!-- 【fix4 白屏税治理】chatbox-core-807 组合包（7→1，源文件见 public/js/bundles/chatbox-core-807.js 头部分隔注释） -->
+    <script src="js/bundles/chatbox-core-807.js?v=52240433" defer></script>
 
-    <script src="js/chatbox-thinker-arrow.js?v=1b86bcc0"></script>
 
-    <script src="js/chatbox-summarizer-arrow.js?v=842d616a"></script>
 
-    <script src="js/chatbox-multi-arrow.js?v=71147799"></script>
 
-    <script src="js/chatbox-group-follow.js?v=5b04c22f"></script>
 
-    <script src="js/chatbox-dispatch-ledger.js?v=00671288"></script>
 
-<script src="js/chatbox-converge-arrow.js?v=15577230"></script>
 
-<link rel="stylesheet" href="css/right-queue.css?v=0129ab96">
+<link rel="stylesheet" href="css/right-queue.css?v=bc734a43">
 
-<script src="js/chatbox-right-queue.js?v=ef8163d7"></script>
-<script src="js/chatbox-relative-restore.js?v=8eae191d"></script>
+<!-- 【fix4 白屏税治理】chatbox-queue-780 组合包（2→1，源文件见 public/js/bundles/chatbox-queue-780.js 头部分隔注释） -->
+    <script src="js/bundles/chatbox-queue-780.js?v=c3c100f1" defer></script>
 
-<script src="js/chatbox-spawn-habit.js?v=32014e16"></script>
+<script src="js/chatbox-spawn-habit.js?v=20e79750" defer></script>
 
-    <script src="js/drop-sound.js?v=3748b86a"></script>
+    <script src="js/drop-sound.js?v=3748b86a" defer></script>
 
-    <!-- <script src="js/app-quick-note-link.js?v=b6a0c877"></script>
+    <script src="js/app-extras.js?v=3b0bc3c9" defer></script>
 
-    <script src="js/app-quick-note-dock.js?v=410dd241"></script> -->
+    <script src="js/panel-settings.js?v=8f893db9" defer></script>
 
-    <script src="js/app-extras.js?v=3b0bc3c9"></script>
+<!-- 【fix4 白屏税治理】panel-mounts-791 组合包（3→1，源文件见 public/js/bundles/panel-mounts-791.js 头部分隔注释） -->
+    <script src="js/bundles/panel-mounts-791.js?v=e33ca1f3" defer></script>
 
-    <script src="js/panel-settings.js?v=6dc67698"></script>
+<!-- 【fix4 白屏税治理】panel-core-838 组合包（6→1，源文件见 public/js/bundles/panel-core-838.js 头部分隔注释） -->
+    <script src="js/bundles/panel-core-838.js?v=37b42cea" defer></script>
 
-    <script src="js/panel-plugins.js?v=aed7f6b9"></script>
-    <script src="js/zf-ui-mounts.js?v=25a367e9"></script>
 
-    <script src="js/panel-settings-drag.js?v=de0c1c18"></script>
 
-    <script src="js/panel-log-health.js?v=35d4bbf5"></script>
 
-    <script src="js/panel-copy.js?v=055ce233"></script>
 
-    <script src="js/panel-image-channels.js?v=31e645f8"></script>
 
-    <script src="js/panel-models.js?v=c8a7a299"></script>
+    <script src="js/model-config-rewrite.js?v=12e226b7" defer></script>
 
-    <script src="js/panel-mail.js?v=d0e6d1d4"></script>
+    <script src="js/mc-quick-nav.js?v=60f532da" defer></script>
 
-    <script src="js/model-config-rewrite.js?v=087d7c18"></script>
+    <script src="js/inline-settings-lazy-mount.js?v=632890f4" defer></script>
 
-    <script src="js/mc-quick-nav.js?v=60f532da"></script>
+    <script src="js/inline-model-panel-mount.js?v=4fb78261" defer></script>
 
-    <script src="js/inline-settings-lazy-mount.js?v=632890f4"></script>
 
-    <script src="js/inline-model-panel-mount.js?v=4fb78261"></script>
 
+    <script src="js/app-minimap-worker-bootstrap.js?v=751e21fe" defer></script>
 
+    <script src="js/app-minimap.js?v=cbece247" defer></script>
 
-    <script src="js/app-minimap-worker-bootstrap.js?v=751e21fe"></script>
 
-    <script src="js/app-minimap.js?v=c855d9b3"></script>
 
 
+    <script src="js/app-upload.js?v=ca986eb9" defer></script>
 
 
-    <script src="js/app-upload.js?v=ca986eb9"></script>
 
+    <script src="js/app-chatmgr.js?v=a485023d" defer></script>
 
+    <script src="js/app-command-palette.js?v=78a07da2" defer></script>
 
-    <script src="js/app-chatmgr.js?v=67de042b"></script>
+    <script src="js/app-pipeline.js?v=71a32849" defer></script>
 
-    <script src="js/app-command-palette.js?v=e298379c"></script>
+    <script src="js/diverge.js?v=3960869c" defer></script>
 
-    <script src="js/app-pipeline.js?v=71a32849"></script>
 
-    <script src="js/diverge.js?v=7dfbef1a"></script>
 
+    <script src="js/app-quick-create.js?v=ea666757" defer></script><!-- v=qcimg113 v46带图组队：人数≥2带图照常派组（配合collab.js v45 spawnStandalone第三参images逐席分发），theTexts拼任务文本；v=qcimg1 粘贴图片首送带图修复（2026-12-25） -->
 
+    <script src="js/canvas-node-modal-lock.js?v=5221782d" defer></script>
 
-    <script src="js/app-quick-create.js?v=0e212e30"></script>
+<!-- 【fix4 白屏税治理】app-core-885 组合包（7→1，源文件见 public/js/bundles/app-core-885.js 头部分隔注释） -->
+    <script src="js/bundles/app-core-885.js?v=af80eee0" defer></script>
 
-    <script src="js/canvas-node-modal-lock.js?v=cbe5f8ae"></script>
 
-    <script src="js/app-canvas-engine-node.js?v=480a764c"></script>
 
-    <script src="js/app-canvas-browser-node.js?v=e5af493e"></script>
 
-    <script src="js/app-canvas-presentation-node.js?v=d03ef055"></script>
 
-    <script src="js/app-canvas-more-menu.js?v=8e2e6b98"></script>
 
-    <script src="js/app-canvas-video-node.js?v=e3adb0af"></script>
 
 
 
-    <script src="js/app-backup.js?v=76743347"></script>
+    <script src="js/freeze-forensics.js?v=0c0c8280" defer></script>
 
-    <script src="js/app-undo.js?v=0ca9ae82"></script>
+    <script src="js/app-restart-banner.js?v=d1e940da" defer></script>
 
-    <script src="js/freeze-forensics.js?v=0c0c8280"></script>
 
-    <!-- <script src="js/app-network-restart.js?v=74af42fb"></script> -->
 
 
 
+    <link rel="stylesheet" href="css/style-project.css?v=4e7a9e9e">
 
-
-    <link rel="stylesheet" href="css/style-project.css?v=115c96b0">
-
-    <link rel="stylesheet" href="css/style-filetree.css?v=4a32734c">
+    <link rel="stylesheet" href="css/style-filetree.css?v=52ab058e">
 
     <link rel="stylesheet" href="css/style-starmap.css?v=056a06bd">
 
@@ -908,23 +865,18 @@
 
     <link rel="stylesheet" href="css/background-fx-fix.css?v=497278fd">
 
-    <script src="js/app-project.js?v=dcdab8f6"></script>
+<!-- 【fix4 白屏税治理】app-core-923 组合包（8→1，源文件见 public/js/bundles/app-core-923.js 头部分隔注释） -->
+    <script src="js/bundles/app-core-923.js?v=5c4a43ac" defer></script>
 
-    <script src="js/app-filetree.js?v=35088627"></script>
 
-    <script src="js/app-filetree-boot.js?v=ecb1762b"></script>
 
-    <script src="js/app-project-panel.js?v=82c2baa5"></script>
 
-    <script src="js/app-starmap.js?v=3bdfe72b"></script>
 
-    <script src="js/app-taskpanel.js?v=6826ac43"></script>
 
-    <script src="/js/app-brain.js?v=7" defer></script>
 
-    <script src="/js/app-butler.js?v=5" defer></script>
 
-    <link rel="stylesheet" href="css/style-canvas-clean.css?v=e4219069">
+    <link rel="stylesheet" href="css/style-canvas-clean.css?v=e3b9eaf3">
+    <link rel="stylesheet" href="css/focus-hide-collab.css?v=c8019e4d">
 
     <link rel="stylesheet" href="css/canvas-lod.css?v=d07e99fa">
 
@@ -932,68 +884,64 @@
 
     <div id="edge-hot-bottom" title=""></div>
 
-    <script src="js/inline-edge-bars.js?v=e4e819b8"></script>
+    <script src="js/inline-edge-bars.js?v=e4e819b8" defer></script>
 
-   <script src="js/perf-monitor.js?v=e2f8eb16"></script>
+   <script src="js/perf-monitor.js?v=81e26dbb" defer></script>
 
-   <script src="js/app-tableviewer.js?v=9dc9f898"></script>
-
-    <script src="js/app-health.js?v=6789a2c8"></script>
-
-    <script src="js/app-health-ui.js?v=e583c634"></script>
-
-    <script src="js/app-health-countdown.js?v=fbb04538"></script>
-
-    <script src="js/app-monitor.js?v=322a7055"></script>
-
-    <script src="js/app-zf3d.js?v=1f6664ce"></script>
-
-    <script src="js/inline-clock-weather.js?v=3b031079"></script>
-
-    <script src="js/app-version.js?v=a6eac605"></script>
+<!-- 【fix4 白屏税治理】app-core-952 组合包（6→1，源文件见 public/js/bundles/app-core-952.js 头部分隔注释） -->
+    <script src="js/bundles/app-core-952.js?v=ce57f387" defer></script>
 
 
 
 
-    <script src="js/toast-stack.js?v=5ccaa0e8"></script>
-
-    <script src="js/space-meteors.js?v=5bb5088c"></script>
-
-    <script src="js/background.js?v=5dab208f"></script>
 
 
+    <script src="js/inline-clock-weather.js?v=3b031079" defer></script>
 
-    <script src="js/app-update.js?v=c0192a18"></script>
+    <script src="js/app-version.js?v=36e270bf" defer></script>
 
-    <script src="js/hot-reload.js?v=3cde6f43"></script>
 
-    <script src="js/canvas/kg-tools-defs.js?v=9df5bcd2"></script>
 
-    <script src="js/app-knowledge-graph.js?v=16cee7f3"></script>
 
-    <script src="js/kg-code.js?v=d5e1ef81"></script>
+    <script src="js/toast-stack.js?v=5ccaa0e8" defer></script>
 
-    <script src="js/kg-extract.js?v=9a680334"></script>
+    <script src="js/space-meteors.js?v=5bb5088c" defer></script>
 
-    <script src="js/kg-data.js?v=97e488e0"></script>
+    <script src="js/background.js?v=cc781b72" defer></script>
 
-    <script src="js/kg-watch.js?v=de451c7b"></script>
 
-    <script src="js/panel-token-usage.js?v=b80783de"></script>
 
-    <script src="js/panel-token-usage-detail.js?v=cca37c5d"></script>
+    <script src="js/app-update.js?v=cbfee27d" defer></script>
 
-    <script src="js/timeline-view.js?v=c07c2ea3"></script>
+    <script src="js/hot-reload.js?v=27e66fbd" defer></script>
 
-    <script src="js/agent-protocol-ui.js?v=76011578"></script>
+    <script src="js/canvas/kg-tools-defs.js?v=9df5bcd2" defer></script>
 
-    <script src="js/agent-protocol-badge.js?v=9781e404"></script>
+    <script src="js/app-knowledge-graph.js?v=16cee7f3" defer></script>
 
-    <script src="js/inline-settings-nav-resize.js?v=0b7a1526"></script>
+    <script src="js/kg-code.js?v=d5e1ef81" defer></script>
 
-    <script src="js/app-avatar-doll.js?v=74aa6fd3"></script>
+    <script src="js/kg-extract.js?v=9a680334" defer></script>
 
-    <script src="js/agent-05-pool-reconcile.js?v=4f764371"></script>
+    <script src="js/kg-data.js?v=97e488e0" defer></script>
+
+    <script src="js/kg-watch.js?v=de451c7b" defer></script>
+
+    <script src="js/panel-token-usage.js?v=b80783de" defer></script>
+
+    <script src="js/panel-token-usage-detail.js?v=cca37c5d" defer></script>
+
+    <script src="js/timeline-view.js?v=c07c2ea3" defer></script>
+
+    <script src="js/agent-protocol-ui.js?v=76011578" defer></script>
+
+    <script src="js/agent-protocol-badge.js?v=9781e404" defer></script>
+
+    <script src="js/inline-settings-nav-resize.js?v=0b7a1526" defer></script>
+
+    <script src="js/app-avatar-doll.js?v=74aa6fd3" defer></script>
+
+    <script src="js/agent-05-pool-reconcile.js?v=f85f6d4e" defer></script>
 
 
 
@@ -1003,49 +951,64 @@
 
 
 
-  <link rel="stylesheet" href="css/focus-mode.css?v=dafca9d5">
+  <link rel="stylesheet" href="css/focus-mode.css?v=e38d736e">
 
-    <link rel="stylesheet" href="css/growth-panel.css?v=b7fa212e">
-
-
-
-    <script src="/js/chatbox-fit-viewport.js?v=6"></script>
-
-<script src="/js/chat-tool-toggles.js?v=baohua1"></script>
-
-<script src="/js/chat-context-config.js?v=1"></script>
+    <link rel="stylesheet" href="css/growth-panel.css?v=1c3e430b">
 
 
 
-    <script src="js/dom-boost.js?v=2e9b70d0"></script>
+    <script src="js/chatbox-fit-viewport.js?v=87566cba" defer></script>
 
-<script src="js/inline-page-health.js?v=3ee7a21c"></script>
+<script src="js/chat-tool-toggles.js?v=aae9ae43" defer></script>
 
-    <script src="js/zf-ext-entries.js?v=9618dc8a"></script>
+<script src="js/chat-context-config.js?v=3b1bc1ed" defer></script>
 
-<script src="js/zf-coupon-bubble.js?v=a5a2364a"></script>
 
-<script src="js/app-focus-mode.js?v=b4b01d5c"></script>
 
-<script src="js/app-growth-panel.js?v=b666007e"></script>
+    <script src="js/dom-boost.js?v=3531ea23" defer></script>
 
-<script src="js/rocket-launch.js?v=12cfe89e"></script>
+<script src="js/inline-page-health.js?v=deb4b44b" defer></script>
 
-<script src="js/zf-dark-tooltip.js?v=9137c312"></script>
+    <script src="js/zf-ext-entries.js?v=9618dc8a" defer></script>
+
+<script src="js/zf-coupon-bubble.js?v=a5a2364a" defer></script>
+
+<script src="js/app-focus-mode.js?v=a30eba48" defer></script>
+<script src="js/focus-collab.js?v=e813ea42"></script><!-- 【专注模式·协作对话流置顶 2026-12-01 charlie】左栏最顶独立条目+舞台内部流水；【v9 2026-12-05】移除发送框/发送钮=纯只读流水视图 -->
+
+<script src="js/app-growth-panel.js?v=9d494cc1" defer></script>
+
+<script src="js/rocket-launch.js?v=12cfe89e" defer></script>
+
+<script src="js/zf-dark-tooltip.js?v=9137c312" defer></script>
 
     <link rel="stylesheet" href="css/app-jobs.css?v=80e93280">
     <link rel="stylesheet" href="css/theme-paper-fix.css?v=1580bd9e">
+    <!-- 【下拉框动画化 2026-12-05】全系统 select 高级动画：渐变描边/悬浮抬升/焦点呼吸光环/自定义箭头（bravo A线） -->
+    <link rel="stylesheet" href="css/button-fancy.css?v=d3da273f">
+    <!-- 【窗口三键动画化 2026-12-06】最小化/最大化/关闭窗口语义按钮统一动画层：语义光晕/图标微动/关闭红晕/reduced-motion降级（alpha线） -->
+    <link rel="stylesheet" href="css/win-controls-fancy.css?v=fb5b0dd7">
+    <link rel="stylesheet" href="css/updater.css?v=7c75d3ac">
+    <link rel="stylesheet" href="css/select-fancy.css?v=4e4a2cbd">
 
-    <script src="js/zf-applock.js?v=7894d483"></script>
-    <script src="js/zf-dock-defaultorder.js?v=0d7442bc"></script>
-    <script src="js/zf-app-dock.js?v=33963219"></script>
-    <script src="js/zf-app-trustee.js?v=dd70ebe3"></script>
-    <script src="js/zf-app-chess.js?v=2e41ca0f"></script>
-    <script src="js/zf-app-script.js?v=f42aa4a6"></script>
-    
-    <!-- <script src="js/zf-app-engineering.js?v=c5cb4cda"></script> -->
+<!-- 【fix4 白屏税治理】dock-core-997 组合包（3→1，源文件见 public/js/bundles/dock-core-997.js 头部分隔注释） -->
+    <script src="js/bundles/dock-core-997.js?v=v45dock01" defer></script>
+    <script src="data/village-courses.js?v=20261207a" defer></script>
+<!-- 【fix4 白屏税治理】app-kernel-1001 组合包（5→1，源文件见 public/js/bundles/app-kernel-1001.js 头部分隔注释） -->
+    <script src="js/bundles/app-kernel-1001.js?v=a77e148e" defer></script>
 
-    <script src="js/app-jobs.js?v=19ef8ec9"></script>
+    <script src="js/app-jobs.js?v=86b26d1a" defer></script>
+
+    <!-- 【i整理模式 2026-11-29】画布框选多个对话 → 批量「总结/继续」新开对话（bravo） -->
+    <script src="js/app-organize-mode.js?v=68e2bcfd" defer></script>
+    <!-- 【协作特效 2026-11-30】协作流新消息：音效 + 暴击+1 飘字 + 连击 + 震屏（bravo） -->
+    <script src="js/app-collab-fx.js?v=681ae17e" defer></script>
+    <!-- 【下拉框动画化 2026-12-05】select 微交互增强：change彩虹脉冲/focus光环兜底/档位标记 data-zf-tier（bravo A线，B线彩色滑块按此标记接管） -->
+    <!-- 【前端模块化迁移 P4 2026-12-05】modules/ 区唯一引导：内联 module 标签（无 src，
+         不进 R4 静态标签计数）。后续迁移全部只改 js/modules/boot.js，本文件永不再动。 -->
+    <script type="module">
+        import './js/modules/boot.js';
+    </script>
 
 </body>
 

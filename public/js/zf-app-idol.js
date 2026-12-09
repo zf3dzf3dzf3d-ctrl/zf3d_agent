@@ -207,7 +207,7 @@
       return '<div class="zfi-card" title="' + esc(m.title || m.source_site || '') + '" style="position:relative;border-radius:6px;overflow:hidden;background:#222;aspect-ratio:1;cursor:zoom-in">' +
         '<img loading="lazy" data-idx="' + idx + '" src="' + esc(imgSrc(m, true)) + '" style="width:100%;height:100%;object-fit:cover" onerror="this.style.opacity=.2">' +
         '<span class="zfi-del" data-mid="' + esc(m.id) + '" title="删除" style="position:absolute;top:2px;right:2px;font-size:11px;background:rgba(200,40,40,.85);color:#fff;width:18px;height:18px;border-radius:50%;display:none;align-items:center;justify-content:center;cursor:pointer">×</span>' +
-        (m.generated ? '<span style="position:absolute;top:2px;left:2px;font-size:9px;background:#0a6;color:#fff;padding:1px 4px;border-radius:3px">AI</span>' : '') +
+        (m.generated ? '<span style="position:absolute;top:2px;left:2px;font-size:10px;background:#0a6;color:#fff;padding:1px 4px;border-radius:3px">AI</span>' : '') +
         '</div>';
     }).join('');
     var vidList = vids.map(function (m) {

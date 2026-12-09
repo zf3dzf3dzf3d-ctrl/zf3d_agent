@@ -14,7 +14,7 @@ $pyw = Join-Path $here '..\python\pythonw.exe'
 if (-not (Test-Path $pyw)) { $pyw = Join-Path $here '..\python\python.exe' }
 $restartPy = Join-Path $here 'restart_server.py'
 $baseDir = (Resolve-Path (Join-Path $here '..')).Path
-$logPath = Join-Path $here '.restart_out.log'
+$logPath = Join-Path $here 'logs\restart_out.log'
 
 if ($SelfTest) {
     [System.Windows.Forms.MessageBox]::Show('中文测试 OK · PowerShell WinForms 可用', '自测') | Out-Null
@@ -101,7 +101,7 @@ $timer.Add_Tick({
         }
         else {
             [System.Windows.Forms.MessageBox]::Show(
-                ('❌ 重启脚本异常退出（代码 {0}）。`n请查看 restart_server.py 与 .restart_out.log。' -f $code),
+                ('❌ 重启脚本异常退出（代码 {0}）。`n请查看 restart_server.py 与 logs\restart_out.log。' -f $code),
                 '重启异常',
                 [System.Windows.Forms.MessageBoxButtons]::OK,
                 [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null

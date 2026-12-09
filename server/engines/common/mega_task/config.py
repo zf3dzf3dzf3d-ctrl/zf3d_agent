@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """mega 模式全部可调常量集中在此，便于后期剥离时整体搬走。"""
 import os
+import re
 
 # ===== 档位标识 =====
 CTX_MODE = 'mega'
@@ -46,6 +47,11 @@ def session_dir(session_id):
     sid = str(session_id or 'default').strip() or 'default'
     # 防目录穿越
     sid = sid.replace('..', '_').replace('/', '_').replace('\\', '_')
+    # 【fix2#197 2026-12-04 charlie】再滤 Windows 非法字符与保留名（<>:"|?* 与控制符；
+    # CON/PRN/AUX/NUL/COM1-9/LPT1-9 作目录名会导致 os.makedirs 失败或行为异常）
+    sid = re.sub(r'[<>:"|?*\x00-\x1f]', '_', sid).strip(' .') or 'default'
+    if re.match(r'(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$', sid):
+        sid = '_' + sid
     d = os.path.join(ARCHIVE_ROOT, sid)
     os.makedirs(os.path.join(d, BLOBS_DIR), exist_ok=True)
     return d

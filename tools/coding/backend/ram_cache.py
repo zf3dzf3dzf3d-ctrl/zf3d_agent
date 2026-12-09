@@ -3,6 +3,15 @@
 """ram_cache - 纯内存键值缓存"""
 import time, threading
 
+
+TOOL_META = {
+    'capability': ['meta'],
+    'risk': 'safe',
+    'rw': 'r',
+    'idempotent': True,
+    'scope': 'ram_cache handler',
+}
+
 TOOL_NAME = 'ram_cache'
 
 # 全局缓存: {key: {value, expire_at}}

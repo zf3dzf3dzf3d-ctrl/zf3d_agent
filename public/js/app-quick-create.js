@@ -16,8 +16,53 @@
   let bar = null;           // 快速创建条 DOM
   let overlay = null;       // 聚焦遮罩
   let inputEl = null;       // 输入框
+  // 【2026-11-29 用户令】快速输入框示例文案池：30 条随机轮换，每次打开换一条（不与上次重复），替代固定文案
+  const QC_PLACEHOLDERS = [
+    '帮我找一下这段代码的 bug…（可直接粘贴报错）',
+    '画一张赛博朋克城市夜景…',
+    '写一首关于秋天的小诗',
+    '总结这个网页的要点…（贴链接）',
+    '把这段中文翻译成英文…',
+    '帮我写一封请假邮件',
+    '分析这张截图的 UI 问题…（贴图）',
+    '出 10 个产品名，要带「峰」字',
+    '用 Python 写个批量重命名脚本',
+    '帮我润色这段文案…',
+    '制定一份一周健身计划',
+    '解释一下量子纠缠，说人话',
+    '帮我想 5 个短视频脚本开头',
+    '把 PDF 里的表格整理成 Excel',
+    '写个正则：匹配手机号',
+    '复盘这次上线事故，列个时间线',
+    '帮孩子出 10 道口算题',
+    '把这段对话整理成会议纪要',
+    '给我的 README 写个英文版',
+    '随机讲一个冷知识',
+    '帮我起个抓眼球的公众号标题',
+    '写个 SQL：查近 7 天活跃用户',
+    '评价一下这个 LOGO 设计…（贴图）',
+    '用一句话介绍我的项目',
+    '列个东京旅行清单',
+    '生成一张极简主义头像…（可贴参考图）',
+    '把这篇长文压缩成 3 句话',
+    '写个爬虫抓豆瓣 Top250',
+    '今天吃什么？帮我随机决定',
+    '帮我想 3 个周末去哪儿玩的方案'
+  ];
+  let _qcLastPh = -1;
+  function qcPickPlaceholder() {
+    let i;
+    do { i = Math.floor(Math.random() * QC_PLACEHOLDERS.length); } while (i === _qcLastPh && QC_PLACEHOLDERS.length > 1);
+    _qcLastPh = i;
+    return QC_PLACEHOLDERS[i];
+  }
   let sending = false;      // 防重复提交
+  let qcDraft = '';         // 【2026-12-04 任务4】快速创建草稿：发送失败/误关不丢稿，成功发送才清
   let pendingImgs = [];     // 待发送图片 [{ dataUrl, name }]
+  /* 【fix 2026-12-25「粘贴图片第一次发送不上去」】仍在 FileReader 读取中的图片计数：
+     粘贴/选图→立即点发送时读取尚未完成，pendingImgs 还是空的，首送不带图、二送才带。
+     submit() 发送前等待该计数清零（对齐主对话框 app-upload.js 的 waitForPendingImages 防护）。 */
+  let qcImgReading = 0;
   let pendingTexts = [];    // 待附加附件文本（文件夹路径等）
   let mpChat = null;        // 桩对话对象：模型选择器状态容器（复用对话框 _initModelPicker）
 
@@ -286,8 +331,13 @@
         '<textarea class="qc-input" rows="3" placeholder="输入内容，可直接粘贴图片 / 文字…"></textarea>' +
         '<div class="qc-attach-bar"></div>' +
         '<div class="qc-btnrow">' +
+          '<div class="qc-team-ctr" title="创建数量：1 窗（单窗）—— 左键 +1 / 右键 −1（2~10 窗发送即自动建组，组档案重启不丢）" style="display:inline-flex;align-items:center;gap:3px;background:none;border:none;padding:2px 4px;cursor:pointer;user-select:none;">' +
+            '<span class="qc-tc-avatar" style="font-size:13px;line-height:1;">👥</span>' +
+            '<span class="qc-tc-n" style="min-width:14px;text-align:center;font-size:12px;font-weight:600;color:rgba(223,232,255,.75);">2</span>' +
+          '</div>' +
           '<button class="qc-icon-btn qc-plus" type="button" title="上传图片 / 附带上次文件夹路径"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="17" height="17"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>' +
           '<button class="qc-icon-btn voice-btn qc-voice" type="button" title="语音输入"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none" width="16" height="16"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>' +
+          '<div class="qc-proj-pill" id="qcProjPill" title="归属项目（悬停显示完整路径 · 点击更换）" style="display:inline-flex;align-items:center;gap:4px;max-width:180px;padding:2px 8px;border-radius:10px;background:rgba(120,150,255,.12);border:1px solid rgba(120,150,255,.35);cursor:pointer;user-select:none;flex-shrink:0;">📁 <span class="qc-proj-name" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:rgba(223,232,255,.8);">…</span></div>' +
           '<span class="qc-spacer"></span>' +
           '<div class="model-picker-wrap">' +
             '<button class="model-picker-btn" title="点击选择模型 / 模型ID / 思考强度（与对话框同款）"><span class="model-picker-name">未选择模型</span><span class="model-picker-arrow">▾</span></button>' +
@@ -307,6 +357,37 @@
     inputEl = bar.querySelector('.qc-input');
     const sendBtn = bar.querySelector('.qc-send');
     const plusBtn = bar.querySelector('.qc-plus');
+    const teamCtr = bar.querySelector('.qc-team-ctr');
+
+    // 【v10.4 简约化 2026-11-29 用户令】去掉 [−][+] 按钮框：只留 👥 头像 + 数字，左键点击 = 加一窗，右键 = 减一窗；
+    // 组队态仅数字变亮蓝区分（无框无底色，简约风）。v10.3 显性按钮版作废（用户嫌按钮框不够简约）。
+    const tcN = teamCtr.querySelector('.qc-tc-n');
+    /* 【默认 2 窗 2026-11-30 用户令「快速新建默认就给2个人」】未设置过(qcTeamMode 为 null)=新默认 2；用户显式右键减到 1 会持久化 'solo'，尊重用户选择显示 1 */
+    function tcRead() { try { const raw = localStorage.getItem('qcTeamMode'); if (raw === 'solo') return 1; const v = parseInt(raw, 10); return (v >= 2 && v <= 10) ? v : 2; } catch (e) { return 2; } }
+    function tcPaint(n) {
+      tcN.textContent = String(n);
+      tcN.style.color = n >= 2 ? '#8fb3ff' : 'rgba(223,232,255,.75)';
+      teamCtr.title = '创建数量：' + n + ' 窗' + (n >= 2 ? '（组队态，发送即自动建组）' : '（单窗）') + ' —— 左键 +1 / 右键 −1';
+    }
+    function tcWrite(n) {
+      try { localStorage.setItem('qcTeamMode', n >= 2 ? String(n) : 'solo'); } catch (e) {}
+      tcPaint(n);
+      toastQuick(n >= 2 ? '👥 创建数量：' + n + ' 窗协作师（发送即自动建组）' : '🪟 创建数量：1 窗（单窗模式）');
+    }
+    tcPaint(tcRead());
+    // 【v10.4】左键点击 = 加一窗；右键 = 减一窗（无按钮框，整块可点）
+    teamCtr.addEventListener('click', function (e) {
+      e.stopPropagation();
+      const n = tcRead();
+      if (n >= 10) { toastQuick('👥 最多 10 窗（协作师上限）'); return; }
+      tcWrite(n + 1);
+    });
+    teamCtr.addEventListener('contextmenu', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      const n = tcRead();
+      if (n <= 1) { toastQuick('🪟 已是最少：1 窗'); return; }
+      tcWrite(n - 1);
+    });
 
     ensureModelPicker();
 
@@ -334,12 +415,15 @@
           if (pendingImgs.length >= MAX_IMAGES) { toastQuick('⚠️ 最多附带 ' + MAX_IMAGES + ' 张图片'); break; }
           if (f.size > MAX_BYTES) { toastQuick('❌ 图片过大（>8MB）: ' + (f.name || '粘贴图片')); continue; }
           const fr = new FileReader();
+          qcImgReading++;
           fr.onload = function () {
+            qcImgReading--;
             if (typeof fr.result === 'string' && fr.result.indexOf('data:image/') === 0) {
               pendingImgs.push({ dataUrl: fr.result, name: f.name || ('粘贴图片' + Date.now() + '.png') });
               renderAttachBar();
             }
           };
+          fr.onerror = function () { qcImgReading--; };
           fr.readAsDataURL(f);
         }
       }
@@ -349,6 +433,7 @@
     inputEl.addEventListener('input', () => {
       inputEl.style.height = 'auto';
       inputEl.style.height = Math.min(inputEl.scrollHeight, 200) + 'px';
+      qcDraft = inputEl.value; // 【fix2#98】输入即同步草稿：原仅失败恢复路径回写，打开期间键入不同步，误关面板即丢稿
     });
     // 阻止面板内按键冒泡，避免触发画布快捷键
     ['keydown', 'keyup', 'keypress'].forEach(t =>
@@ -379,9 +464,29 @@
       _modelIdOverride: '',
       _reasoningEffort: '',
       _mpCategory: 'language',
-      _mpCatModels: {}
+      _mpCatModels: {},
+      /* 【修复 2026-12-07】补齐 _cleanup 结构：_initModelPicker 内部把 MutationObserver/窗口监听
+         登记进 chat._cleanup.hooks/.listeners（QC 桩常驻不销毁，只备好容器不做清算）。
+         此前桩对象无此字段，MP 内部登记全靠 `chat._cleanup &&` 短路——虽不炸但登记全丢。 */
+      _cleanup: { hooks: [], listeners: [] }
     };
     try { App._initModelPicker(bar, mpChat); } catch (e) { console.warn('[QuickCreate] 模型选择器初始化失败', e); }
+    /* 【模型选择不好使·根因修复 2026-12-07】Models 是异步加载的：打开 QC 条时 Models.list 若仍为空，
+       ① syncModelFromLastDialog 会把 last 误判成「已下架」清空（Models.get 空表查无≠下架）；
+       ② refreshBtn 读 chat.modelId 为空 → 按钮永远停在「未选择模型」。
+       普通对话框不受影响（模型 ID 持久化在 chat 对象上），这正是「抄了同款却不好使」的差异点。
+       修法：Models.list 就绪后补跑一次 syncModelFromLastDialog（最长等 12s，就绪即停）。 */
+    try {
+      if (!(window.Models && Array.isArray(Models.list) && Models.list.length)) {
+        var _mpReadyN = 0;
+        var _mpReadyT = setInterval(function () {
+          if (bar && window.Models && Array.isArray(Models.list) && Models.list.length) {
+            clearInterval(_mpReadyT);
+            syncModelFromLastDialog();   // 就绪后重同步：按用户习惯/上一对话回填并刷新按钮
+          } else if (++_mpReadyN > 40 || !bar) { clearInterval(_mpReadyT); }
+        }, 300);
+      }
+    } catch (eM) {}
   }
 
   // 每次打开：默认模型跟随上一个对话的选择（习惯 > 最近对话），并回填该线路记住的模型ID/思考强度
@@ -390,7 +495,11 @@
     if (!mpChat) return;
     try {
       var last = getLastUsedModelId();
-      if (window.Models && Models.get && last && !Models.get(last)) last = ''; // 已下架线路作废
+      /* 【修复 2026-12-07「模型选择不好使」】仅当模型表【已就绪】时才校验下架：
+         Models 是异步加载，空表时 Models.get(last) 查无 ≠ 下架，原逻辑直接清空 last，
+         导致按钮永远显示「未选择模型」且菜单打开时无选中项。空表时保留 last，
+         ensureModelPicker 里的 Models-ready 补偿会在表就绪后重跑本函数再校验。 */
+      if (window.Models && Array.isArray(Models.list) && Models.list.length && Models.get && last && !Models.get(last)) last = ''; // 已下架线路作废
       mpChat.modelId = last;
       mpChat._mpCategory = 'language';
       // 与对话框 _initModelPicker.memRestore 同源：回填该线路记住的模型ID/思考强度
@@ -419,6 +528,7 @@
       '<button class="qc-menu-item" data-act="image"><span>🖼️</span><span>上传图片</span></button>' +
       '<button class="qc-menu-item" data-act="folder"><span>📂</span><span>上传文件夹</span>' +
       '<span class="qc-menu-sub" title="' + esc(lastPath || '尚未使用过，首次将弹出选择') + '">' + esc(lastPath ? lastPath : '用上次路径') + '</span></button>';
+      // 【用户令 2026-11-29】「选择项目文件夹…」项已移除：归属项目统一走左下角项目 pill（点击打开文件树面板）
     document.body.appendChild(menu);
     const mw = menu.offsetWidth || 190;
     let left = rect.left;
@@ -435,6 +545,7 @@
       menu.remove();
       attachLastOrPickFolder();
     });
+    // 【用户令 2026-11-29】pickproj 监听已随菜单项一并移除
     setTimeout(function () {
       const close = function (e) {
         if (!menu.contains(e.target)) {
@@ -484,7 +595,9 @@
         if (f.size > MAX_BYTES) { toastQuick('❌ 图片过大（>8MB）: ' + f.name); return; }
         if (pendingImgs.length >= MAX_IMAGES) { toastQuick('⚠️ 最多附带 ' + MAX_IMAGES + ' 张图片'); return; }
         const fr = new FileReader();
+        qcImgReading++;
         fr.onload = function () {
+          qcImgReading--;
           if (typeof fr.result === 'string' && fr.result.indexOf('data:image/') === 0) {
             pendingImgs.push({ dataUrl: fr.result, name: f.name });
             renderAttachBar();
@@ -492,6 +605,7 @@
             toastQuick('❌ 图片读取失败: ' + f.name);
           }
         };
+        fr.onerror = function () { qcImgReading--; };
         fr.readAsDataURL(f);
       });
     });
@@ -537,13 +651,105 @@
     }
   }
 
+  // 【用户令 2026-11-29 v31b】openFileTreeProjectPicker 及其「选择项目文件夹」菜单项已删除：归属项目统一走左下角项目 pill
+
   function addFolderAttachment(folderPath) {
     pendingTexts.push({ type: 'folder', path: folderPath });
     renderAttachBar();
   }
 
+  // 【用户令 2026-11-29】项目按钮独立到话筒右侧：悬停(title)显示具体项目+完整路径，点击打开文件树选择器更换
+  function _qcSyncProjPill() {
+    if (!bar) return;
+    var pill = bar.querySelector('#qcProjPill');
+    if (!pill) return;
+    var name = '', path = '';
+    try {
+      if (window.App && typeof App.getActiveProject === 'function') {
+        var p = App.getActiveProject();
+        if (p) { name = p.name || p.title || ''; path = p.path || p.dir || ''; }
+      }
+      if (!name && window.App && App.activeProject) { name = App.activeProject.name || ''; path = App.activeProject.path || ''; }
+    } catch (e) {}
+    if (!name) {
+      try {
+        if (window.UserSettings && UserSettings.get) {
+          path = String(UserSettings.get('lastFolderPath') || '');
+          if (path) name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+        }
+      } catch (e2) {}
+    }
+    var nm = pill.querySelector('.qc-proj-name');
+    if (nm) {
+      var full = String(name || '未选择项目');
+      nm.textContent = (name && full.length > 4) ? full.slice(0, 4) : full; // 【用户令 2026-11-29】项目名只留前 4 字；全名见悬停 title
+    }
+    pill.title = path ? ('归属项目：' + name + '\n路径：' + path + '\n点击更换') : '归属项目（点击选择项目文件夹）';
+  }
+  setTimeout(_qcSyncProjPill, 1200);
+  setInterval(_qcSyncProjPill, 3000);
+  /* 【v31 2026-11-29 用户令】点击项目 pill → 打开文件树面板。
+     修复两个真凶：① 旧版 setTimeout(1300ms) 一次性绑定——快捷条若晚于 1.3s 才 show()/build()，
+     绑定时 bar 为 null 直接 return，监听器永久丢失（点了没反应）；
+     ② 裸调 openFileTreePanel 后面板 z-index 9700 被快捷条遮罩 99999 盖住（面板开了看不见）。
+     现改 document 事件委托（bar 何时创建都有效）+ 打开面板即提层护栏（关闭时还原）。 */
+  function _qcOpenTreeWithGuard() {
+    const App = window.App;
+    if (!App || typeof App.openFileTreePanel !== 'function') {
+      try { toastQuick('📁 文件树组件未就绪，请稍后再试'); } catch (e) {}
+      return;
+    }
+    try {
+      /* 【v40 定位已选项目·用户令 2026-12-01】此前裸调 openFileTreePanel()：filetree 内部 projId 为空
+         → 不走 _loadRoot() 项目加载分支 → 面板停在钉住/首页，不定位到快捷条上已选的归属项目。
+         修法：与 _qcSyncProjPill 同口径取当前活动项目（App.activeProject > App.getActiveProject()),
+         显式传入 projId/projName，面板即加载该项目根并高亮定位。 */
+      var _qcPid = null, _qcPname = '';
+      try {
+        if (window.App && App.activeProject && (App.activeProject.id || App.activeProject.name)) {
+          _qcPid = App.activeProject.id || null; _qcPname = App.activeProject.name || '';
+        }
+        if (!_qcPid && window.App && typeof App.getActiveProject === 'function') {
+          var _p = App.getActiveProject();
+          if (_p) { _qcPid = _p.id || null; _qcPname = _p.name || _p.title || ''; }
+        }
+      } catch (eProj) {}
+      App.openFileTreePanel(_qcPid, _qcPname);
+    } catch (eOpen) { try { toastQuick('❌ 面板打开失败: ' + eOpen.message); } catch (e2) {} return; }
+    // 提层护栏：文件树原生 9700 < 快捷条遮罩 99999；延迟执行等面板 DOM 就绪，面板已开则跳过
+    setTimeout(function () {
+      var panel = document.getElementById('ftPanel');
+      if (!panel || !(window.App && App._ftPanelOpen)) return;
+      panel.style.zIndex = '100010';
+      var ov = document.getElementById('ftPanelOverlay');
+      if (ov) ov.style.zIndex = '100009';
+    }, 150);
+    // 面板关闭时还原层级：包装 App.closeFileTreePanel（qc-ft-picker-closed 全项目无派发方，是死事件）
+    if (App && typeof App.closeFileTreePanel === 'function' && !App.__qcZGuard) {
+      App.__qcZGuard = true;
+      var _close = App.closeFileTreePanel;
+      App.closeFileTreePanel = function () {
+        try {
+          var r = _close.apply(this, arguments);
+          var pn = document.getElementById('ftPanel');
+          if (pn) pn.style.zIndex = '';
+          var ov2 = document.getElementById('ftPanelOverlay');
+          if (ov2) ov2.style.zIndex = '';
+          return r;
+        } catch (eC) { throw eC; }
+      };
+    }
+  }
+  document.addEventListener('click', function (ev) {
+    var pill = ev.target && ev.target.closest && ev.target.closest('#qcProjPill');
+    if (!pill) return;
+    ev.stopPropagation();
+    _qcOpenTreeWithGuard();
+  }, true);
+
   function renderAttachBar() {
     if (!bar) return;
+    _qcSyncProjPill();
     const barEl = bar.querySelector('.qc-attach-bar');
     if (!barEl) return;
     let html = '';
@@ -553,6 +759,13 @@
         '<span class="qc-attach-name">' + esc(it.name) + '</span>' +
         '<button type="button" class="qc-attach-del" data-kind="img" data-idx="' + i + '" title="移除">×</button></span>';
     });
+    /* 【fix 2026-12-25 首送带图】读取中的图片显示占位卡：用户能看到"图已在处理"，
+       发送按钮此刻按下会被 submit 的等待逻辑接管，就绪后自动发出 */
+    for (var _ri = 0; _ri < qcImgReading; _ri++) {
+      html += '<span class="qc-attach-item" title="图片读取中，发送时将自动等待其就绪">' +
+        '<span style="font-size:13px;">⏳</span>' +
+        '<span class="qc-attach-name">图片读取中…</span></span>';
+    }
     pendingTexts.forEach(function (it, i) {
       html += '<span class="qc-attach-item" title="' + esc(it.path) + '">' +
         '<span>📁</span>' +
@@ -614,6 +827,24 @@
       sessionStorage.removeItem('zf_qc_mm_origin');
       return true;
     } catch (e) { return false; }
+  }
+  /* 【黑条修复 2026-12-05】minimap 还原后统一卫生检查：要求「完整可见」。
+     minimap 是画布右下角视口导航图，正常态（CSS 默认右下角或 clamp 后拖拽位）必完整可见；
+     若还原时残留 body 期的视口坐标进了画布坐标系（远离当前视口/部分露出），
+     任一边越界即清内联 left/top/right/bottom，让 CSS 默认规则放回右下角，并清拖拽记忆。 */
+  function _qcMmSanitize(el) {
+    try {
+      if (!el || !el.parentElement) return;
+      var r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return; // display:none 时不判定
+      var vw = window.innerWidth, vh = window.innerHeight;
+      var dirty = r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1;
+      if (dirty) {
+        el.style.left = ''; el.style.top = ''; el.style.right = ''; el.style.bottom = '';
+        try { localStorage.removeItem('zf_minimap_pos'); } catch (_e) {}
+        if (window.App && App._minimapDraw) App._minimapDraw(true);
+      }
+    } catch (e) {}
   }
 function show() {
     build();
@@ -682,8 +913,9 @@ function show() {
       // 使 getBoundingClientRect 读到「含边框偏移」的错误坐标，导致缩略图每次开面板被下推 ~10px
       document.body.classList.add('qc-open');
     })();
-    inputEl.value = '';
+    inputEl.value = qcDraft; // 【2026-12-04 任务4】打开回填草稿：发送失败/误关不丢稿（成功发送时清稿）
     inputEl.style.height = 'auto';
+    inputEl.placeholder = qcPickPlaceholder(); // 【2026-11-29 用户令】每次打开随机换一条示例文案（30 条池，不与上次重复）
     syncModelFromLastDialog(); // 每次打开：模型跟随上一个对话的选择并回填该线路记忆
     inputEl.focus();
     const _h = document.getElementById('canvasHint');
@@ -699,13 +931,18 @@ function show() {
     document.body.classList.remove('qc-open');
     // 关闭面板：把临时搬到 body 下的 #minimap 移回画布原位
     (function () {
-      const mm = document.getElementById('minimap');
+      let mm = document.getElementById('minimap'); // let：兜底①处理完需置 null 跳过主路径（const+严格模式会在 mm=null 处抛 TypeError，minimap 永久滞留 body 层盖在背景上）
       // 兜底①：搬移发生过但备份丢失（异常中断/面板期间刷新残留），minimap 滞留 body 下时送回画布
       if (mm && !mm._qcOriginParent && mm.parentElement === document.body) {
         const cc = document.getElementById('canvasContent');
         if (cc) {
           mm.style.left = mm.style.top = mm.style.right = mm.style.bottom = '';
           if (!_qcRestoreOrigin(mm)) cc.appendChild(mm); // sessionStorage 也丢失才退回末尾
+          // 【黑条修复 2026-12-05】兜底路径同样要做完整可见性校验：sessionStorage 只存父级/兄弟
+          // 不存坐标，若搬回时残留了 body 期的视口坐标（如 top:1248px），minimap 会横在画布
+          // 坐标系里远离当前视口，平移时从视口底部露出一条黑带（canvasArea.scrollHeight 被
+          // 撑大实测 923→1398）。还原后统一走 _qcMmSanitize 归位。
+          _qcMmSanitize(mm);
           mm = null;
         }
       }
@@ -720,22 +957,13 @@ function show() {
           mm._qcOriginInline = null;
         }
         mm._qcOriginParent = null; mm._qcOriginNext = null;
-        // 【修复】还原后校验可视性：若画布坐标落在视口外（脏坐标/窗口尺寸变化），
-        // 清掉内联定位与拖拽记忆，让 CSS 默认规则把它放回右下角；随后强制重绘一次
+        // 【黑条修复 2026-12-05】还原后校验从「完全出界才清」升级为「完整可见性校验」：
+        // 原判定只拦 top>innerHeight 这类完全出界；脏值若只部分露出（如 top=850、高150
+        // → 底部露出一条黑边），4 条判定全不命中，黑色小地图就横在视口底边=用户看到的
+        // 「最下面的黑色条」。minimap 正常态必完整可见，任一边越界即清内联坐标归位。
         requestAnimationFrame(function () {
-          // 下帧校验一次；若此刻 minimap 为 display:none（width=0），再等一帧兜底校验
-          function _check() {
-            try {
-              var _r = mm.getBoundingClientRect();
-              if (!_r.width) { requestAnimationFrame(_check); return; }
-              if (_r.right < 0 || _r.bottom < 0 || _r.left > window.innerWidth || _r.top > window.innerHeight) {
-                mm.style.left = ''; mm.style.top = ''; mm.style.right = ''; mm.style.bottom = '';
-                try { localStorage.removeItem('zf_minimap_pos'); } catch (_e) {}
-              }
-            } catch (_e) {}
-            if (window.App && App._minimapDraw) App._minimapDraw(true);
-          }
-          _check();
+          if (mm && mm.parentElement) _qcMmSanitize(mm);
+          if (window.App && App._minimapDraw) App._minimapDraw(true);
         });
       }
     })();
@@ -754,25 +982,107 @@ function show() {
   // ---------- 发送 ----------
   function submit() {
     const text = (inputEl.value || '').trim();
-    if (!text && !pendingImgs.length && !pendingTexts.length) { inputEl.focus(); return; }
+    /* 【fix 2026-12-25 首送带图】粘贴/选图后立刻点发送时，FileReader 可能尚未读完（qcImgReading>0），
+       此时 pendingImgs 为空 → 首送只带文字、图要第二次发送才上去（用户报障根因）。
+       现发送前先等图片读取完成（最长 3s 兜底），就绪后真正提交。 */
+    if (!text && !pendingImgs.length && !pendingTexts.length && !qcImgReading) { inputEl.focus(); return; }
     if (sending) return;
+    if (qcImgReading > 0) {
+      sending = true;   // 等待期间锁按钮防双击双发
+      let waited = 0;
+      (function _waitImg() {
+        if (qcImgReading <= 0 || waited > 3000) {
+          qcImgReading = 0;
+          sending = false;
+          submit();     // 图片已就绪（或 3s 超时兜底），重新走完整提交流程
+          return;
+        }
+        waited += 60;
+        setTimeout(_waitImg, 60);
+      })();
+      return;
+    }
     sending = true;
     // 模型：优先用选择器选中的线路（须在模型表中）；否则沿用上一个对话的模型
     const selModelId = (mpChat && mpChat.modelId && window.Models && Models.get && Models.get(mpChat.modelId))
       ? mpChat.modelId : null;
     const theImages = pendingImgs.slice();
     const theTexts = pendingTexts.slice();
-    // 发送即清空：文字已提交，输入框与附件条不留残留
-    inputEl.value = '';
-    inputEl.dispatchEvent(new Event('input', { bubbles: true }));
-    pendingImgs = [];
-    pendingTexts = [];
-    renderAttachBar();
+    /* 【修复 2026-12-04 任务4「输入一大堆话点发送后消失了没有产生对话框」】
+       原"发送即清空"在创建对话框之前执行——App 不可用/限流拒绝/组队建组失败等任何失败路径
+       都会把用户长文本永久吞掉且无对话框可看。改为"成功才清空、失败即恢复"：
+       清空动作移到各成功点（单窗 chat 创建成功后 / 组队建组成功回调内），
+       失败路径统一走 _qcRestore 把文本与附件放回输入框，用户可直接重发。 */
+    const _qcRestore = function () {
+      try {
+        inputEl.value = text;
+        /* 同步草稿变量：失败后 finally 必然 hide()，用户再打开时 show() 回填 qcDraft——
+           不同步的话恢复的文本会被旧 qcDraft 覆盖，恢复等于白做 */
+        qcDraft = text;
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        pendingImgs = theImages.slice();
+        pendingTexts = theTexts.slice();
+        renderAttachBar();
+        inputEl.focus();
+      } catch (eR) {}
+    };
 
     const App = window.App;
     if (!App || typeof App.createChatBox !== 'function') {
       console.warn('[QuickCreate] App.createChatBox 不可用');
+      _qcRestore();
       sending = false;
+      return;
+    }
+
+    /* 【v9 组队化 2026-11-28 charlie】创建形态选择（用户令：创建对话框默认可选双/多对话框，多框自动分组）：
+       qcTeamMode：'solo'=单窗（原行为默认）| 2~10=组队 N 路（走 ZFCollab.spawnStandalone 无父建组）。
+       记忆在 localStorage——用户选过组队后，默认保持组队方式（默认就是组队的）。 */
+    const teamMode = (() => {
+      try { const raw = localStorage.getItem('qcTeamMode'); if (raw === 'solo') return 'solo'; const v = parseInt(raw, 10); return (v >= 2 && v <= 10) ? String(v) : '2'; } catch (e) { return '2'; }
+    })();
+
+    /* 组队模式分流【v10 计数器适配】：qcTeamMode 1/'solo'=单窗，2~10=协作师 N 窗。
+       文本即任务，直接派 N 路（无父，协作师本体即主体），自动建组+自动分窗落位；
+       带图/文件夹附件已支持组队派发（v46）：图片随组分发每席，文件夹路径拼入任务文本。 */
+    const nTeam = (() => { const v = parseInt(teamMode, 10); return (v >= 2 && v <= 10) ? v : 1; })();
+    if (nTeam >= 2 && window.ZFCollab && typeof window.ZFCollab.spawnStandalone === 'function') {
+      /* 【v46 带图组队 2026-12-06 bravo】修复用户报「快速创建粘贴图片后选多人只出 1 个窗」：
+         旧逻辑 theImages/theTexts 非空即回退单窗（设计性降级），带图必单窗。
+         现配合 collab.js v45 spawnStandalone(note, n, images) 第三参：带图照常按人数派组，
+         图片随组分发到每席识图暂存区（stealth 注入 60ms 后 sendToModel 自动带图首送）；
+         文件夹路径附件（theTexts）拼进任务文本随组下发。 */
+      const _teamTask = (() => {
+        let t = (text || '').trim();
+        (theTexts || []).forEach(function (it) {
+          const line = '文件夹路径: ' + ((it && it.path) || '');
+          t = t ? (t + '\n' + line) : line;
+        });
+        return t;
+      })();
+      if (!_teamTask && !theImages.length) {
+        toastQuick('组队模式需要输入一句话任务描述（将作为全组任务派发）');
+        sending = false;
+        return;
+      }
+      /* 纯图无文字：沿用单窗同款兜底任务文案（口径对齐下方单窗 finalText 兜底） */
+      const _finalTask = _teamTask || '请查看以上图片，告诉我你的分析或处理意见。';
+      /* 【2026-12-04 任务4】spawnStandalone 返回 Promise（resolve team_id / null）：
+         建组成功才清草稿+清附件（图片已随组分发到各席，不清会残留到下次单窗发送重复带图）；
+         fetch 失败/建组失败（toast 已提示）恢复草稿+附件可直接重发 */
+      const _p = window.ZFCollab.spawnStandalone(_finalTask, nTeam, theImages);
+      if (_p && typeof _p.then === 'function') {
+        _p.then(function (tid) {
+          if (tid) {
+            qcDraft = '';
+            pendingImgs = [];
+            pendingTexts = [];
+            renderAttachBar();
+          } else { _qcRestore(); }
+        }).catch(function () { _qcRestore(); });
+      }
+      sending = false;
+      hide();
       return;
     }
 
@@ -780,40 +1090,35 @@ function show() {
     const lastBox = App.chatBoxes && App.chatBoxes.length ? App.chatBoxes[App.chatBoxes.length - 1] : null;
     const modelId = selModelId || (lastBox ? lastBox.modelId : null);
 
-    // 创建位置：紧贴最近对话的右侧同一横排（间隔 36px）；超出画布可视区时自动换到下一行
+    // 【修复 2026-12-03 用户令「选1个也应在鼠标位置」】快速创建选 1 个时新框必须落在鼠标位置；
+    // 此前只要画布上有旧对话(lastBox)就贴它右侧创建（旧框在左侧远处 → 新框跑到左侧远处），
+    // 且坐标 +cRect.left 后又被 createChatBox(trustedSpawn=true) 当画布逻辑坐标直用，
+    // 画布平移/缩放后位置漂移更远。口径对齐 spawnStandalone（collab.js v19）：
+    // 鼠标屏幕坐标 → 画布逻辑坐标 (client - cRect) / scale，trustedSpawn 直用不再加回偏移。
     const canvas = document.getElementById('canvasContent') || document.getElementById('canvasArea');
     const cRect = canvas.getBoundingClientRect();
-    const GAP_X = 80, GAP_Y = 24; // 横排间隔 / 换行间隔
-    let posX, posY;
-    if (lastBox && lastBox.el) {
-      const lb = lastBox.el;
-      const w = lb.offsetWidth || 420;
-      const h = lb.offsetHeight || 480;
-      const left = parseInt(lb.style.left) || 0;
-      const top = parseInt(lb.style.top) || 0;
-      // 新框宽度先估一个（创建后如不同影响不大），画布可视右边界
-      const estW = 420;
-      const viewRight = -cRect.left + window.innerWidth;   // 画布坐标系下的可视右缘
-      if (left + w + GAP_X + estW <= viewRight) {
-        // 仍在可视区内 → 紧贴右侧同排
-        posX = left + w + GAP_X;
-        posY = top;
-      } else {
-        // 换行：回到本行行首 x，放到下一行
-        posX = Math.max(10, left - 0);
-        posY = top + h + GAP_Y;
-      }
-    } else {
-      // 【鼠标跟随优先】快速创建条跟随鼠标位置
-      const _m = window.__zfLastMouse || {};
-      posX = (_m.clientX != null) ? (_m.clientX - cRect.left) : Math.max(10, -cRect.left + 100);
-      posY = (_m.clientY != null) ? (_m.clientY - cRect.top) : Math.max(10, -cRect.top + 60);
-    }
-    const clientX = posX + cRect.left;
-    const clientY = posY + cRect.top;
+    let _sc = 1;
+    try { _sc = (window.App && typeof App.canvasScale === 'function') ? (App.canvasScale() || 1) : 1; } catch (eS) { _sc = 1; }
+    if (!(_sc > 0)) _sc = 1;
+    const _m = window.__zfLastMouse || {};
+    const clientX = (_m.clientX != null) ? Math.round((_m.clientX - cRect.left) / _sc) : 100;
+    const clientY = (_m.clientY != null) ? Math.round((_m.clientY - cRect.top) / _sc) : 60;
 
-    const chat = App.createChatBox(clientX, clientY, modelId);
-    if (!chat) { sending = false; return; }
+    const chat = App.createChatBox(clientX, clientY, modelId, true);
+    if (!chat) {
+      /* 【v27 用户反馈 2026-11-29「点发送后有时不弹出对话框」】快速创建是用户主动行为，传 trustedSpawn=true，
+         频率闸放宽 5 倍配额（fix2#99：不再无条件豁免，真风暴仍拦）；闸门仍可能因总量上限拒绝 →
+         此前静默 return 表现为"点了没反应"，现补 toast 反馈 */
+      try { toastQuick('⚠️ 窗口创建被限流（总量/频率保护），请稍候再发'); } catch (eT) {}
+      /* 【2026-12-04 任务4】失败不清稿：文本与附件放回，可直接重发 */
+      _qcRestore();
+      sending = false; return;
+    }
+    /* 【2026-12-04 任务4】单窗创建成功=文字已落地新对话框，此时才允许清稿+清附件条 */
+    qcDraft = '';
+    pendingImgs = [];
+    pendingTexts = [];
+    renderAttachBar();
 
     // 模型 ID / 思考强度：选择器（对话框同款）里的当前值写入新对话（与主对话框 _modelIdOverride 同机制）
     // 选择器自身修改时已保存用户习惯（lastModelSelection + 分层记忆），这里只管落进新对话
@@ -844,7 +1149,13 @@ function show() {
     if (theImages.length) {
       try {
         var arr = App._pendingImages = App._pendingImages || {};
-        arr[chat.id] = theImages.map(function (it) { return { dataUrl: it.dataUrl, name: it.name }; });
+        /* 【fix 2026-12-25 首送带图】双 key 兜底：取图端 takePendingImages 按 box.id 取，
+           此处按 chat.id 写入——两者不一致时首送取不到暂存图（模型收不到图）。
+           两个 key 都写，后者覆盖前者时 take 到的数组相同，多余 key 由 takePendingImages 的
+           delete arr[box.id] 自然回收，无泄漏。 */
+        var _imgPayload = theImages.map(function (it) { return { dataUrl: it.dataUrl, name: it.name }; });
+        if (chat.id) arr[chat.id] = _imgPayload.slice();
+        if (chat.el && chat.el.id && chat.el.id !== chat.id) arr[chat.el.id] = _imgPayload.slice();
         if (typeof App.renderPendingImages === 'function') App.renderPendingImages(chat.el);
       } catch (err) { console.warn('[QuickCreate] 图片附加失败', err); }
     }
@@ -925,6 +1236,12 @@ function show() {
     if (dg && e.target && dg.contains(e.target)) return;
     if (!onCanvasBlank) return;
     e.preventDefault();
+    // 【手势统一 v1·用户令 2026-11-29】普通态右键空白不再呼出快捷条，改为「📚 批量问题」面板
+    // （与总览态右键语义完全一致）；快捷条改由双击/Tab 呼出。ZFQuickCtxBatch 是本文件底部
+    // 总览右键接管块的对外出口，同函数供两态共用。
+    if (window.ZFQuickCtxBatch && typeof ZFQuickCtxBatch.openBatch === 'function') {
+      ZFQuickCtxBatch.openBatch(); return;
+    }
     toggle();
   }, true);
 
@@ -965,4 +1282,21 @@ function show() {
 
   // ---------- 导出 ----------
   window.QuickCreate = { show: show, hide: hide, toggle: toggle, submit: submit };
+
+  // ---------- 【手势统一 v1·用户令 2026-11-29】普通态右键空白 → 批量问题面板 ----------
+  // 与总览态右键（zf-organize-batch-entry.js）语义完全一致：右键空白 = 「📚 批量问题」。
+  // 出口 ZFQuickCtxBatch.openBatch 供本文件普通态右键监听与 zf-organize-batch-entry 共用。
+  // 注意：QuickCreate 的 contextmenu 监听在 document 捕获层；总览态右键由 window 捕获层
+  // 的 zf-organize-batch-entry 先行 stopPropagation 接管，此处不会双开面板。
+  window.ZFQuickCtxBatch = {
+    openBatch: function () {
+      try {
+        if (window.ZfBatchQuestions && typeof ZfBatchQuestions.open === 'function') {
+          ZfBatchQuestions.open();   // 无参 = 继承当前活动对话的模型/项目
+        } else {
+          console.warn('[普通态右键批量] ZfBatchQuestions 未加载');
+        }
+      } catch (err) { console.warn('[普通态右键批量] 打开失败', err); }
+    }
+  };
 })();

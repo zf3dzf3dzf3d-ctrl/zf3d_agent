@@ -14,6 +14,16 @@
 媒体策略（v3 裁决）：仅图片物理落盘归档；视频只存可播放指针（playVia=ivideo），不下载。
 安全：file 代理读严格限制在 private/idols/<id>/ 内，../ 越权直接 403；图片归档走 net_guard（verify=True、16MB 上限、仅 image/*）。
 """
+
+def _dbg(where, e):
+    """受控调试钩子【吞异常治理 2026-12-02 bravo】：默认 no-op（行为等价 pass）；
+    设 ZF_DEBUG=1 时打印被吞掉的异常，供排查。不引入日志洪水。
+    【吞异常治理 2026-12-06 charlie】logging 自带 handler 异常隔离（不向调用方抛），
+    去 try 直调。【拷贝同步 2026-12-07 delta】全路由 72 份受控钩子对齐唯一真源 _shared.py。"""
+    import os
+    if os.environ.get("ZF_DEBUG"):
+        log.info(f"[zf-dbg] {where}: {type(e).__name__}: {e}")
+
 import os
 import re
 import json
@@ -111,6 +121,34 @@ def _thumb_for(target):
         return None
 
 
+def _spawn_video_summary(iid, mid, url):
+    """【M4 alpha 2026-12-06】归档 video 条目后台生成内容摘要卡（daemon 线程，不阻塞响应）。
+    引擎：server/video/video_analyze.py（抽帧4+本地ASR+视觉汇总≤120字）。
+    产物回写 media.json 对应条目：summary / summary_kw / analyzed_at。"""
+    def _work():
+        try:
+            from video.video_analyze import analyze_video
+            r = analyze_video(url, question='用不超过120字总结这个视频的内容，只输出摘要文本',
+                              max_frames=4, with_asr=True)
+            summ = (r.get('summary') or '')[:600] if r.get('ok') else ''
+            kws = r.get('keywords') or []
+            if summ:
+                d = _idol_dir(iid)
+                with _idol_lock:
+                    media = _read_json(os.path.join(d, 'media.json'), [])
+                    for m in media:
+                        if str(m.get('id')) == str(mid):
+                            m['summary'] = summ
+                            m['summary_kw'] = kws
+                            m['analyzed_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+                            break
+                    _write_json(os.path.join(d, 'media.json'), media)
+        except Exception as e:
+            _dbg("server/routes/mixin_idol.py:_spawn_video_summary", e)
+
+    threading.Thread(target=_work, daemon=True).start()
+
+
 class MixinIdol(MixinBase):
 
     # ---------- GET /api/idol/list ----------
@@ -194,8 +232,8 @@ class MixinIdol(MixinBase):
                     tp = _thumb_for(target)
                     if tp:
                         serve = tp
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError) as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_idol.py:L197", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
             with open(serve, 'rb') as f:
                 blob = f.read()
             ext = os.path.splitext(serve)[1].lower()
@@ -213,8 +251,8 @@ class MixinIdol(MixinBase):
             log.info('[GET /api/idol/file] 500: %s' % e)
             try:
                 self._send_json({'ok': False, 'err': str(e)}, 500)
-            except Exception:
-                pass
+            except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                _dbg("server/routes/mixin_idol.py:L216", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
 
     # ---------- POST /api/idol/save ----------
     def _handle_idol_save(self, body):
@@ -292,6 +330,9 @@ class MixinIdol(MixinBase):
                 media = [m for m in media if m.get('url') != url or not url]
                 media.insert(0, rec)
                 _write_json(os.path.join(d, 'media.json'), media)
+            # 【M4 alpha 2026-12-06】video 条目自动生成内容摘要卡（后台线程，no_summary=true 跳过）
+            if itype == 'video' and url.startswith('https://') and not item.get('no_summary'):
+                _spawn_video_summary(iid, rec['id'], url)
             self._send_json({'ok': True, 'id': iid, 'item': rec,
                              'archived': archived, 'total': len(media)})
         except Exception as e:
@@ -391,11 +432,50 @@ class MixinIdol(MixinBase):
                     if target.startswith(base + os.sep) and os.path.isfile(target):
                         try:
                             os.remove(target)
-                        except Exception:
-                            pass
+                        except Exception as e:  # 吞异常治理 2026-12-02 bravo
+                            _dbg("server/routes/mixin_idol.py:L394", e)  # 受控钩子(ZF_DEBUG默认no-op) 【吞异常治理 2026-12-02 bravo】
                 media = [m for m in media if str(m.get('id')) != mid]
                 _write_json(os.path.join(d, 'media.json'), media)
             self._send_json({'ok': True, 'id': iid, 'removed': mid, 'total': len(media)})
         except Exception as e:
             log.info('[POST /api/idol/media/remove] 500: %s' % e)
+            self._send_json({'ok': False, 'err': str(e)}, 500)
+
+    # ---------- GET /api/idol/search?q=xxx[&type=video] ----------
+    def _handle_idol_search(self, qs):
+        """【M4 alpha 2026-12-06】跨档案搜索：匹配标题/备注/摘要/标签/URL/人物名。
+        type=video 可限定只搜视频摘要卡。上限 50 条。"""
+        try:
+            q = (qs.get('q') or [''])[0].strip().lower()
+            typ = (qs.get('type') or [''])[0].strip().lower()
+            if not q:
+                self._send_json({'ok': False, 'err': 'q required'}, 400)
+                return
+            hits = []
+            for iid in sorted(os.listdir(_IDOL_ROOT)):
+                if iid.startswith('.') or len(hits) >= 50:
+                    continue
+                d = _idol_dir(iid)
+                if not os.path.isdir(d):
+                    continue
+                profile = _read_json(os.path.join(d, 'profile.json'), {})
+                media = _read_json(os.path.join(d, 'media.json'), [])
+                pname = str(profile.get('name') or iid)
+                for m in media:
+                    if typ and str(m.get('type')) != typ:
+                        continue
+                    hay = ' '.join(
+                        [str(m.get(k) or '') for k in ('title', 'note', 'summary', 'url', 'source_site')]
+                        + [str(t) for t in (m.get('tags') or [])] + [pname]).lower()
+                    if q in hay:
+                        hits.append({
+                            'idol': iid, 'idol_name': pname,
+                            'item': {k: m.get(k) for k in (
+                                'id', 'type', 'title', 'summary', 'summary_kw',
+                                'url', 'thumb', 'playVia', 'collected_at')}})
+                    if len(hits) >= 50:
+                        break
+            self._send_json({'ok': True, 'q': q, 'total': len(hits), 'list': hits})
+        except Exception as e:
+            log.info('[GET /api/idol/search] 500: %s' % e)
             self._send_json({'ok': False, 'err': str(e)}, 500)

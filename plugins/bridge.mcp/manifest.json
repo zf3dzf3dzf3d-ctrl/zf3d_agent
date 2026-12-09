@@ -1,16 +1,36 @@
-﻿{
-    "id":  "bridge.mcp",
-    "name":  "MCP 互认桥",
-    "version":  "1.0.0",
-    "spec":  1,
-    "entry":  {
-                  "py":  "main.py"
-              },
-    "capabilities":  [
-                         "log.write",
-                         "plugin.manage"
-                     ],
-    "provides":  "mcp_endpoint",
-    "description":  "S6.6 跨智能体互认：MCP 风格 /api/bridge/mcp 端点(tools/list+tools/call)，X-Plugin-Token 门禁",
-    "type":  "engine"
+{
+  "id": "bridge.mcp",
+  "name": "MCP 互认桥",
+  "version": "1.0.0",
+  "spec": 3,
+  "entry": {
+    "py": "main.py"
+  },
+  "provides": "mcp_endpoint",
+  "description": "S6.6 跨智能体互认：MCP 风格 /api/bridge/mcp 端点(tools/list+tools/call)，X-Plugin-Token 门禁",
+  "type": "engine",
+  "zfVersion": ">=6.0.0",
+  "risk": {
+    "level": "high",
+    "flags": [
+      "manages-plugins",
+      "writes-logs"
+    ],
+    "reasons": [
+      "写运行日志",
+      "插件管理特权（可启停/卸载其他插件）"
+    ]
+  },
+  "tools": [],
+  "signing": {
+    "alg": "ed25519",
+    "keyId": "zf-core-pk1",
+    "digest": "sha256:e14af9aa850e87f04fb16d6e9ce05fdcb75f649f1226e78d5735d981ac063e3d",
+    "sig": "P68wTK23bWG+j7SLS3o5571qfzFznrlDqoYkx0rW+v1xENk3B+nj+/Ls1l8KPhRCshb8fWvqlgQWC9cSh5xaAw==",
+    "signedAt": "2026-12-08T09:14:43+0800"
+  },
+  "requiredCaps": [
+    "log.write",
+    "plugin.manage"
+  ]
 }
